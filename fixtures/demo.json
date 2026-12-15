@@ -1,0 +1,274 @@
+{
+  "asOf": "2026-12-15T12:00:00Z",
+  "jobs": [
+    {
+      "repo": "demo/repo",
+      "owner": "QA operator",
+      "runIssuer": "actions",
+      "decisionIssuer": "owner-register",
+      "idleIssuer": "queue-controller",
+      "id": "Preview release",
+      "mode": "run",
+      "rules": [
+        {
+          "kind": "artifact",
+          "issuer": "artifacts",
+          "name": "preview-receipt"
+        }
+      ]
+    },
+    {
+      "repo": "demo/repo",
+      "owner": "Research lead",
+      "runIssuer": "actions",
+      "decisionIssuer": "owner-register",
+      "idleIssuer": "queue-controller",
+      "id": "Research queue",
+      "mode": "output-only",
+      "rules": [
+        {
+          "kind": "pr",
+          "issuer": "pulls",
+          "name": "research-report",
+          "state": "ready"
+        }
+      ]
+    }
+  ],
+  "slots": [
+    {
+      "workflow": "Preview release",
+      "at": "2026-12-15T07:00:00Z",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "revision": "demo-v1",
+      "environment": "sandbox"
+    },
+    {
+      "workflow": "Preview release",
+      "at": "2026-12-15T08:00:00Z",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "revision": "demo-v1",
+      "environment": "sandbox"
+    },
+    {
+      "workflow": "Preview release",
+      "at": "2026-12-15T09:00:00Z",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "revision": "demo-v1",
+      "environment": "sandbox"
+    },
+    {
+      "workflow": "Preview release",
+      "at": "2026-12-15T10:00:00Z",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "revision": "demo-v1",
+      "environment": "sandbox"
+    },
+    {
+      "workflow": "Preview release",
+      "at": "2026-12-15T11:00:00Z",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "revision": "demo-v1",
+      "environment": "sandbox"
+    },
+    {
+      "workflow": "Research queue",
+      "at": "2026-12-15T10:00:00Z",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "revision": "demo-v1",
+      "environment": "sandbox"
+    },
+    {
+      "workflow": "Research queue",
+      "at": "2026-12-15T11:00:00Z",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "revision": "demo-v1",
+      "environment": "sandbox"
+    }
+  ],
+  "events": [
+    {
+      "workflow": "Preview release",
+      "at": "2026-12-15T07:12:00Z",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "revision": "demo-v1",
+      "environment": "sandbox",
+      "slot": "2026-12-15T07:00:00Z",
+      "id": "run-a",
+      "kind": "run",
+      "issuer": "actions",
+      "repo": "demo/repo",
+      "observed": "2026-12-15T07:12:00Z",
+      "run": "a",
+      "attempt": 1,
+      "state": "success"
+    },
+    {
+      "workflow": "Preview release",
+      "at": "2026-12-15T07:13:00Z",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "revision": "demo-v1",
+      "environment": "sandbox",
+      "slot": "2026-12-15T07:00:00Z",
+      "id": "artifact-a",
+      "kind": "artifact",
+      "issuer": "artifacts",
+      "repo": "demo/repo",
+      "observed": "2026-12-15T07:13:00Z",
+      "run": "a",
+      "attempt": 1,
+      "name": "preview-receipt"
+    },
+    {
+      "workflow": "Preview release",
+      "at": "2026-12-15T08:01:00Z",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "revision": "demo-v1",
+      "environment": "sandbox",
+      "slot": "2026-12-15T08:00:00Z",
+      "id": "idle-b",
+      "kind": "idle",
+      "issuer": "queue-controller",
+      "repo": "demo/repo",
+      "observed": "2026-12-15T08:01:00Z"
+    },
+    {
+      "workflow": "Preview release",
+      "at": "2026-12-15T09:01:00Z",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": "demo-v1",
+      "environment": "sandbox",
+      "slot": "2026-12-15T09:00:00Z",
+      "id": "run-c-old",
+      "kind": "run",
+      "issuer": "actions",
+      "repo": "demo/repo",
+      "observed": "2026-12-15T09:01:00Z",
+      "run": "c",
+      "attempt": 1,
+      "state": "success"
+    },
+    {
+      "workflow": "Preview release",
+      "at": "2026-12-15T09:02:00Z",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": "demo-v1",
+      "environment": "sandbox",
+      "slot": "2026-12-15T09:00:00Z",
+      "id": "artifact-c-old",
+      "kind": "artifact",
+      "issuer": "artifacts",
+      "repo": "demo/repo",
+      "observed": "2026-12-15T09:02:00Z",
+      "run": "c",
+      "attempt": 1,
+      "name": "preview-receipt"
+    },
+    {
+      "workflow": "Preview release",
+      "at": "2026-12-15T09:20:00Z",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "revision": "demo-v1",
+      "environment": "sandbox",
+      "slot": "2026-12-15T09:00:00Z",
+      "id": "run-c",
+      "kind": "run",
+      "issuer": "actions",
+      "repo": "demo/repo",
+      "observed": "2026-12-15T09:20:00Z",
+      "run": "c",
+      "attempt": 2,
+      "state": "success"
+    },
+    {
+      "workflow": "Preview release",
+      "at": "2026-12-15T09:21:00Z",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "revision": "demo-v1",
+      "environment": "sandbox",
+      "slot": "2026-12-15T09:00:00Z",
+      "id": "approval-c",
+      "kind": "decision",
+      "issuer": "owner-register",
+      "repo": "demo/repo",
+      "observed": "2026-12-15T09:21:00Z",
+      "subject": "Review release B",
+      "owner": "Founder",
+      "expires": "2026-12-15T13:00:00Z"
+    },
+    {
+      "workflow": "Preview release",
+      "at": "2026-12-15T10:02:00Z",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "revision": "demo-v1",
+      "environment": "sandbox",
+      "slot": "2026-12-15T10:00:00Z",
+      "id": "run-d",
+      "kind": "run",
+      "issuer": "actions",
+      "repo": "demo/repo",
+      "observed": "2026-12-15T10:02:00Z",
+      "run": "d",
+      "attempt": 1,
+      "state": "running"
+    },
+    {
+      "workflow": "Preview release",
+      "at": "2026-12-15T11:04:00Z",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "revision": "demo-v1",
+      "environment": "sandbox",
+      "slot": "2026-12-15T11:00:00Z",
+      "id": "run-e",
+      "kind": "run",
+      "issuer": "actions",
+      "repo": "demo/repo",
+      "observed": "2026-12-15T11:04:00Z",
+      "run": "e",
+      "attempt": 1,
+      "state": "failed"
+    },
+    {
+      "workflow": "Research queue",
+      "at": "2026-12-15T10:09:00Z",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "revision": "demo-v1",
+      "environment": "sandbox",
+      "slot": "2026-12-15T10:00:00Z",
+      "id": "research-f",
+      "kind": "pr",
+      "issuer": "pulls",
+      "repo": "demo/repo",
+      "observed": "2026-12-15T10:09:00Z",
+      "name": "research-report",
+      "state": "ready"
+    }
+  ],
+  "feeds": {
+    "actions": {
+      "readAt": "2026-12-15T11:58:00Z",
+      "coverage": "complete"
+    },
+    "artifacts": {
+      "readAt": "2026-12-15T11:58:00Z",
+      "coverage": "complete"
+    },
+    "queue-controller": {
+      "readAt": "2026-12-15T11:58:00Z",
+      "coverage": "complete"
+    },
+    "owner-register": {
+      "readAt": "2026-12-15T11:58:00Z",
+      "coverage": "complete"
+    },
+    "pulls": {
+      "readAt": "2026-12-15T11:58:00Z",
+      "coverage": "complete"
+    }
+  },
+  "away": {
+    "from": "2026-12-15T08:00:00Z",
+    "to": "2026-12-15T13:00:00Z",
+    "delegate": "On-duty lead"
+  }
+}

@@ -1,0 +1,37 @@
+[
+  {
+    "workflow": "Preview release",
+    "at": "2026-12-15T07:00:00Z",
+    "reason": "EXACT_PROOF"
+  },
+  {
+    "workflow": "Preview release",
+    "at": "2026-12-15T08:00:00Z",
+    "reason": "TRUSTED_IDLE"
+  },
+  {
+    "workflow": "Preview release",
+    "at": "2026-12-15T09:00:00Z",
+    "reason": "MISSING_EXACT_PROOF"
+  },
+  {
+    "workflow": "Preview release",
+    "at": "2026-12-15T10:00:00Z",
+    "reason": "RUNTIME_EXCEEDED"
+  },
+  {
+    "workflow": "Preview release",
+    "at": "2026-12-15T11:00:00Z",
+    "reason": "TERMINAL_FAILURE"
+  },
+  {
+    "workflow": "Research queue",
+    "at": "2026-12-15T10:00:00Z",
+    "reason": "EXACT_OUTPUT_ONLY"
+  },
+  {
+    "workflow": "Research queue",
+    "at": "2026-12-15T11:00:00Z",
+    "reason": "UNKNOWN_SOURCE_OR_OUTPUT"
+  }
+]

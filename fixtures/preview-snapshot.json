@@ -1,0 +1,147 @@
+{
+  "fixtureMode": true,
+  "ruleVersion": 1,
+  "asOf": "2026-12-15T12:00:00.000Z",
+  "rows": [
+    {
+      "slot": {
+        "workflow": "Preview release",
+        "at": "2026-12-15T11:00:00.000Z",
+        "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "revision": "demo-v1",
+        "environment": "sandbox"
+      },
+      "execution": "Failed",
+      "delivery": "Unverified",
+      "coverage": "Complete",
+      "reason": "TERMINAL_FAILURE",
+      "proof": [
+        "run-e"
+      ],
+      "decision": null,
+      "next": "On-duty lead",
+      "alert": true,
+      "attempt": 1
+    },
+    {
+      "slot": {
+        "workflow": "Preview release",
+        "at": "2026-12-15T10:00:00.000Z",
+        "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "revision": "demo-v1",
+        "environment": "sandbox"
+      },
+      "execution": "Stalled",
+      "delivery": "Unverified",
+      "coverage": "Complete",
+      "reason": "RUNTIME_EXCEEDED",
+      "proof": [
+        "run-d"
+      ],
+      "decision": null,
+      "next": "On-duty lead",
+      "alert": true,
+      "attempt": 1
+    },
+    {
+      "slot": {
+        "workflow": "Preview release",
+        "at": "2026-12-15T09:00:00.000Z",
+        "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "revision": "demo-v1",
+        "environment": "sandbox"
+      },
+      "execution": "Finished",
+      "delivery": "Finished without proof",
+      "coverage": "Complete",
+      "reason": "MISSING_EXACT_PROOF",
+      "proof": [
+        "run-c"
+      ],
+      "decision": {
+        "id": "Review release B",
+        "owner": "Founder",
+        "due": "2026-12-15T13:00:00Z"
+      },
+      "next": "On-duty lead",
+      "alert": true,
+      "attempt": 2
+    },
+    {
+      "slot": {
+        "workflow": "Research queue",
+        "at": "2026-12-15T11:00:00.000Z",
+        "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "revision": "demo-v1",
+        "environment": "sandbox"
+      },
+      "execution": "Run unobservable",
+      "delivery": "Unverified",
+      "coverage": "Output only",
+      "reason": "UNKNOWN_SOURCE_OR_OUTPUT",
+      "proof": [],
+      "decision": null,
+      "next": "On-duty lead",
+      "alert": false
+    },
+    {
+      "slot": {
+        "workflow": "Research queue",
+        "at": "2026-12-15T10:00:00.000Z",
+        "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "revision": "demo-v1",
+        "environment": "sandbox"
+      },
+      "execution": "Run unobservable",
+      "delivery": "Output verified; run unobservable",
+      "coverage": "Output only",
+      "reason": "EXACT_OUTPUT_ONLY",
+      "proof": [
+        "research-f"
+      ],
+      "decision": null,
+      "next": "On-duty lead",
+      "alert": false
+    },
+    {
+      "slot": {
+        "workflow": "Preview release",
+        "at": "2026-12-15T08:00:00.000Z",
+        "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "revision": "demo-v1",
+        "environment": "sandbox"
+      },
+      "execution": "No eligible work",
+      "delivery": "Unverified",
+      "coverage": "Complete",
+      "reason": "TRUSTED_IDLE",
+      "proof": [
+        "idle-b"
+      ],
+      "decision": null,
+      "next": "On-duty lead",
+      "alert": false
+    },
+    {
+      "slot": {
+        "workflow": "Preview release",
+        "at": "2026-12-15T07:00:00.000Z",
+        "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "revision": "demo-v1",
+        "environment": "sandbox"
+      },
+      "execution": "Finished",
+      "delivery": "Done with proof",
+      "coverage": "Complete",
+      "reason": "EXACT_PROOF",
+      "proof": [
+        "run-a",
+        "artifact-a"
+      ],
+      "decision": null,
+      "next": "On-duty lead",
+      "alert": false,
+      "attempt": 1
+    }
+  ]
+}
