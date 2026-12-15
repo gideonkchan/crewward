@@ -8,7 +8,7 @@ This revision is a read-only, synthetic product preview. It has no authenticatio
 
 1. In Midas, open **Import from GitHub** and select the private `gideonkchan/crewward` repository. The repo must be separately approved in Midas if it is not already listed.
 2. Choose the branch containing this README and leave the subdirectory blank. Midas installs the package and runs `npm run build`. It serves only the generated `dist/` folder; The script and stylesheet use relative URLs for nested preview paths. The build does not copy arbitrary public files.
-3. In Midas Preview, toggle **Founder-away view** and confirm the decision still belongs to the founder while operational work switches to the on-duty lead. Filter to **Research queue** plus **Visibility gap**, verify the result count, open **View evidence**, and download the handoff. Its text must show only the filtered follow-ups, label the data fictional, and not claim delivery. Reset the view and repeat at phone width. No Publish step is required.
+3. In Midas Preview, toggle **Founder-away view** and confirm the decision still belongs to the founder while operational work switches to the on-duty lead. Filter to **Research queue** plus **Visibility gap**, verify the result count, open **View evidence**, and select **Prepare handoff**. Its copyable text must show only the filtered follow-ups, label the data fictional, and not claim delivery. Reset the view and repeat at phone width. No Publish step is required.
 
 Run `npm ci --no-audit --no-fund`, `npm test`, and `npm run build` with Node 24. Vite is used only to build the static preview; the browser receives HTML, CSS, and a small local JavaScript module under `dist/`. It has no application backend or live connection.
 
@@ -47,8 +47,8 @@ nested preview path). Filter the sample runs by workflow, operator, and
 status of the **snapshot**. Turn on **Founder-away view** to rehearse routing:
 the on-duty lead takes operational follow-ups, but the release decision stays
 with the founder. Visibility gaps remain in this view; an output without a
-visible run does not become Done. **Download handoff** saves only the currently
-visible decisions and exceptions as text. Reset restores the unfiltered view.
+visible run does not become Done. **Prepare handoff** makes only the currently visible decisions and exceptions
+copyable in the embedded preview. The full-page view also offers a text file. Reset restores the unfiltered view.
 Nothing is persisted, sent, or written to GitHub. The public-capable static
 build still contains only fictional data; sign-in and live sources are not part
 of this build.

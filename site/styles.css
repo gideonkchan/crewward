@@ -9,3 +9,7 @@
 .controls button{cursor:pointer;font-weight:650}.controls button:hover{background:#e3efe6}.controls :focus-visible{outline:3px solid #aa520d;outline-offset:3px}
 .away{min-height:44px;display:flex;gap:8px;align-items:center;font-weight:650}.away input{width:18px;height:18px;accent-color:#205741}
 @media(max-width:620px){.control-grid{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+#handoff-panel{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+#handoff-panel label{font-weight:750}#handoff-text{display:block;width:100%;resize:vertical;min-height:9rem;border:1px solid #789587;border-radius:8px;padding:10px;color:var(--ink);background:white;font:inherit;line-height:1.45}
+.handoff-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}

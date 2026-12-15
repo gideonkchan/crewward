@@ -54,8 +54,8 @@ export function render(data, normalOwners = new Map()) {
     <a href="#proof"><strong>${complete.length}</strong><span>Done with proof</span></a>
   </nav>
   <div class="controls" data-controls hidden>
-    <div class="controls-head"><h2>Operations desk</h2><button type="button" id="download-handoff">Download handoff</button></div>
-    <p id="control-note">Filter this snapshot. The handoff contains the visible decisions and follow-ups only.</p>
+    <div class="controls-head"><h2>Operations desk</h2><button type="button" id="prepare-handoff" aria-controls="handoff-panel" aria-expanded="false">Prepare handoff</button></div>
+    <p id="control-note">Filter this snapshot. The handoff contains only the visible decisions and follow-ups.</p>
     <div class="control-grid">
       <label>Workflow<select id="filter-workflow"><option value="">All workflows</option>${options([...new Set(rows.map(x => x.slot.workflow))])}</select></label>
       <label>Next operator<select id="filter-owner"><option value="">All operators</option>${options([...new Set(rows.map(x => x.next))])}</select></label>
@@ -64,6 +64,15 @@ export function render(data, normalOwners = new Map()) {
     <div class="controls-foot"><label class="away"><input id="away-mode" type="checkbox"> Founder-away view</label><button type="button" id="clear-filters">Reset view</button></div>
     <p id="away-note" hidden>Rehearsal only. Owner decisions stay with the founder; operational problems and visibility gaps stay with the on-duty lead. No notifications are sent.</p>
     <p id="filter-count" role="status" aria-live="polite"></p>
+    <div id="handoff-panel" hidden>
+      <label for="handoff-text">Handoff text</label>
+      <p id="handoff-help">Select and copy this text. In the embedded preview, downloads are disabled; open the preview in its own tab for a file.</p>
+      <textarea id="handoff-text" rows="8" readonly aria-describedby="handoff-help"></textarea>
+      <div class="handoff-actions">
+        <button type="button" id="select-handoff">Select text</button>
+        <button type="button" id="download-handoff">Download text file</button>
+      </div>
+    </div>
   </div>
   <p id="filter-empty" class="note" hidden>No matches. Reset the view or broaden your filters.</p>
   <p class="snapshot">Sample workspace · Snapshot: <time datetime="${escape(data.asOf)}">${escape(time(data.asOf))}</time></p>

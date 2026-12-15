@@ -68,14 +68,42 @@ export function mount(doc) {
     away.checked = false;
     refresh();
   });
-  byId('download-handoff').addEventListener('click', () => {
+  const panel = byId('handoff-panel');
+  const output = byId('handoff-text');
+  const prepare = byId('prepare-handoff');
+  const download = byId('download-handoff');
+  const writeHandoff = () => {
     const visible = section => Array.from(byId(section).querySelectorAll('[data-row]:not([hidden])'));
-    const text = handoffNote({
+    output.value = handoffNote({
       asOf: doc.querySelector('.snapshot time').dateTime, away: away.checked,
       decisions: visible('decisions').map(r => [...r.querySelectorAll('h3,p')].map(el => el.textContent).join(' | ')),
       followups: visible('attention').map(r => `${r.dataset.workflow} | ${r.querySelector('time').dateTime} | ${r.querySelector('.state').textContent} | Next: ${activeOwner(r)}`)
     });
-    const url = URL.createObjectURL(new Blob([text], {type: 'text/plain;charset=utf-8'}));
+  };
+  // A sandboxed preview can still show and select text without clipboard
+  // permissions or navigation. Only offer the file action in a top-level tab.
+  const view = doc.defaultView;
+  const embedded = view != null && view.self !== view.top;
+  download.hidden = embedded;
+  prepare.addEventListener('click', () => {
+    writeHandoff();
+    panel.hidden = false;
+    prepare.setAttribute('aria-expanded', 'true');
+    output.focus();
+  });
+  byId('select-handoff').addEventListener('click', () => {
+    output.focus();
+    output.select();
+  });
+  controls.addEventListener('change', () => {
+    if (!panel.hidden) writeHandoff();
+  });
+  byId('clear-filters').addEventListener('click', () => {
+    if (!panel.hidden) writeHandoff();
+  });
+  download.addEventListener('click', () => {
+    if (embedded || panel.hidden) return;
+    const url = URL.createObjectURL(new Blob([output.value], {type: 'text/plain;charset=utf-8'}));
     const link = doc.createElement('a');
     link.href = url;
     link.download = 'CrewWard-sample-handoff.txt';
