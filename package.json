@@ -9,7 +9,10 @@
   "scripts": {
     "test": "node --test",
     "replay": "node src/replay.ts",
-    "build": "node site/build.mjs",
+    "build": "vite build",
     "pilot:refresh": "node pilot/refresh.mjs"
+  },
+  "devDependencies": {
+    "vite": "8.4.4"
   }
 }
