@@ -122,11 +122,17 @@ if (typeof document !== 'undefined') mount(document);
 export function mountMeetingLinks(doc) {
   const transcript = doc.getElementById('meeting-transcript');
   if (!transcript) return;
-  for (const link of doc.querySelectorAll('[data-meet-turn]')) {
-    link.addEventListener('click', () => {
-      transcript.open = true;
-      const id = link.getAttribute('href').slice(1);
-      doc.getElementById(id)?.focus({preventScroll:true});
+  for (const link of doc.querySelectorAll('[data-meet-turn], .view-nav a, .bar-tools a[href="#meetings"]')) {
+    link.addEventListener('click', event => {
+      const fragment = link.getAttribute('href')?.slice(1);
+      const target = doc.getElementById(fragment);
+      if (!target) return;
+      // Midas may supply a base URL to its preview iframe. Keep local
+      // navigation inside the rendered document instead of following it.
+      event.preventDefault();
+      if (link.hasAttribute('data-meet-turn')) transcript.open = true;
+      target.scrollIntoView({block:'start'});
+      target.focus({preventScroll:true});
     });
   }
 }

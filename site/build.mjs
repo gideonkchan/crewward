@@ -55,7 +55,7 @@ export function render(data, normalOwners = new Map()) {
     <a href="#decisions"><strong>${decisions.length}</strong><span>Founder decisions</span></a>
     <a href="#proof"><strong>${complete.length}</strong><span>Done with proof</span></a>
   </nav>
-  <div class="controls" id="desk" data-controls hidden>
+  <div class="controls" id="desk" tabindex="-1" data-controls hidden>
     <div class="controls-head"><h2>Operations desk</h2><button type="button" id="prepare-handoff" aria-controls="handoff-panel" aria-expanded="false">Prepare handoff</button></div>
     <p id="control-note">Filter this snapshot. The handoff contains only the visible decisions and follow-ups.</p>
     <div class="control-grid">

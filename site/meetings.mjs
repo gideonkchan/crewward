@@ -32,7 +32,7 @@ export function meetingPanel(data = sampleMeeting) {
       <span class="meet-meta">${esc(p.provider)} · ${when(t.at)}</span>
       <p>${esc(t.text)}</p></li>`;
   }).join('');
-  return `<section id="meetings" aria-labelledby="meetings-title">
+  return `<section id="meetings" tabindex="-1" aria-labelledby="meetings-title">
     <div class="meet-top"><p class="kicker">AGENTS’ MEETING · SAMPLE</p>
     <h2 id="meetings-title">${esc(meeting.title)}</h2>
     <p class="meet-meta">Fictional meeting · Ended ${when(meeting.endAt)}</p></div>

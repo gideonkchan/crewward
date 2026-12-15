@@ -22,12 +22,12 @@ test('transcript text is escaped and never interpreted as markup', () => {
   assert.doesNotMatch(meetingPanel(x),/<script>/);
 });
 test('the transcript opens only when an evidence link is explicitly chosen', () => {
-  let click, focused = false, open = false;
+  let click, focused = false, open = false, prevented = false, scrolled = false;
   const detail = {set open(v){open=v;}};
-  const target = {focus(){focused=true;}};
-  const link = {getAttribute(){return '#meeting-turn-example';},addEventListener(_,f){click=f;}};
+  const target = {focus(){focused=true;},scrollIntoView(){scrolled=true;}};
+  const link = {getAttribute(){return '#meeting-turn-example';},hasAttribute(){return true;},addEventListener(_,f){click=f;}};
   mountMeetingLinks({getElementById:id=>id==='meeting-transcript'?detail:target,querySelectorAll:()=>[link]});
   assert.equal(open,false);
-  click();
-  assert.ok(open && focused);
+  click({preventDefault(){prevented=true;}});
+  assert.ok(open && focused && prevented && scrolled);
 });
