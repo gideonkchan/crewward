@@ -9,6 +9,7 @@
   "scripts": {
     "test": "node --test",
     "replay": "node src/replay.ts",
-    "build": "node site/build.mjs"
+    "build": "node site/build.mjs",
+    "pilot:refresh": "node pilot/refresh.mjs"
   }
 }
