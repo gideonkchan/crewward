@@ -117,3 +117,18 @@ export function mount(doc) {
 }
 
 if (typeof document !== 'undefined') mount(document);
+
+// Evidence links are the owner’s explicit choice to reveal a source turn.
+export function mountMeetingLinks(doc) {
+  const transcript = doc.getElementById('meeting-transcript');
+  if (!transcript) return;
+  for (const link of doc.querySelectorAll('[data-meet-turn]')) {
+    link.addEventListener('click', () => {
+      transcript.open = true;
+      const id = link.getAttribute('href').slice(1);
+      doc.getElementById(id)?.focus({preventScroll:true});
+    });
+  }
+}
+
+if (typeof document !== 'undefined') mountMeetingLinks(document);

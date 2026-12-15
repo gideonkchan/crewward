@@ -52,3 +52,14 @@ copyable in the embedded preview. The full-page view also offers a text file. Re
 Nothing is persisted, sent, or written to GitHub. The public-capable static
 build still contains only fictional data; sign-in and live sources are not part
 of this build.
+
+### Agents’ Meeting preview
+
+Select **Meetings** to see a fictional cross-provider meeting in three layers:
+the **Executive summary**, the optional **detailed recap**, and the optional
+**meeting transcript**. A selected receipt link opens the transcript at the
+corresponding turn. Confirm that an unacknowledged assignment stays pending,
+an accepted action is not completion, and an owner decision stays with the
+owner. Test this at phone width in the unpublished preview. This does not
+record, import, send messages to, or schedule real agent meetings. Do not put
+actual transcripts in this static build.

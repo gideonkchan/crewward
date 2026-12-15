@@ -1,4 +1,5 @@
 import {readFileSync} from 'node:fs';
+import {meetingPanel} from './meetings.mjs';
 
 const fixture = new URL('../fixtures/preview-snapshot.json', import.meta.url);
 const escape = value => String(value).replace(/[&<>"']/g, c =>
@@ -44,16 +45,17 @@ export function render(data, normalOwners = new Map()) {
 <meta name="description" content="CrewWard sample dashboard. No live connections or account data.">
 <title>CrewWard | Dashboard preview</title><link rel="stylesheet" href="./styles.css"></head>
 <body><a class="skip" href="#overview">Skip to dashboard</a>
-<header class="bar"><div class="wrap bar-inner"><a class="brand" href="./" aria-label="CrewWard home"><span class="mark" aria-hidden="true">CW</span><span>CrewWard</span></a><span class="tag">Sample data only</span></div></header>
+<header class="bar"><div class="wrap bar-inner"><a class="brand" href="./" aria-label="CrewWard home"><span class="mark" aria-hidden="true">CW</span><span>CrewWard</span></a><div class="bar-tools"><a href="#meetings">Meetings</a><span class="tag">Sample data only</span></div></div></header>
 <main class="wrap" id="overview">
   <div class="hero"><p class="kicker">MIDAS LAB · PRODUCT PREVIEW</p><h1>Mission control for your agent team.</h1><p class="intro">See what got done, what’s blocked, and who’s up next.</p>
   <p class="note">This preview replays fictional workflows. No sign-in, live connections, or real team data.</p></div>
+  <nav aria-label="CrewWard views" class="view-nav"><a href="#desk">Operations desk</a><a href="#meetings">Agents’ Meeting</a></nav>
   <nav class="metrics" aria-label="Dashboard sections">
     <a href="#attention"><strong>${attention.length}</strong><span>Needs attention or visibility</span></a>
     <a href="#decisions"><strong>${decisions.length}</strong><span>Founder decisions</span></a>
     <a href="#proof"><strong>${complete.length}</strong><span>Done with proof</span></a>
   </nav>
-  <div class="controls" data-controls hidden>
+  <div class="controls" id="desk" data-controls hidden>
     <div class="controls-head"><h2>Operations desk</h2><button type="button" id="prepare-handoff" aria-controls="handoff-panel" aria-expanded="false">Prepare handoff</button></div>
     <p id="control-note">Filter this snapshot. The handoff contains only the visible decisions and follow-ups.</p>
     <div class="control-grid">
@@ -80,6 +82,7 @@ export function render(data, normalOwners = new Map()) {
   ${section('attention', 'Needs attention or visibility', attention.map(card).join(''))}
   ${section('proof', 'Done with proof', complete.map(card).join(''))}
   ${section('other', 'Other runs', rows.filter(x => !attention.includes(x) && !complete.includes(x)).map(card).join(''))}
+  ${meetingPanel()}
 </main><footer class="wrap">CrewWard by Midas Lab · Evidence policy v${escape(data.ruleVersion)} · Read-only preview</footer><script type="module" src="./site/interactions.mjs"></script></body></html>`;
 }
 export function renderPreview() {
