@@ -25,3 +25,16 @@ For the real pilot, use a server-side invite-only workspace (one repo, two exist
 The `pilot/` entry point reads real GitHub Actions run metadata for Nightly CI and Post-merge CI on `midasappai/midas` only. It checks jobs from the exact run attempt, reports the integration revision at capture, and shows older revisions separately. A green run that skipped a required proof job remains "Finished without proof." This does not connect native agent sessions, handle founder approvals, or approve release.
 
 For a local refresh, use Node 24 and supply `CREWWARD_GITHUB_TOKEN` through your own secure environment (short-lived, selected repository only, **Actions: Read**; never paste it into chat or commit it). Run `npm run pilot:refresh` then open `pilot-private/CrewWard-Midas.html`. No token is embedded. The generated report is a private, manually refreshed local file, not a signed-in web service. Treat it as internal data; never move it into Midas's static publication tree or share it outside the Lab. The `npm run build` output remains synthetic.
+
+### Try the operations desk
+
+Build with `npm run build` and serve `dist/` over HTTP (including under a
+nested preview path). Filter the sample runs by workflow, operator, and
+status of the **snapshot**. Turn on **Founder-away view** to rehearse routing:
+the on-duty lead takes operational follow-ups, but the release decision stays
+with the founder. Visibility gaps remain in this view; an output without a
+visible run does not become Done. **Download handoff** saves only the currently
+visible decisions and exceptions as text. Reset restores the unfiltered view.
+Nothing is persisted, sent, or written to GitHub. The public-capable static
+build still contains only fictional data; sign-in and live sources are not part
+of this build.
