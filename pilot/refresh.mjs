@@ -4,8 +4,15 @@ import {ownRepo,branch,lanes,snapshot} from './evidence.mjs';
 import {render} from './board.mjs';
 
 export async function collect(get, now=()=>new Date(), limit=8) {
-  const base=await get('/git/ref/heads/'+branch);
   const all=[],jobs={},gaps=[];
+  const readHead=async()=>{
+    try {
+      const ref=await get('/git/ref/heads/'+branch);
+      const sha=ref?.object?.sha;
+      return typeof sha==='string' && /^[a-f0-9]{40}$/.test(sha) ? sha : null;
+    } catch { return null; }
+  };
+  const before=await readHead();
   for(const [wf,lane] of Object.entries(lanes)) {
     try {
       const query=new URLSearchParams({branch,per_page:String(limit)});
@@ -24,7 +31,10 @@ export async function collect(get, now=()=>new Date(), limit=8) {
       if(!seen.size) gaps.push(lane.label+': No matching run found.');
     } catch { gaps.push(lane.label+': Run list unavailable.'); }
   }
-  return snapshot(all,jobs,base?.object?.sha,now().toISOString(),gaps);
+  const after=await readHead();
+  if(!before||!after) gaps.push('The integration branch head could not be verified at both ends of collection.');
+  else if(before!==after) gaps.push('The integration branch moved while collecting evidence. Refresh before using current-head results.');
+  return snapshot(all,jobs,before===after?after:null,now().toISOString(),gaps);
 }
 async function main() {
   const token=process.env.CREWWARD_GITHUB_TOKEN;

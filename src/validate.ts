@@ -27,7 +27,9 @@ export function parse(x:any):Replay{
   req(!e.expires||utc(e.expires),'Invalid expiry');
   if(e.kind==='run')req(str(e.run)&&Number.isInteger(e.attempt)&&e.attempt>0&&['running','success','failed','cancelled','skipped'].includes(e.state),'Invalid run receipt');
   if(['check','artifact','pr'].includes(e.kind))req(str(e.name),'Missing evidence name');
-  if(['idle','decision','decision-resolved'].includes(e.kind))req(str(e.revision),'Missing policy revision');
+  req(str(e.revision),'Missing policy revision');
+  if(['check','artifact','pr'].includes(e.kind) && (e.run!==undefined||e.attempt!==undefined))
+   req(str(e.run)&&Number.isSafeInteger(e.attempt)&&e.attempt>0,'Incomplete evidence provenance');
   if(e.kind==='decision')req(str(e.owner)&&str(e.subject)&&utc(e.expires),'Missing decision receipt information');
   const signature=JSON.stringify(Object.keys(e).sort().map(k=>[k,e[k]]));req(!events.has(e.id)||events.get(e.id).signature===signature,'Conflicting copies of a receipt ID');events.set(e.id,{signature,event:e});
  }

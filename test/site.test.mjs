@@ -5,12 +5,15 @@ import {mkdtempSync, readFileSync, readdirSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {render} from '../site/build.mjs';
+import config from '../vite.config.mjs';
 import {rowMatches, handoffNote} from '../site/interactions.mjs';
 
 const snapshot = JSON.parse(readFileSync('fixtures/preview-snapshot.json','utf8'));
 test('the Midas build serves a relocatable static dashboard file set', () => {
   execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--base=./']);
+  assert.equal(config.publicDir, false, 'Do not copy a general-purpose public directory into the sample site');
   assert.deepEqual(readdirSync('dist').sort(), ['assets', 'index.html']);
+  assert.equal(readdirSync('dist/assets').length, 2);
   const html = readFileSync('dist/index.html','utf8');
   const css = html.match(/href="(\.\/assets\/[^"]+\.css)"/)?.[1];
   assert.ok(css, "The CSS link must be relative to the preview");
