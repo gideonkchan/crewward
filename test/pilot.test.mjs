@@ -32,3 +32,23 @@ test('collector binds reads to configured workflows and exact attempt; unavailab
  assert.equal(s.rows[0].state,'Checks verified');assert.equal(s.gaps.length,1);
  assert.ok(calls.includes('/actions/runs/100/attempts/2/jobs?per_page=100'));
 });
+test('collection does not report an old head as current when the ref moves or is unavailable', async () => {
+  for (const [first, last, expected] of [[base,prior,/branch moved/],[base,null,/could not be verified/],[null,base,/could not be verified/]]) {
+    const calls=[];
+    const heads=[first,last];
+    const out=await collect(async p=>{
+      calls.push(p);
+      if(p.startsWith('/git/')){
+        const sha=heads.shift();
+        if(!sha)throw Error('unavailable');
+        return {object:{sha}};
+      }
+      if(p.includes('/workflows/'))return {workflow_runs:p.includes('434414475')?[run]:[]};
+      return pack(jobs);
+    },()=>new Date(now));
+    assert.equal(calls[0],calls.at(-1));
+    assert.equal(out.base,null);
+    assert.equal(out.rows[0].current,false);
+    assert.ok(out.gaps.some(g=>expected.test(g)));
+  }
+});

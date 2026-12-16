@@ -27,3 +27,28 @@ test('duplicate slot at equivalent UTC timestamp fails validation',()=>{const x=
 test('bad or missing configuration fails rather than showing green',()=>{const x=fixture();x.jobs[0].rules=[];assert.throws(()=>parse(x),/exact evidence/);});
 test('renderer escapes imported text and has no script or external links',()=>{const x=fixture();x.away.delegate='<img src=x onerror=alert(1)>';const html=render(report(parse(x)));assert.match(html,/&lt;img/);assert.doesNotMatch(html,/<img|<script|https?:\/\//);});
 test('read-only replay does not invoke fetch',()=>{const prior=globalThis.fetch;globalThis.fetch=()=>{throw Error('network forbidden');};try{assert.equal(report(parse(fixture())).rows.length,7);}finally{globalThis.fetch=prior;}});
+test('old policy output cannot prove completion after the policy revision changes',()=>{
+ const x=fixture();x.events.find((e:any)=>e.id==='artifact-a').revision='retired-policy';
+ assert.equal(at(x).delivery,'Finished without proof');
+ const y=fixture(); y.events.find((e:any)=>e.id==='research-f').revision='retired-policy';
+ assert.equal(at(y,5).delivery,'Unverified');
+});
+test('output-only multi-rule proof needs one exact shared provenance',()=>{
+ const x=fixture(), j=x.jobs[1], proof=x.events.find((e:any)=>e.id==='research-f');
+ j.rules.push({...j.rules[0],name:'Another exact output'});
+ const other={...proof,id:'research-extra',name:'Another exact output'};
+ x.events.push(other);
+ assert.equal(at(x,5).coverage,'Ambiguous');
+ proof.run='research-1'; proof.attempt=2;
+ other.run='research-1'; other.attempt=3;
+ assert.equal(at(x,5).delivery,'Unverified');
+ other.attempt=2;
+ assert.equal(at(x,5).delivery,'Output verified; run unobservable');
+ const alternate={...proof,id:'research-conflict',attempt:3};
+ x.events.push(alternate);
+ assert.equal(at(x,5).delivery,'Unverified');
+});
+test('evidence provenance must be a complete run and attempt pair',()=>{
+ const x=fixture();x.events.find((e:any)=>e.id==='research-f').attempt=3;
+ assert.throws(()=>parse(x),/Incomplete evidence provenance/);
+});
