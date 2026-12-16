@@ -1,4 +1,5 @@
 import {readFileSync} from 'node:fs';
+import {adminContent, adminStyles} from './admin.mjs';
 import {meetingPanel} from './meetings.mjs';
 
 const fixture = new URL('../fixtures/preview-snapshot.json', import.meta.url);
@@ -45,10 +46,10 @@ export function render(data, normalOwners = new Map()) {
 <meta name="description" content="CrewWard sample dashboard. No live connections or account data.">
 <title>CrewWard | Dashboard preview</title><link rel="stylesheet" href="./styles.css"></head>
 <body><a class="skip" href="#overview">Skip to dashboard</a>
-<header class="bar"><div class="wrap bar-inner"><a class="brand" href="./" aria-label="CrewWard home"><span class="mark" aria-hidden="true">CW</span><span>CrewWard</span></a><div class="bar-tools"><a href="#meetings">Meetings</a><span class="tag">Sample data only</span></div></div></header>
+<header class="bar"><div class="wrap bar-inner"><a class="brand" href="./" aria-label="CrewWard home"><span class="mark" aria-hidden="true">CW</span><span>CrewWard</span></a><div class="bar-tools"><a href="#meetings">Meetings</a><a href="./admin">Sign in</a><span class="tag">Sample data only</span></div></div></header>
 <main class="wrap" id="overview">
   <div class="hero"><p class="kicker">MIDAS LAB · PRODUCT PREVIEW</p><h1>Mission control for your agent team.</h1><p class="intro">See what got done, what’s blocked, and who’s up next.</p>
-  <p class="note">This preview replays fictional workflows. No sign-in, live connections, or real team data.</p></div>
+  <p class="note">This preview replays fictional workflows. No live connections or real team data are shown in the preview.</p></div>
   <nav aria-label="CrewWard views" class="view-nav"><a href="#desk">Operations desk</a><a href="#meetings">Agents’ Meeting</a></nav>
   <nav class="metrics" aria-label="Dashboard sections">
     <a href="#attention"><strong>${attention.length}</strong><span>Needs attention or visibility</span></a>
@@ -85,8 +86,10 @@ export function render(data, normalOwners = new Map()) {
   ${meetingPanel()}
 </main><footer class="wrap">CrewWard by Midas Lab · Evidence policy v${escape(data.ruleVersion)} · Read-only preview</footer><script type="module" src="./site/interactions.mjs"></script></body></html>`;
 }
-export function renderPreview() {
+export function renderPreview(adminUrl) {
   const data = JSON.parse(readFileSync(fixture, 'utf8'));
   const {jobs} = JSON.parse(readFileSync(new URL('../fixtures/demo.json', import.meta.url), 'utf8'));
-  return render(data, new Map(jobs.map(job => [job.id, job.owner]))).replace('href="./styles.css"', 'href="./site/styles.css"');
+  return render(data, new Map(jobs.map(job => [job.id, job.owner]))).replace('href="./styles.css"', 'href="./site/styles.css"')
+    .replace('</head>', `<style>${adminStyles}</style></head>`)
+    .replace('</body>', `<template id="cw-admin-entry">${adminContent(adminUrl,'./')}</template><script type="module" src="./site/admin-route.mjs"></script></body>`);
 }
