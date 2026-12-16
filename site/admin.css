@@ -1,0 +1,12 @@
+html.cw-admin-page {color-scheme:dark}
+html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5 system-ui,sans-serif}
+.cw-admin {box-sizing:border-box;width:min(calc(100% - 2rem),34rem);padding:clamp(1rem,5vw,2rem);margin:clamp(1rem,8vh,4rem) auto;border:1px solid #405572;border-radius:1rem;background:#15243b}
+.cw-admin h1 {font-size:clamp(1.65rem,6vw,2.5rem);line-height:1.1}
+.cw-admin .cw-admin-kicker {color:#8cf4e1;font-weight:700;letter-spacing:.06em}
+.cw-admin form {display:grid;gap:.6rem}
+.cw-admin form[hidden],.cw-admin [hidden] {display:none}
+.cw-admin input,.cw-admin button {min-height:44px;font:inherit;padding:.35rem .7rem;border-radius:.5rem;border:1px solid #9af7e8}
+.cw-admin button {color:#0d1727;background:#9af7e8;font-weight:700}
+.cw-admin :disabled {opacity:.55}
+.cw-admin a {color:#9af7e8}
+.cw-admin :focus-visible {outline:3px solid #f6d895;outline-offset:4px}

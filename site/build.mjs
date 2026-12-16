@@ -1,5 +1,5 @@
 import {readFileSync} from 'node:fs';
-import {adminContent, adminStyles} from './admin.mjs';
+import {adminContent} from './admin.mjs';
 import {meetingPanel} from './meetings.mjs';
 
 const fixture = new URL('../fixtures/preview-snapshot.json', import.meta.url);
@@ -86,10 +86,10 @@ export function render(data, normalOwners = new Map()) {
   ${meetingPanel()}
 </main><footer class="wrap">CrewWard by Midas Lab · Evidence policy v${escape(data.ruleVersion)} · Read-only preview</footer><script type="module" src="./site/interactions.mjs"></script></body></html>`;
 }
-export function renderPreview(adminUrl) {
+export function renderPreview() {
   const data = JSON.parse(readFileSync(fixture, 'utf8'));
   const {jobs} = JSON.parse(readFileSync(new URL('../fixtures/demo.json', import.meta.url), 'utf8'));
   return render(data, new Map(jobs.map(job => [job.id, job.owner]))).replace('href="./styles.css"', 'href="./site/styles.css"')
-    .replace('</head>', `<style>${adminStyles}</style></head>`)
-    .replace('</body>', `<template id="cw-admin-entry">${adminContent(adminUrl,'./')}</template><script type="module" src="./site/admin-route.mjs"></script></body>`);
+    .replace("</head>", "<link rel=\"stylesheet\" href=\"./site/admin.css\"></head>")
+    .replace('</body>', `<template id="cw-admin-entry">${adminContent('./')}</template><script type="module" src="./site/admin-route.mjs"></script></body>`);
 }
