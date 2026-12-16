@@ -63,3 +63,48 @@ an accepted action is not completion, and an owner decision stays with the
 owner. Test this at phone width in the unpublished preview. This does not
 record, import, send messages to, or schedule real agent meetings. Do not put
 actual transcripts in this static build.
+
+## Run the signed-in workspace (separate from the public demo)
+
+`npm run build` still produces the public fictional dashboard for MidasSpark.
+It does not include the sign-in app, the server, or any live data. Do not upload
+`private-pilot/` or `pilot-private/` to a static host.
+
+The first private slice serves `/sign-in`, `/workspace` and `/api/connections`
+from one host. It uses a dedicated GitHub OAuth App for identity only; the
+login does not request repository scopes. The allowlist uses stable numeric
+GitHub user IDs, not login names. A login token is used only to read the user's
+GitHub identity and is not saved. Sessions are server-side, expire after eight
+hours and do not survive a restart. The service supports one instance only for
+this pilot.
+
+1. Run the Node server behind a TLS reverse proxy on the chosen private workspace
+   hostname. The process listens only on loopback. Proxy authorization cookies
+   unchanged, bypass intermediary caching, and redact OAuth callback query
+   strings and cookies from access logs. Do not deploy it as MidasSpark static
+   output or expose the loopback server directly.
+2. Register a new, dedicated GitHub OAuth App. Configure its callback as
+   `https://<workspace-host>/auth/github/callback`. Set these in the host's
+   server configuration, not in the Vite runtime or in source control:
+   `CREWWARD_ORIGIN` (canonical HTTPS origin, without trailing slash);
+   `CREWWARD_OAUTH_CLIENT_ID`; `CREWWARD_OAUTH_CLIENT_SECRET`;
+   `CREWWARD_MEMBERS_FILE` (an absolute path outside any document root; a
+   JSON array of invited numeric IDs as strings). The service reads membership
+   for every private request; replace the allowlist atomically. Start with the
+   founder alone.
+3. Optionally set a separate short-lived, fine-grained
+   `CREWWARD_GITHUB_TOKEN` restricted to **midasappai/midas**, with **Contents:
+   Read** (current Git ref) and **Actions: Read** (workflow runs); no write
+   grants. It is never the sign-in token. Run `npm run pilot:serve`. Without
+   the token, the GitHub panel says Not configured.
+4. Before inviting anyone, verify on the deployed host: logged-out access to
+   the workspace and direct JSON endpoint fails, the invited account signs in,
+   a nonmember cannot sign in, and removing the invited ID blocks an existing
+   session on its next request. Verify site HTML, browser asset requests and
+   reverse-proxy caching remain separate from private data.
+
+The live adapter reads current-head GitHub workflow metadata only; it does not
+read job logs or transcripts, dispatch work, or infer agent completion from a
+successful workflow. Missing data or a moved branch gives Unavailable, not
+zero activity. Codex Cloud and Claude Code are explicitly Not connected until
+supported server-side connections are configured and verified.
