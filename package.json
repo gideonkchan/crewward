@@ -10,7 +10,8 @@
     "test": "node --test",
     "replay": "node src/replay.ts",
     "build": "vite build",
-    "pilot:refresh": "node pilot/refresh.mjs"
+    "pilot:refresh": "node pilot/refresh.mjs",
+    "pilot:serve": "node private-pilot/server.mjs"
   },
   "devDependencies": {
     "vite": "8.4.4"
