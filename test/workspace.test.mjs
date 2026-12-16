@@ -66,3 +66,67 @@ test('real app and OAuth modules complete a mocked founder login and recheck mem
   active=false;
   assert.equal((await app(req('/api/connections',{headers:{cookie}}))).status,401);
 });
+
+test('two fresh GitHub logins can bring a job and finish a real starter handoff without external services',async t=>{
+  const {mkdtemp,rm,readFile}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const {createPilotStore}=await import('../private-pilot/pilot-store.mjs');
+  const dir=await mkdtemp(join(tmpdir(),'crew-onboarding-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=join(dir,'state.json');
+  const invited=new Set([42,43]);
+  const auth=createGithubAuth({origin,clientId:'test-client',clientSecret:'test-secret',isMember:id=>invited.has(id),
+    fetcher:async(url,options)=>{
+      if(url.endsWith('/access_token')){
+        const code=new URLSearchParams(options.body).get('code');
+        return Response.json({access_token:code,scope:''});
+      }
+      return Response.json({id:Number(new Headers(options.headers).get('authorization').split(' ')[1]),login:'synthetic'});
+    }});
+  const inputs={origin,auth,members:async()=>[...invited].map(id=>({id:String(id),label:'Member '+id})),
+    readEvidence:async()=>({state:'partial',rows:sample.rows,lanes:[{label:'Nightly CI',state:'observed'},{label:'Deploy',state:'missing'}]})};
+  let app=createWorkspaceApp({...inputs,store:createPilotStore(file)});
+  const login=async id=>{
+    const start=await app(req('/auth/github/start'));
+    const state=new URL(start.headers.get('location')).searchParams.get('state');
+    const flow=start.headers.getSetCookie()[0].split(';')[0];
+    const cb=await app(req('/auth/github/callback?state='+state+'&code='+id,{headers:{cookie:flow}}));
+    assert.equal(cb.headers.get('location'),'/workspace');
+    return cb.headers.getSetCookie().find(c=>c.startsWith('__Host-cw-session=')).split(';')[0];
+  };
+  const [owner,reviewer]=await Promise.all([login(42),login(43)]);
+  const request=(path,cookie)=>app(req(path,{headers:{cookie}}));
+  const post=(path,cookie,data,site=origin)=>app(req(path,{method:'POST',headers:{cookie,origin:site},body:new URLSearchParams(data)}));
+  const path='/workspace/starter', bring='/onboarding/bring-team';
+  const data={job:'Weekly queue',owner:'Alex',backup:'Taylor',provider:'claude_code',runUrl:'https://claude.ai/code/session_abcdefghijklmnop',version:'0'};
+  assert.equal((await app(req(bring))).headers.get('location'),'/sign-in');
+  assert.equal((await post(bring,owner,data,'https://other.test')).status,403);
+  assert.equal((await post(bring,owner,data)).status,303);
+  assert.match(await (await request(bring,owner)).text(),/Operator-linked, not verified/);
+  assert.doesNotMatch(await (await request(bring,reviewer)).text(),/Weekly queue/);
+  assert.equal((await post(bring,owner,data)).status,422);
+  const board=await (await request('/workspace',owner)).text();
+  assert.match(board,/Partial coverage/);
+  assert.match(board,/Nightly CI/);
+  assert.match(board,/Deploy: No run verified/);
+  assert.match(board,/Codex Cloud: not connected/);
+  assert.match(await (await request(path,owner)).text(),/Example only:/);
+  assert.equal((await post(path,owner,{action:'create',title:'Check the demo links',doneCondition:'Five links open'})).status,303);
+  const read=async()=>JSON.parse(await readFile(file,'utf8'));
+  const initial=(await read()).task;
+  assert.equal(initial.ownerId,'42');
+  const fields={action:'propose',taskId:initial.id,version:'1',recipientId:'43',evidenceUrl:'https://example.test/proof'};
+  const race=await Promise.all([post(path,owner,fields),post(path,owner,fields)]);
+  assert.deepEqual(race.map(x=>x.status).sort(),[303,422]);
+  assert.match(await (await request(path,reviewer)).text(),/Awaiting acceptance/);
+  const accept={action:'accept',taskId:initial.id,version:'2'};
+  assert.equal((await post(path,owner,accept)).status,422);
+  assert.equal((await post(path,reviewer,accept)).status,303);
+  app=createWorkspaceApp({...inputs,store:createPilotStore(file)});
+  assert.match(await (await request(path,reviewer)).text(),/Accepted/);
+  assert.equal((await read()).task.ownerId,'43');
+  invited.delete(43);
+  assert.equal((await request(path,reviewer)).headers.get('location'),'/sign-in');
+  assert.equal((await post(bring,reviewer,data)).headers.get('location'),'/sign-in');
+});

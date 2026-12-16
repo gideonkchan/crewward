@@ -7,7 +7,7 @@ const repository = 'midasappai/midas';
 const head = 'a'.repeat(40);
 const now = () => Date.parse('2026-12-16T08:00:00Z');
 const token = 'synthetic_test_token';
-function setup({ move = false, missing = false, old = false, redirect = false, oversize = false } = {}) {
+function setup({ move = false, missing = false, forbidden = false, old = false, redirect = false, oversize = false } = {}) {
   const calls = [];
   let heads = 0;
   const read = createGithubEvidenceSource({ token, now, fetcher: async (url, opts) => {
@@ -21,7 +21,8 @@ function setup({ move = false, missing = false, old = false, redirect = false, o
     if (redirect) return new Response(null, { status: 302, headers: { location: 'https://example.invalid/' } });
     const wf = path.match(/\/workflows\/(\d+)\/runs$/)?.[1];
     if (!wf) throw new Error('Unexpected provider path');
-    if (missing && wf === '434414475') return new Response(null, { status: 403 });
+    if (forbidden && wf === '434414475') return new Response(null, { status: 403 });
+    if (missing && wf === '434414475') return Response.json({total_count:0,workflow_runs:[]});
     return Response.json({ workflow_runs: [{
       id: Number(wf), workflow_id: Number(wf), head_sha: old ? 'b'.repeat(40) : head, head_branch: branch,
       run_attempt: 1, repository: { full_name: repository }, event: 'schedule', status: 'completed',
@@ -37,6 +38,7 @@ test('fixed read-only metadata requests; no foreign links, titles, credentials o
   assert.equal(result.state, 'connected');
   assert.equal(result.observedAt, '2026-12-16T08:00:00.000Z');
   assert.equal(result.rows.length, 2);
+  assert.deepEqual(result.lanes.map(lane => lane.state), ['observed', 'observed']);
   assert.ok(result.rows.every(r => r.status === 'Finished without proof'));
   assert.ok(result.rows.every(r => /^https:\/\/github\.com\/midasappai\/midas\/actions\/runs\/\d+$/.test(r.url)));
   assert.ok(result.rows.every(r => Object.keys(r).sort().join(',') === 'label,status,updatedAt,url'));
@@ -45,6 +47,7 @@ test('fixed read-only metadata requests; no foreign links, titles, credentials o
   for (const { url, opts } of calls) {
     assert.ok(url.startsWith('https://api.github.com/repos/midasappai/midas/'));
     assert.equal(opts.method, 'GET');
+    if (url.includes('/runs?')) assert.equal(new URL(url).searchParams.get('head_sha'), head);
     assert.equal(opts.redirect, 'error');
     assert.equal(opts.headers.authorization, 'Bearer ' + token);
   }
@@ -58,7 +61,7 @@ test('missing or malformed credential makes no provider request', async () => {
   }
 });
 
-for (const mode of ['move', 'missing', 'old', 'redirect', 'oversize']) {
+for (const mode of ['move', 'old', 'redirect', 'oversize']) {
   test(mode + ': reports no current rows when coverage cannot be verified', async () => {
     const { read, calls } = setup({ [mode]: true });
     const r = await read();
@@ -66,5 +69,24 @@ for (const mode of ['move', 'missing', 'old', 'redirect', 'oversize']) {
     assert.deepEqual(r.rows, []);
     assert.ok(calls.length <= 4);
     assert.ok(calls.every(({ url }) => new URL(url).hostname === 'api.github.com'));
+  });
+}
+
+for (const [mode, expected] of [['missing','missing'],['forbidden','unavailable']]) {
+  test(mode + ': stable verification retains the other exact-head lane', async () => {
+    const {read,calls} = setup({[mode]:true});
+    const r = await read();
+    assert.equal(r.state,'partial');
+    assert.deepEqual(r.rows.map(row => row.label),['Nightly CI']);
+    assert.deepEqual(r.lanes,[{label:'Nightly CI',state:'observed'},{label:'Post-merge CI',state:expected}]);
+    assert.equal(calls.length,4);
+  });
+
+  test(mode + ' plus revision movement discards otherwise valid evidence', async () => {
+    const {read} = setup({move:true,[mode]:true});
+    const r = await read();
+    assert.equal(r.state,'unavailable');
+    assert.deepEqual(r.rows,[]);
+    assert.deepEqual(r.lanes.map(lane => lane.state),['unavailable','unavailable']);
   });
 }

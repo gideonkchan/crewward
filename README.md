@@ -89,7 +89,9 @@ this pilot.
    `CREWWARD_ORIGIN` (canonical HTTPS origin, without trailing slash);
    `CREWWARD_OAUTH_CLIENT_ID`; `CREWWARD_OAUTH_CLIENT_SECRET`;
    `CREWWARD_MEMBERS_FILE` (an absolute path outside any document root; a
-   JSON array of invited numeric IDs as strings). The service reads membership
+   JSON array of invited numeric IDs as strings, or records like
+   `{"id":"42","label":"QA delegate"}` to provide names in the handoff form).
+   The service reads membership
    for every private request; replace the allowlist atomically. Start with the
    founder alone.
 3. Optionally set a separate short-lived, fine-grained
@@ -105,6 +107,30 @@ this pilot.
 
 The live adapter reads current-head GitHub workflow metadata only; it does not
 read job logs or transcripts, dispatch work, or infer agent completion from a
-successful workflow. Missing data or a moved branch gives Unavailable, not
-zero activity. Codex Cloud and Claude Code are explicitly Not connected until
+successful workflow. A lane with missing results does not hide an observed sibling. A moved branch makes current proof unavailable, not zero activity. Codex Cloud and Claude Code are explicitly Not connected until
 supported server-side connections are configured and verified.
+
+### Test the two onboarding paths
+
+On the private host, set `CREWWARD_STATE_FILE` to a file in a dedicated,
+service-owned directory with permissions `0700`, outside every document root
+(for example, `/var/lib/crewward/onboarding.json`). The server creates the
+state file with permissions `0600`. Use one server process on a single
+persistent disk; adding instances needs a transactional data store. With no
+state path, onboarding is unavailable, but the read-only workspace still works.
+Treat the file and its backups as Lab data; no credentials belong in it.
+
+- **Bring your team:** name a job, owner and backup. Optionally enter a direct,
+  private Claude Code or Codex Cloud run URL. It is stored only as an
+  operator-linked receipt, not fetched and not proof of an agent connection.
+  Each member can edit their own setup. On the Actions page, one omitted
+  lane must not hide another lane that has current-revision evidence.
+- **Start from scratch:** create one workspace-local task with a definition
+  of done. Use a second invited account to accept or return a proposed
+  handoff. Only the named active recipient can respond; changing ownership
+  does not complete the task. The example is never saved as real work.
+
+The sign-in and two-account onboarding tests use synthetic OAuth responses.
+They exercise membership revocation, foreign-origin requests, duplicate
+handoff submission and state readback. They do not verify production
+hosting, provider sign-in, or live Claude and Codex sessions.

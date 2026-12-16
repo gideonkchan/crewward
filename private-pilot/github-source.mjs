@@ -39,13 +39,16 @@ function statusOf(run) {
 }
 
 export function createGithubEvidenceSource({ token, fetcher = fetch, now = Date.now } = {}) {
-  const result = (state, rows = []) => ({ provider: 'github', state, observedAt: new Date(now()).toISOString(), rows });
+  const laneStates = (state) => Object.values(lanes).map(({label}) => ({label,state}));
+  const result = (state, rows = [], coverage = laneStates('unavailable')) => ({
+    provider: 'github', state, observedAt: new Date(now()).toISOString(), rows, lanes: coverage,
+  });
   const configured = typeof token === 'string' && /^[a-zA-Z0-9_]+$/.test(token) && token.length <= 512;
   return async function read() {
     if (!configured) return result('not_configured');
     const signal = AbortSignal.timeout(5000);
-    const get = async (path) => readJson(await fetcher(root + path, {
-      method: 'GET', redirect: 'error', signal, cache: 'no-store',
+    const get = async (path, requestSignal = signal) => readJson(await fetcher(root + path, {
+      method: 'GET', redirect: 'error', signal: requestSignal, cache: 'no-store',
       headers: {
         authorization: 'Bearer ' + token,
         accept: 'application/vnd.github+json',
@@ -62,26 +65,37 @@ export function createGithubEvidenceSource({ token, fetcher = fetch, now = Date.
     const collect = async () => {
       const head = await readHead();
       const pages = await Promise.all(Object.entries(lanes).map(async ([id, lane]) => {
-        const query = new URLSearchParams({ branch, per_page: String(maxRuns) });
-        if (lane.event) query.set('event', lane.event);
-        const data = await get('/actions/workflows/' + id + '/runs?' + query);
-        if (!Array.isArray(data?.workflow_runs) || data.workflow_runs.length > maxRuns) throw Error('Incomplete workflow');
-        const rows = [];
-        for (const run of data.workflow_runs) {
-          if (run?.workflow_id !== Number(id) || run.repository?.full_name !== ownRepo ||
-              run.head_branch !== branch || run.head_sha !== head ||
-              !allowedEvents.has(run.event) || (lane.event && run.event !== lane.event) ||
-              !Number.isSafeInteger(run.id) || run.id < 1 || !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1 ||
-              typeof run.updated_at !== 'string' || !/^\d{4}-\d\d-\d\dT/.test(run.updated_at)) continue;
-          const updated = Date.parse(run.updated_at), status = statusOf(run);
-          if (!Number.isFinite(updated) || !status) continue;
-          rows.push({ label: lane.label, status, updatedAt: new Date(updated).toISOString(),
-            url: 'https://github.com/' + ownRepo + '/actions/runs/' + run.id });
+        try {
+          const laneSignal = AbortSignal.any([signal, AbortSignal.timeout(3000)]);
+          const query = new URLSearchParams({ branch, head_sha:head, per_page: String(maxRuns) });
+          if (lane.event) query.set('event', lane.event);
+          const data = await get('/actions/workflows/' + id + '/runs?' + query, laneSignal);
+          if (!Array.isArray(data?.workflow_runs) || data.workflow_runs.length > maxRuns) throw Error('Incomplete workflow');
+          const rows = [];
+          for (const run of data.workflow_runs) {
+            if (run?.workflow_id !== Number(id) || run.repository?.full_name !== ownRepo ||
+                run.head_branch !== branch || run.head_sha !== head ||
+                !allowedEvents.has(run.event) || (lane.event && run.event !== lane.event) ||
+                !Number.isSafeInteger(run.id) || run.id < 1 || !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1 ||
+                typeof run.updated_at !== 'string' || !/^\d{4}-\d\d-\d\dT/.test(run.updated_at)) continue;
+            const updated = Date.parse(run.updated_at), status = statusOf(run);
+            if (!Number.isFinite(updated) || !status) continue;
+            rows.push({ label: lane.label, status, updatedAt: new Date(updated).toISOString(),
+              url: 'https://github.com/' + ownRepo + '/actions/runs/' + run.id });
+          }
+          const row = rows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+          const completeEmpty = data.workflow_runs.length === 0 && data.total_count === 0;
+          return {label:lane.label, state:row ? 'observed' : completeEmpty ? 'missing' : 'unavailable', row};
+        } catch {
+          return {label:lane.label,state:'unavailable'};
         }
-        return rows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 1);
       }));
-      if (head !== await readHead() || pages.some(rows => rows.length === 0)) return result('unavailable');
-      return result('connected', pages.flat());
+      if (head !== await readHead()) return result('unavailable');
+      const rows = pages.flatMap(({row}) => row ? [row] : []);
+      const coverage = pages.map(({label,state}) => ({label,state}));
+      const state = rows.length === pages.length ? 'connected'
+        : coverage.every(lane => lane.state === 'unavailable') ? 'unavailable' : 'partial';
+      return result(state, rows, coverage);
     };
     let abort;
     const deadline = new Promise((_, reject) => {
