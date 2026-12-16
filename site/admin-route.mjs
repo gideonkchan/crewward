@@ -1,16 +1,67 @@
+import {checkAdminCode, staffSessionUrl} from './midas-admin.mjs';
+
 export function isAdminPath(pathname) {
   return /\/(?:admin|sign-in)\/?$/.test(pathname);
 }
 
-export function mountAdminEntry(doc, page) {
+const message = {
+  rejected: 'That administrator password was not accepted.',
+  limited: 'Too many attempts. Wait and try again later.',
+  blocked: 'Midas could not accept sign-in right now. Try again later or contact the site owner.',
+  unavailable: 'Could not reach Midas sign-in. Try again shortly.',
+};
+
+export function mountAdminEntry(doc, page, check = checkAdminCode) {
   if (!isAdminPath(page.pathname)) return false;
   const entry = doc.getElementById('cw-admin-entry');
-  if (!entry) return false;
-  const home = entry.content.querySelector('[data-admin-back]');
-  home.href = new URL(page.pathname.replace(/(?:admin|sign-in)\/?$/, ''), page.origin).href;
-  doc.documentElement.classList.add('cw-admin-page');
-  doc.title = 'CrewWard | Sign in';
-  doc.body.replaceChildren(entry.content.cloneNode(true));
+  if (entry) {
+    doc.documentElement.classList.add('cw-admin-page');
+    doc.title = 'CrewWard | Sign in';
+    doc.body.replaceChildren(entry.content.cloneNode(true));
+  }
+  const panel = doc.querySelector('[data-admin-panel]');
+  if (!panel) return false;
+  panel.querySelector('[data-admin-back]').href = new URL(page.pathname.replace(/(?:admin|sign-in)\/?$/, ''), page.origin).href;
+  const form = panel.querySelector('[data-admin-form]');
+  const code = panel.querySelector('[data-admin-code]');
+  const submit = panel.querySelector('[data-admin-submit]');
+  const end = panel.querySelector('[data-admin-end]');
+  const status = panel.querySelector('[data-admin-status]');
+  const meta = doc.querySelectorAll('meta[name="midas-site-data"]');
+  const endpoint = meta.length === 1 ? meta[0].getAttribute('content') : null;
+  if (!staffSessionUrl(endpoint)) return true;
+  let busy = false, timer;
+  function reset(text) {
+    clearTimeout(timer);
+    form.hidden = false;
+    code.value = '';
+    code.disabled = submit.disabled = false;
+    end.hidden = true;
+    status.textContent = text;
+  }
+  end.addEventListener('click', () => { reset('Signed out of this page.'); code.focus(); });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (busy || form.hidden || !code.value) return;
+    busy = true;
+    code.disabled = submit.disabled = true;
+    status.textContent = 'Checking with Midas…';
+    const verifying = check(endpoint, code.value);
+    code.value = '';
+    const answer = await verifying;
+    busy = false;
+    if (answer.kind !== 'accepted') {
+      reset(message[answer.kind] ?? message.unavailable);
+      code.focus();
+      return;
+    }
+    form.hidden = true;
+    end.hidden = false;
+    status.textContent = 'Midas accepted your administrator sign-in. Live agent connections are not set up yet.';
+    end.focus();
+    timer = setTimeout(() => reset('This sign-in confirmation expired. Enter your password again.'), answer.expiresInSeconds * 1000);
+  });
+  reset('This password is checked by Midas and is not stored by CrewWard.');
   return true;
 }
 

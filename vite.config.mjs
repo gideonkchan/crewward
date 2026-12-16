@@ -1,24 +1,19 @@
-import {readFileSync} from 'node:fs';
 import {defineConfig} from 'vite';
-import {adminDocument, privateSignInUrl} from './site/admin.mjs';
 import {renderPreview} from './site/build.mjs';
-
-const publicConfig = JSON.parse(readFileSync(new URL('./site/public-workspace.json', import.meta.url), 'utf8'));
-const signInUrl = privateSignInUrl(process.env.CREWWARD_PUBLIC_WORKSPACE_ORIGIN ?? publicConfig.origin ?? '');
+import {adminContent} from './site/admin.mjs';
 
 export default defineConfig({
   base: './',
-  // Never copy arbitrary files into the public-capable sample build.
   publicDir: false,
+  build: {rollupOptions: {input: {dashboard:'index.html', admin:'admin/index.html', signin:'sign-in/index.html'}}},
   plugins: [{
-    name: 'crewward-synthetic-preview',
+    name: 'crewward-static-pages',
     transformIndexHtml: {
       order: 'pre',
-      handler: () => renderPreview(signInUrl)
-    },
-    generateBundle() {
-      for (const route of ['admin', 'sign-in']) {
-        this.emitFile({type: 'asset', fileName: route + '/index.html', source: adminDocument(signInUrl)});
+      handler(html, context) {
+        return context.filename.endsWith('/admin/index.html') || context.filename.endsWith('/sign-in/index.html')
+          ? html.replace('<!-- crew-admin -->', adminContent('../'))
+          : renderPreview();
       }
     }
   }]
