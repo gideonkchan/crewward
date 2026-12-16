@@ -1,3 +1,4 @@
+import {renderSignIn, signInStyles, recoverSignIn} from './sign-in.mjs';
 import {renderStarter, applyStarterAction, StarterInputError} from './starter.mjs';
 import {renderBringTeam, validateBringTeam} from './bring-team.mjs';
 /** Private single-workspace HTTP app. The public Vite build never imports this module. */
@@ -21,9 +22,7 @@ const page = (title, body, status = 200) => new Response(
   {status, headers: {'content-type': 'text/html; charset=utf-8'}},
 );
 const json = (data, status = 200) => Response.json(data, {status});
-const signIn = (available) => page('Sign in to CrewWard', '<p>Private Midas Lab pilot. An invitation is required.</p>'
-  + (available ? '<p><a class="cta" href="/auth/github/start">Continue with GitHub</a></p>'
-    : '<p>Sign-in is not configured on this host.</p>'), available ? 200 : 503);
+const signIn = (available, notice) => page('Sign in to CrewWard', renderSignIn({available, notice}), available ? 200 : 503);
 const knownStates = new Set(['connected', 'partial', 'unavailable', 'not_configured']);
 const knownStatus = new Set(['queued','running','succeeded','failed','cancelled','skipped','unknown',
   'pending','in_progress','completed','success','failure','timed_out','action_required','neutral','stale',
@@ -89,10 +88,10 @@ export function createWorkspaceApp({origin, auth, readEvidence, store, members =
     if (method !== 'GET' && !(onboarding && method === 'POST')) return page('Method not allowed','',405);
     if (onboarding && method === 'POST' && request.headers.get('origin') !== origin) return page('Forbidden','',403);
     if (path === '/') return redirect('/workspace');
-    if (path === '/workspace.css') return new Response(style,{headers:{'content-type':'text/css; charset=utf-8'}});
-    if (path === '/sign-in') return signIn(available);
-    if (path === '/auth/github/start') return available ? await auth.start(request) : signIn(false);
-    if (path === '/auth/github/callback') return available ? await auth.callback(request) : signIn(false);
+    if (path === '/workspace.css') return new Response(style+signInStyles,{headers:{'content-type':'text/css; charset=utf-8'}});
+    if (path === '/sign-in') return signIn(available, url.searchParams.get('notice'));
+    if (path === '/auth/github/start') return available ? recoverSignIn(await auth.start(request)) : signIn(false);
+    if (path === '/auth/github/callback') return available ? recoverSignIn(await auth.callback(request)) : signIn(false);
     if (!onboarding && path !== '/workspace' && path !== '/api/connections') return page('Not found','',404);
     const deny = () => path === '/api/connections' ? json({error:'Sign-in required'},401) : redirect('/sign-in');
     const member = available ? await auth.authenticate(request) : null;
