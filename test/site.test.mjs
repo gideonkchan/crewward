@@ -8,10 +8,12 @@ import {render} from '../site/build.mjs';
 
 const snapshot = JSON.parse(readFileSync('fixtures/preview-snapshot.json','utf8'));
 test('the Midas build serves a relocatable static dashboard file set', () => {
-  execFileSync(process.execPath, ['site/build.mjs']);
-  assert.deepEqual(readdirSync('dist').sort(),['index.html','styles.css']);
+  execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--base=./']);
+  assert.deepEqual(readdirSync('dist').sort(), ['assets', 'index.html']);
   const html = readFileSync('dist/index.html','utf8');
-  assert.match(html, /href="\.\/styles\.css"/);
+  const css = html.match(/href="(\.\/assets\/[^"]+\.css)"/)?.[1];
+  assert.ok(css, "The CSS link must be relative to the preview");
+  assert.ok(readFileSync(join("dist", css), "utf8").includes(".run"));
   assert.match(html, /<title>CrewWard/);
   assert.match(html, /No sign-in, live connections, or real team data/);
   assert.doesNotMatch(html, /<script|<form|<iframe|(?:src|href)="https?:/i);

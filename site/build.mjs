@@ -1,7 +1,6 @@
-import {readFileSync, mkdirSync, writeFileSync, copyFileSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 
 const fixture = new URL('../fixtures/preview-snapshot.json', import.meta.url);
-const dist = new URL('../dist/', import.meta.url);
 const escape = value => String(value).replace(/[&<>"']/g, c =>
   ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[c]);
 const time = value => new Intl.DateTimeFormat('en-GB', {
@@ -54,7 +53,7 @@ export function render(data) {
   ${section('other', 'Other runs', rows.filter(x => !attention.includes(x) && !complete.includes(x)).map(card).join(''))}
 </main><footer class="wrap">CrewWard by Midas Lab · Evidence policy v${escape(data.ruleVersion)} · Read-only preview</footer></body></html>`;
 }
-const data = JSON.parse(readFileSync(fixture,'utf8'));
-mkdirSync(dist,{recursive:true});
-writeFileSync(new URL('index.html',dist),render(data));
-copyFileSync(new URL('./styles.css',import.meta.url),new URL('styles.css',dist));
+export function renderPreview() {
+  const data = JSON.parse(readFileSync(fixture, 'utf8'));
+  return render(data).replace('href="./styles.css"', 'href="./site/styles.css"');
+}
