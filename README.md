@@ -134,3 +134,9 @@ The sign-in and two-account onboarding tests use synthetic OAuth responses.
 They exercise membership revocation, foreign-origin requests, duplicate
 handoff submission and state readback. They do not verify production
 hosting, provider sign-in, or live Claude and Codex sessions.
+
+## Ask Codex Manager
+
+The [private one-question bridge](manager-bridge/README.md) connects an
+authorized owner to their existing Codex Manager. It runs behind a separate,
+authenticated backend and is not included in the MidasSpark static build.
