@@ -15,7 +15,7 @@ const reasons = {
   TRUSTED_IDLE: 'The source verified there was no eligible work.',
   EXACT_PROOF: 'The required receipt matched the exact revision and attempt.'
 };
-export function render(data) {
+export function render(data, normalOwners = new Map()) {
   if (data.fixtureMode !== true || !Array.isArray(data.rows) || !data.rows.length) {
     throw new Error('CrewWard preview accepts a synthetic replay snapshot only');
   }
@@ -23,12 +23,19 @@ export function render(data) {
   const decisions = rows.filter(row => row.decision);
   const complete = rows.filter(row => row.delivery === 'Done with proof');
   const attention = rows.filter(row => row.alert || row.coverage !== 'Complete');
-  const card = x => `<article class="run">
+  const states = ['Needs attention', 'Visibility gap', 'Done with proof', 'Other'];
+  const classify = x => x.coverage !== 'Complete' ? 'Visibility gap'
+    : x.alert ? 'Needs attention' : x.delivery === 'Done with proof' ? 'Done with proof' : 'Other';
+  const status = x => x.delivery === 'Unverified'
+    ? (x.execution === 'Run unobservable' ? 'Unknown' : x.execution) : x.delivery;
+  const options = values => values.map(x => `<option>${escape(x)}</option>`).join('');
+  const rowAttrs = x => `data-row data-workflow="${escape(x.slot.workflow)}" data-owner="${escape(normalOwners.get(x.slot.workflow) ?? x.next)}" data-away-owner="${escape(x.next)}" data-status="${escape(classify(x))}"`;
+  const card = x => `<article class="run" ${rowAttrs(x)}>
     <div class="run-top"><h3>${escape(x.slot.workflow)}</h3><time datetime="${escape(x.slot.at)}">${escape(time(x.slot.at))}</time></div>
-    <p class="state ${x.delivery === 'Done with proof' ? 'success' : x.alert ? 'warning' : ''}">${escape(x.delivery === 'Unverified' ? (x.execution === 'Run unobservable' ? 'Unknown' : x.execution) : x.delivery)}</p>
+    <p class="state ${x.delivery === 'Done with proof' ? 'success' : x.alert ? 'warning' : ''}">${escape(status(x))}</p>
     <p>${escape(reasons[x.reason] ?? 'No explanation is recorded.')}</p>
-    <dl><dt>Next operator</dt><dd>${escape(x.next)}</dd><dt>Source visibility</dt><dd>${escape(x.coverage)}</dd></dl>
-    <details><summary>View evidence</summary><dl><dt>Execution</dt><dd>${escape(x.execution)}</dd><dt>Expected revision</dt><dd><code>${escape(x.slot.sha)}</code></dd><dt>Attempt</dt><dd>${escape(x.attempt ?? 'Not observed')}</dd><dt>Receipts</dt><dd>${x.proof.length ? x.proof.map(escape).join(', ') : 'None accepted'}</dd></dl></details>
+    <dl><dt>Next operator</dt><dd data-route>${escape(normalOwners.get(x.slot.workflow) ?? x.next)}</dd><dt>Source visibility</dt><dd>${escape(x.coverage)}</dd></dl>
+    <details><summary>View evidence</summary><dl><dt>Execution</dt><dd>${escape(x.execution)}</dd><dt>Expected revision</dt><dd><code>${escape(x.slot.sha)}</code></dd><dt>Environment</dt><dd>${escape(x.slot.environment)}</dd><dt>Rule input</dt><dd>${escape(x.slot.revision)}</dd><dt>Attempt</dt><dd>${escape(x.attempt ?? 'Not observed')}</dd><dt>Receipts</dt><dd>${x.proof.length ? x.proof.map(escape).join(', ') : 'None accepted'}</dd></dl></details>
   </article>`;
   const section = (id, label, content) => `<section id="${id}" aria-labelledby="${id}-title"><h2 id="${id}-title">${label}</h2><div class="grid">${content || '<p>Nothing to show in this snapshot.</p>'}</div></section>`;
   return `<!doctype html>
@@ -46,14 +53,37 @@ export function render(data) {
     <a href="#decisions"><strong>${decisions.length}</strong><span>Founder decisions</span></a>
     <a href="#proof"><strong>${complete.length}</strong><span>Done with proof</span></a>
   </nav>
+  <div class="controls" data-controls hidden>
+    <div class="controls-head"><h2>Operations desk</h2><button type="button" id="prepare-handoff" aria-controls="handoff-panel" aria-expanded="false">Prepare handoff</button></div>
+    <p id="control-note">Filter this snapshot. The handoff contains only the visible decisions and follow-ups.</p>
+    <div class="control-grid">
+      <label>Workflow<select id="filter-workflow"><option value="">All workflows</option>${options([...new Set(rows.map(x => x.slot.workflow))])}</select></label>
+      <label>Next operator<select id="filter-owner"><option value="">All operators</option>${options([...new Set(rows.map(x => x.next))])}</select></label>
+      <label>Run status<select id="filter-status"><option value="">All statuses</option>${options(states)}</select></label>
+    </div>
+    <div class="controls-foot"><label class="away"><input id="away-mode" type="checkbox"> Founder-away view</label><button type="button" id="clear-filters">Reset view</button></div>
+    <p id="away-note" hidden>Rehearsal only. Owner decisions stay with the founder; operational problems and visibility gaps stay with the on-duty lead. No notifications are sent.</p>
+    <p id="filter-count" role="status" aria-live="polite"></p>
+    <div id="handoff-panel" hidden>
+      <label for="handoff-text">Handoff text</label>
+      <p id="handoff-help">Select and copy this text. In the embedded preview, downloads are disabled; open the preview in its own tab for a file.</p>
+      <textarea id="handoff-text" rows="8" readonly aria-describedby="handoff-help"></textarea>
+      <div class="handoff-actions">
+        <button type="button" id="select-handoff">Select text</button>
+        <button type="button" id="download-handoff">Download text file</button>
+      </div>
+    </div>
+  </div>
+  <p id="filter-empty" class="note" hidden>No matches. Reset the view or broaden your filters.</p>
   <p class="snapshot">Sample workspace · Snapshot: <time datetime="${escape(data.asOf)}">${escape(time(data.asOf))}</time></p>
-  ${section('decisions', 'Founder decisions', decisions.map(x => `<article class="run decision"><h3>${escape(x.decision.id)}</h3><p>Decision owner: <strong>${escape(x.decision.owner)}</strong> · Due ${escape(time(x.decision.due))}</p><p>Delivery follow-up stays with <strong>${escape(x.next)}</strong>. A decision is not proof of delivery.</p></article>`).join(''))}
+  ${section('decisions', 'Founder decisions', decisions.map(x => `<article class="run decision" ${rowAttrs(x)} data-decision><h3>${escape(x.decision.id)}</h3><p>Decision owner: <strong>${escape(x.decision.owner)}</strong> · Due ${escape(time(x.decision.due))}</p><p>Delivery follow-up stays with <strong data-route>${escape(normalOwners.get(x.slot.workflow) ?? x.next)}</strong>. A decision is not proof of delivery.</p></article>`).join(''))}
   ${section('attention', 'Needs attention or visibility', attention.map(card).join(''))}
   ${section('proof', 'Done with proof', complete.map(card).join(''))}
   ${section('other', 'Other runs', rows.filter(x => !attention.includes(x) && !complete.includes(x)).map(card).join(''))}
-</main><footer class="wrap">CrewWard by Midas Lab · Evidence policy v${escape(data.ruleVersion)} · Read-only preview</footer></body></html>`;
+</main><footer class="wrap">CrewWard by Midas Lab · Evidence policy v${escape(data.ruleVersion)} · Read-only preview</footer><script type="module" src="./site/interactions.mjs"></script></body></html>`;
 }
 export function renderPreview() {
   const data = JSON.parse(readFileSync(fixture, 'utf8'));
-  return render(data).replace('href="./styles.css"', 'href="./site/styles.css"');
+  const {jobs} = JSON.parse(readFileSync(new URL('../fixtures/demo.json', import.meta.url), 'utf8'));
+  return render(data, new Map(jobs.map(job => [job.id, job.owner]))).replace('href="./styles.css"', 'href="./site/styles.css"');
 }

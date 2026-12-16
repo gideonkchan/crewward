@@ -1,5 +1,5 @@
 export type Feed={readAt:string;coverage:'complete'|'partial'|'revoked'};
-export type Receipt={id:string;kind:'run'|'check'|'artifact'|'pr'|'idle'|'decision'|'decision-resolved'; issuer:string;repo:string;workflow:string;slot:string;at:string;observed:string;sha:string;environment:string;run?:string;attempt?:number;state?:string;name?:string;expires?:string;subject?:string;owner?:string;revision?:string};
+export type Receipt={id:string;kind:'run'|'check'|'artifact'|'pr'|'idle'|'decision'|'decision-resolved'; issuer:string;repo:string;workflow:string;slot:string;at:string;observed:string;sha:string;environment:string;run?:string;attempt?:number;state?:string;name?:string;expires?:string;subject?:string;owner?:string;revision:string};
 export type Rule={kind:'check'|'artifact'|'pr';issuer:string;name:string;state?:string};
 export type Job={id:string;repo:string;owner:string;runIssuer:string;decisionIssuer:string;idleIssuer:string;rules:Rule[];mode:'run'|'output-only'};
 export type Slot={workflow:string;at:string;sha:string;revision:string;environment:string};
@@ -13,7 +13,7 @@ export function evaluate(input:Replay,j:Job,slot:Slot):Verdict {
  const v:Verdict={execution:'Unobserved',delivery:'Unverified',coverage:'Complete',reason:'UNKNOWN_SOURCE',proof:[],decision:null,next:j.owner,alert:false};
  if(input.away&&now>=ms(input.away.from)&&now<ms(input.away.to)) v.next=input.away.delegate;
  const healthy=(id:string)=>{const f=Object.hasOwn(input.feeds,id)?input.feeds[id]:null;return f?.coverage==='complete'&&ms(f.readAt)<=now&&now-ms(f.readAt)<15*min;};
- const same=input.events.filter(e=>e.repo===j.repo&&e.workflow===j.id&&e.slot===slot.at&&e.sha===slot.sha&&e.environment===slot.environment&&ms(e.observed)<=now&&ms(e.at)<=now);
+ const same=input.events.filter(e=>e.repo===j.repo&&e.workflow===j.id&&e.slot===slot.at&&e.sha===slot.sha&&e.environment===slot.environment&&e.revision===slot.revision&&ms(e.observed)<=now&&ms(e.at)<=now);
  const valid=(e:Receipt)=>!e.expires||ms(e.expires)>now;
  const decisions=same.filter(e=>e.kind==='decision'&&e.issuer===j.decisionIssuer&&healthy(e.issuer)&&e.revision===slot.revision&&e.subject&&e.owner&&e.expires&&valid(e)&&!same.some(d=>d.kind==='decision-resolved'&&d.issuer===e.issuer&&d.subject===e.subject&&d.revision===e.revision&&ms(d.at)>=ms(e.at)));
  if(decisions.length===1) v.decision={id:decisions[0].subject!,owner:decisions[0].owner!,due:decisions[0].expires!};
@@ -30,13 +30,20 @@ export function evaluate(input:Replay,j:Job,slot:Slot):Verdict {
  const last=(termini.length?termini:selected).sort(newest)[0];
  if(last){v.attempt=attempt;v.proof=[last.id];}
  // Fail closed on contradictory receipts at the same source timestamp.
+ const provenance=(e:Receipt)=>e.run!==undefined&&e.attempt!==undefined?JSON.stringify([e.run,e.attempt]):null;
  const matching=j.rules.map(r=>{
   const candidates=same.filter(e=>e.kind===r.kind&&e.issuer===r.issuer&&e.name===r.name&&healthy(e.issuer)&&ms(e.at)>=start&&(!last||e.run===last.run&&e.attempt===attempt)).sort(newest);
-  const first=candidates[0];if(!first||!valid(first)||candidates.some(e=>e.at===first.at&&e.state!==first.state))return undefined;
+  const first=candidates[0];if(!first||!valid(first)||candidates.some(e=>ms(e.at)===ms(first.at)&&(e.state!==first.state||provenance(e)!==provenance(first))))return undefined;
   return r.kind==='artifact'||first.state===(r.state??'success')?first:undefined;
  });
  const exact=matching.every(Boolean);
  if(j.mode==='output-only'){
+  const accepted=matching.filter((e):e is Receipt=>!!e);
+  const sources=new Set(accepted.map(provenance));
+  // A single standalone output (for example one PR) can prove itself, but
+  // independent standalone receipts cannot together prove one result.
+  const coherent=accepted.length<=1||(sources.size===1&&!sources.has(null));
+  if(!coherent){v.execution='Run unobservable';v.coverage='Ambiguous';v.reason='UNKNOWN_AMBIGUOUS_OUTPUT';return v;}
   v.execution='Run unobservable';v.coverage=evidenceHealthy?'Output only':'Degraded';v.delivery=exact?'Output verified; run unobservable':'Unverified';
   v.reason=exact?'EXACT_OUTPUT_ONLY':'UNKNOWN_SOURCE_OR_OUTPUT';if(exact)v.proof=matching.map(e=>e!.id);return v;
  }
