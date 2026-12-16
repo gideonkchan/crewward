@@ -70,6 +70,13 @@ actual transcripts in this static build.
 It does not include the sign-in app, the server, or any live data. Do not upload
 `private-pilot/` or `pilot-private/` to a static host.
 
+The private sign-in page gives invited members one button: **Continue with
+GitHub**. It never asks for a password. If someone cancels, uses a non-invited
+account, or the provider is temporarily unavailable, CrewWard sends them to a
+fresh sign-in page with a next step. Provider messages, callback parameters,
+and credentials are not included in that page. No repository or agent
+connection is granted by signing in.
+
 The first private slice serves `/sign-in`, `/workspace` and `/api/connections`
 from one host. It uses a dedicated GitHub OAuth App for identity only; the
 login does not request repository scopes. The allowlist uses stable numeric
