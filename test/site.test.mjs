@@ -5,21 +5,36 @@ import {mkdtempSync, readFileSync, readdirSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {render} from '../site/build.mjs';
+import {privateSignInUrl, adminDocument} from '../site/admin.mjs';
+import {isAdminPath, mountAdminEntry} from '../site/admin-route.mjs';
 import config from '../vite.config.mjs';
 import {rowMatches, handoffNote} from '../site/interactions.mjs';
 
 const snapshot = JSON.parse(readFileSync('fixtures/preview-snapshot.json','utf8'));
 test('the Midas build serves a relocatable static dashboard file set', () => {
-  execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--base=./']);
+  execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--base=./'], {env:{...process.env, CREWWARD_PUBLIC_WORKSPACE_ORIGIN:''}});
   assert.equal(config.publicDir, false, 'Do not copy a general-purpose public directory into the sample site');
-  assert.deepEqual(readdirSync('dist').sort(), ['assets', 'index.html']);
+  assert.deepEqual(readdirSync('dist').sort(), ['admin', 'assets', 'index.html', 'sign-in']);
   assert.equal(readdirSync('dist/assets').length, 2);
   const html = readFileSync('dist/index.html','utf8');
   const css = html.match(/href="(\.\/assets\/[^"]+\.css)"/)?.[1];
   assert.ok(css, "The CSS link must be relative to the preview");
   assert.ok(readFileSync(join("dist", css), "utf8").includes(".run"));
   assert.match(html, /<title>CrewWard/);
-  assert.match(html, /No sign-in, live connections, or real team data/);
+  assert.match(html, /No live connections or real team data are shown in the preview/);
+  assert.match(html, /href="\.\/admin">Sign in/);
+  assert.match(html, /<template id="cw-admin-entry">/);
+  for (const route of ['admin','sign-in']) {
+    const entry = readFileSync(`dist/${route}/index.html`,'utf8');
+    assert.match(entry, /<h1>Sign in to CrewWard<\/h1>/);
+    assert.match(entry, /Sign-in isn’t set up yet/);
+    const back = entry.match(/data-admin-back href="([^"]+)"/)?.[1];
+    assert.ok(back);
+    for (const pagePath of [`/${route}`, `/${route}/`]) {
+      assert.equal(new URL(back, 'https://crew.example' + pagePath).href, 'https://crew.example/');
+    }
+    assert.doesNotMatch(entry, /<form|<iframe|<input|Continue with GitHub|Sample data only/i);
+  }
   const js = html.match(/src="(\.\/assets\/[^"]+\.js)"/)?.[1];
   assert.ok(js, 'The interaction bundle must be relative to the preview');
   assert.match(readFileSync(join('dist', js),'utf8'), /Founder away/);
@@ -68,4 +83,41 @@ test('sample handoff labels its scope and never treats a decision as proof', () 
   assert.match(note, /View: Founder away/);
   assert.match(note, /Founder decisions\n- Founder/);
   assert.match(note, /visibility gaps\n- Research queue \| Unknown/);
+});
+
+test('only explicit valid HTTPS workspace origins produce sign-in links', () => {
+  assert.equal(privateSignInUrl(), null);
+  const url = privateSignInUrl('https://crew.example/');
+  assert.equal(url, 'https://crew.example/sign-in');
+  assert.match(adminDocument(url), /href="https:\/\/crew\.example\/sign-in" rel="noreferrer">Continue with GitHub/);
+  for (const value of ['http://crew.example', 'https://crew.example/path', 'https://crew.example#', 'https://user:pass@crew.example', 'https://crew.example\\x', 'https://crew.example?']) {
+    assert.throws(() => privateSignInUrl(value));
+  }
+  for (const path of ['/admin','/sign-in','/admin/','/p/project/sign-in']) assert.ok(isAdminPath(path));
+  for (const path of ['/','/administrator','/admin/extra']) assert.ok(!isAdminPath(path));
+});
+
+test('static-host root fallback swaps the demo for sign-in only at entry paths', () => {
+  const home = {};
+  const panel = {};
+  const classes = new Set();
+  let replacement;
+  const doc = {
+    title: 'CrewWard | Dashboard preview',
+    getElementById: () => ({content:{
+      querySelector: () => home,
+      cloneNode: () => panel,
+    }}),
+    documentElement: {classList:classes},
+    body: {replaceChildren(child) { replacement = child; }},
+  };
+  assert.equal(mountAdminEntry(doc, new URL('https://crew.example/')), false);
+  assert.equal(replacement, undefined);
+  assert.equal(mountAdminEntry(doc, new URL('https://crew.example/admin')), true);
+  assert.equal(doc.title, 'CrewWard | Sign in');
+  assert.equal(replacement, panel);
+  assert.ok(classes.has('cw-admin-page'));
+  assert.equal(home.href, 'https://crew.example/');
+  assert.equal(mountAdminEntry(doc, new URL('https://crew.example/p/project/sign-in')), true);
+  assert.equal(home.href, 'https://crew.example/p/project/');
 });

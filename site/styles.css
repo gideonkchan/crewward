@@ -13,3 +13,25 @@
 #handoff-panel{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
 #handoff-panel label{font-weight:750}#handoff-text{display:block;width:100%;resize:vertical;min-height:9rem;border:1px solid #789587;border-radius:8px;padding:10px;color:var(--ink);background:white;font:inherit;line-height:1.45}
 .handoff-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+
+.bar-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}
+.bar-tools a{font-weight:650}.bar-tools .tag{white-space:nowrap}
+#meetings{border:1px solid var(--line);background:#f8fbf9;border-radius:16px;padding:clamp(14px,3.3vw,26px)}
+.meet-top .kicker{margin:0}.meet-top h2{font-size:clamp(1.45rem,3vw,2rem);margin:5px 0}
+.meet-top{padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.meet-meta,.meet-explain,.meet-source{color:var(--muted);font-size:.88rem}
+.meet-meta{display:block;margin:4px 0}.meet-explain{margin:7px 0 12px}
+.meet-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.meet-card{background:white;border:1px solid var(--line);border-radius:10px;padding:12px;overflow-wrap:anywhere}
+.meet-card h4{margin:0 0 4px}.meet-card ul,.meet-list{padding-inline-start:1.25em;margin:0}
+.meet-card li+li,.meet-list li+li{margin-top:12px}
+.meet-state{display:table;margin:4px 0 0;padding:1px 7px;border-radius:6px;background:#e1eee5;color:#244b37;font-size:.78rem;font-weight:700}
+.meet-state[data-meet-state="pending"],.meet-state[data-meet-state="owner-decision"]{background:#faebd8;color:#704310}
+.meet-detail{margin-top:14px}.meet-detail summary{cursor:pointer;font-weight:700;color:#205741;min-height:44px;display:list-item;padding:10px 0;box-sizing:border-box}
+.meet-detail[open]>summary{border-bottom:1px solid var(--line)}.meet-list li{overflow-wrap:anywhere;padding:4px 0}
+.meet-list p{margin:3px 0}.meet-transcript{border-top:1px solid var(--line);padding-top:6px}
+.meet-list li:target,.meet-list li:focus-visible{background:#edf4e5;outline:2px solid #496a50;outline-offset:3px;scroll-margin-top:12px}
+@media(max-width:720px){.meet-grid{grid-template-columns:1fr}}
+@media(max-width:390px){.bar-tools{gap:4px 8px}.bar-tools a,.bar-tools .tag{font-size:.77rem}.brand{font-size:1.05rem}}
+
+.view-nav{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:14px}.view-nav a{font-weight:700;color:#205741;padding-block:6px}#desk{scroll-margin-top:12px}
