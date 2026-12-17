@@ -50,7 +50,10 @@ export function mountAdminEntry(doc, page, check = checkAdminCode) {
     status.textContent = text;
   }
   end.addEventListener('click', () => { reset('Signed out of this page.'); code.focus(); });
-  const expire = () => reset('This sign-in confirmation expired. Enter your password again.');
+  const expire = () => {
+    reset('This sign-in confirmation expired. Enter your password again.');
+    if (!doc.hidden) code.focus();
+  };
   doc.defaultView?.addEventListener('pagehide', () => reset('Sign in again to continue.'));
   doc.addEventListener?.('visibilitychange', () => {
     if (!doc.hidden && deadline && Date.now() >= deadline) expire();

@@ -10,7 +10,7 @@ export function mountPrivateDesk(root, doc) {
   const button=(label,fn)=>{const b=node('button',label);b.type='button';b.addEventListener('click',fn);return b;};
   const heading=node('h2','Operations desk');
   heading.tabIndex=-1;
-  const note=node('p','Pilot: changes last only until you sign out, close or reload this page. Use non-sensitive entries only.');
+  const note=node('p','Pilot: changes last only until your sign-in expires, you sign out, or you close or reload this page. Use non-sensitive entries only.');
   note.className='cw-desk-note';
   const nav=node('nav');nav.setAttribute('aria-label','Workspace sections');
   const status=node('p');status.setAttribute('role','status');
@@ -29,11 +29,12 @@ export function mountPrivateDesk(root, doc) {
   }
   function field(label,name,attrs={}){
     const box=node('label',label+' ');
-    const input=node('input');input.name=name;
+    const input=node('input');input.name=name;input.autocomplete='off';
     for(const [key,value] of Object.entries(attrs))input[key]=value;
     box.append(input);return {box,input};
   }
   const form=node('form');
+  form.autocomplete='off';
   const title=field('Task','title',{required:true,maxLength:120});
   const owner=field('Owner','owner',{required:true,maxLength:80});
   const doneWhen=field('Done when','doneWhen',{required:true,maxLength:300});
@@ -55,10 +56,14 @@ export function mountPrivateDesk(root, doc) {
   filterLabel.append(filter);toolbar.append(filterLabel);
   const rows=node('div');rows.className='cw-desk-rows';
   work.append(node('h3','Work inbox'),count,toolbar,rows,addHeading,form);
+  let taskHeadings=new Map();
   function feedback(r,success){
     status.textContent=r.ok?(r.warnings?.length?'Recorded. Check for a possible duplicate in the inbox.':success):
       (failures[r.code]??'That change wasn’t recorded. Check the values or reopen the task.');
-    if(r.ok)render();
+    if(r.ok){
+      render();
+      (taskHeadings.get(r.task.id)??filter).focus();
+    }
     return r.ok;
   }
   function render(){
@@ -68,12 +73,14 @@ export function mountPrivateDesk(root, doc) {
     const list=inbox.list().sort((a,b)=>Number(Boolean(overdue(b)))-Number(Boolean(overdue(a)))||
       (a.dueDate||'9999-99-99').localeCompare(b.dueDate||'9999-99-99'));
     count.textContent=`${list.filter(x=>x.status!=='done').length} active · ${list.filter(x=>x.handoff).length} awaiting handoff · ${list.filter(overdue).length} overdue`;
+    taskHeadings=new Map();
     rows.replaceChildren();
     const shown=list.filter(x=>filter.value==='all'||(filter.value==='handoff'?x.handoff:x.status===filter.value));
     if(!shown.length) rows.append(node('p',list.length?'No tasks match this filter.':'No tasks yet. Add one with an owner and a clear done condition.'));
     for(const task of shown){
       const card=node('article');card.className='cw-desk-card';
-      card.append(node('h4',task.title),node('p',`${stateNames[task.status]} · Owner: ${task.owner}`),node('p','Done when: '+task.doneWhen));
+      const taskHeading=node('h4',task.title);taskHeading.tabIndex=-1;taskHeadings.set(task.id,taskHeading);
+      card.append(taskHeading,node('p',`${stateNames[task.status]} · Owner: ${task.owner}`),node('p','Done when: '+task.doneWhen));
       if(task.key)card.append(node('p','Task ID: '+task.key));
       if(task.dueDate)card.append(node('p',(overdue(task)?'Overdue: ':'Due: ')+task.dueDate));
       if(task.status!=='done'&&list.some(other=>other.id!==task.id&&other.status!=='done'&&other.key===task.key))

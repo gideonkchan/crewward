@@ -11,7 +11,7 @@ class Node {
  setAttribute(k,v){this[k]=v;}
  addEventListener(k,f){this.events[k]=f;}
  removeEventListener(k){delete this.events[k];}
- focus(){}
+ focus(){this.focused=true;}
  reset(){walk(this).forEach(n=>{if(n.tag==='input'||n.tag==='textarea')n.value='';});}
  set innerHTML(_){throw new Error('Only text and nodes are allowed');}
  dispatch(k){return this.events[k]?.({preventDefault(){}});}
@@ -39,6 +39,7 @@ test('signed-in entry allows one work handoff and one private meeting, then purg
  const task=name=>find(desk,'name',name);
  task('title').value='Verify <b>release</b>';
  task('owner').value='Gideon';
+ assert.equal(task('owner').autocomplete,'off');
  task('doneWhen').value='Review evidence';
  task('key').value='LAB-1';
  task('title').parent.parent.dispatch('submit');
@@ -49,6 +50,7 @@ test('signed-in entry allows one work handoff and one private meeting, then purg
  task('recipient').value='Reviewer';
  find(desk,'textContent','Record acceptance').dispatch('click');
  assert.ok(find(desk,'textContent','Open · Owner: Reviewer'));
+ assert.equal(find(desk,'textContent','Verify <b>release</b>').focused,true);
  find(desk,'textContent','Agents’ Meeting').dispatch('click');
  const meetingForm=task('summary').parent.parent.parent;
  find(meetingForm,'name','title').value='Founder meeting';
