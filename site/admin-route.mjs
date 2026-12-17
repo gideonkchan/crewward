@@ -1,4 +1,5 @@
 import {checkAdminCode, staffSessionUrl} from './midas-admin.mjs';
+import {mountPrivateDesk} from './private-desk.mjs';
 
 export function isAdminPath(pathname) {
   return /\/(?:admin|sign-in)\/?$/.test(pathname);
@@ -27,12 +28,21 @@ export function mountAdminEntry(doc, page, check = checkAdminCode) {
   const submit = panel.querySelector('[data-admin-submit]');
   const end = panel.querySelector('[data-admin-end]');
   const status = panel.querySelector('[data-admin-status]');
+  const desk = panel.querySelector('[data-private-desk]');
   const meta = doc.querySelectorAll('meta[name="midas-site-data"]');
   const endpoint = meta.length === 1 ? meta[0].getAttribute('content') : null;
   if (!staffSessionUrl(endpoint)) return true;
-  let busy = false, timer;
+  let busy = false, timer, generation = 0, deadline = 0, disposeDesk;
   function reset(text) {
+    generation++;
+    busy = false;
+    deadline = 0;
     clearTimeout(timer);
+    try { disposeDesk?.(); } finally {
+      if (desk) { desk.replaceChildren(); desk.hidden = true; }
+    }
+    disposeDesk = undefined;
+    panel.classList?.remove('cw-signed-in');
     form.hidden = false;
     code.value = '';
     code.disabled = submit.disabled = false;
@@ -40,26 +50,45 @@ export function mountAdminEntry(doc, page, check = checkAdminCode) {
     status.textContent = text;
   }
   end.addEventListener('click', () => { reset('Signed out of this page.'); code.focus(); });
+  const expire = () => reset('This sign-in confirmation expired. Enter your password again.');
+  doc.defaultView?.addEventListener('pagehide', () => reset('Sign in again to continue.'));
+  doc.addEventListener?.('visibilitychange', () => {
+    if (!doc.hidden && deadline && Date.now() >= deadline) expire();
+  });
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (busy || form.hidden || !code.value) return;
+    const ticket = generation;
     busy = true;
     code.disabled = submit.disabled = true;
     status.textContent = 'Checking with Midas…';
-    const verifying = check(endpoint, code.value);
+    let verifying;
+    try { verifying = check(endpoint, code.value); } catch { /* sign-in unavailable */ }
     code.value = '';
-    const answer = await verifying;
+    const answer = await Promise.resolve(verifying).catch(() => ({kind:'unavailable'}));
+    if (ticket !== generation) return;
     busy = false;
-    if (answer.kind !== 'accepted') {
-      reset(message[answer.kind] ?? message.unavailable);
+    if (answer?.kind !== 'accepted' || !Number.isFinite(answer.expiresInSeconds) || answer.expiresInSeconds <= 0) {
+      reset(message[answer?.kind] ?? message.unavailable);
       code.focus();
       return;
     }
     form.hidden = true;
     end.hidden = false;
     status.textContent = 'Midas accepted your administrator sign-in. Live agent connections are not set up yet.';
-    end.focus();
-    timer = setTimeout(() => reset('This sign-in confirmation expired. Enter your password again.'), answer.expiresInSeconds * 1000);
+    deadline = Date.now() + answer.expiresInSeconds * 1000;
+    timer = setTimeout(expire, answer.expiresInSeconds * 1000);
+    if (desk) {
+      try {
+        desk.hidden = false;
+        panel.classList?.add('cw-signed-in');
+        disposeDesk = mountPrivateDesk(desk,doc);
+      } catch {
+        desk.replaceChildren();
+        reset('The operations desk could not open. Sign in to retry.');
+        code.focus();
+      }
+    } else end.focus();
   });
   reset('This password is checked by Midas and is not stored by CrewWard.');
   return true;

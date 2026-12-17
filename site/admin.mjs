@@ -8,5 +8,6 @@ export function adminContent(home) {
   </form>
   <p data-admin-status role="status" aria-live="polite">Sign-in is not available. The site owner must configure it in Midas on the published site.</p>
   <button type="button" data-admin-end hidden>End this session</button>
+  <section class="cw-desk" data-private-desk hidden aria-label="CrewWard operations desk"></section>
   <p><a data-admin-back href="${home}">Back to the public preview</a></p></main>`;
 }

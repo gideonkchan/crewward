@@ -149,3 +149,9 @@ hosting, provider sign-in, or live Claude and Codex sessions.
 The [private one-question bridge](manager-bridge/README.md) connects an
 authorized owner to their existing Codex Manager. It runs behind a separate,
 authenticated backend and is not included in the MidasSpark static build.
+
+### MidasSpark signed-in operations pilot
+
+`/admin` and `/sign-in` use the published Midas site’s existing administrator password check. After an accepted check, the operations desk offers Bring your team and Start from scratch, a work inbox, and manually recorded handoffs. Ownership changes only when an operator records acceptance for the named recipient. That is not an authenticated acceptance or verified evidence. Agents’ Meeting starts with an executive summary, with optional decisions, detailed recap, and transcript.
+
+Use non-sensitive entries. These pilot records are kept in memory only: signing out, session expiry, closing this page, or reloading removes them. Nothing is saved to guest data, the browser’s persistent storage, or a server. No Codex or Claude connections are made. The public demo remains separate from the signed-in desk.

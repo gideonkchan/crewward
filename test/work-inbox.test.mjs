@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createWorkInbox} from '../site/work-inbox.mjs';
+const input={title:' Write report ',owner:'Editor',doneWhen:'Peer signs off',dueDate:'2028-02-29',evidenceUrl:'https://github.com/example/project/pull/1',key:'REPORT   1'};
+const add=(inbox,overrides={})=>inbox.add({...input,...overrides}).task;
+
+test('validates required fields, real calendar dates and safe absolute evidence links',()=>{
+  const inbox=createWorkInbox();
+  for(const x of [{title:''},{owner:' '},{doneWhen:null},{title:'x\u0000y'}]) assert.equal(inbox.add({...input,...x}).code,'invalid-task');
+  for(const dueDate of ['2026-02-29','2027-02-31','2026-13-02','2026-1-01','0000-01-01']) assert.equal(inbox.add({...input,dueDate}).code,'invalid-due-date');
+  for(const evidenceUrl of ['javascript:alert(1)','//a.test','http://a.test','https:evil.test','https://user@safe.test','https://@safe.test','https://good.test\\@evil.test','https://bad.test\n']) assert.equal(inbox.add({...input,evidenceUrl}).code,'invalid-evidence-url');
+  const task=add(inbox);
+  assert.equal(task.title,'Write report'); assert.equal(task.key,'report 1'); assert.equal(task.dueDate,'2028-02-29');
+  assert.equal(task.evidenceUrl,input.evidenceUrl);
+});
+
+test('warns on active duplicate normalized keys, and ignores completed tasks',()=>{
+  const inbox=createWorkInbox();
+  const a=add(inbox);
+  assert.deepEqual(inbox.add({...input,key:'ＲＥＰＯＲＴ 1'}).warnings,['duplicate-active-key']);
+  const b=inbox.list()[1];
+  assert.equal(inbox.updateStatus(a.id,1,'done').ok,true);
+  assert.equal(inbox.updateStatus(b.id,1,'done').ok,true);
+  assert.deepEqual(inbox.add(input).warnings,[]);
+});
+
+test('return preserves the current owner, acceptance transfers state without asserting identity',()=>{
+  const inbox=createWorkInbox();
+  const {id}=add(inbox);
+  assert.equal(inbox.propose(id,1,{to:'EDITOR'}).code,'invalid-recipient');
+  const proposed=inbox.propose(id,1,{to:'Reviewer'}).task;
+  assert.equal(proposed.owner,'Editor');
+  assert.equal(inbox.propose(id,2,{to:'Someone else'}).code,'handoff-pending');
+  assert.equal(inbox.updateStatus(id,2,'done').code,'handoff-pending');
+  assert.equal(inbox.accept(id,2,{by:'Editor'}).code,'recipient-mismatch');
+  assert.equal(inbox.accept(id,1,{by:'Reviewer'}).code,'stale-version');
+  const returned=inbox.returnHandoff(id,2,{by:'Reviewer',note:'Needs proof'}).task;
+  assert.equal(returned.owner,'Editor');
+  assert.equal(returned.handoff,null);
+  assert.equal(returned.history.at(-1).source,'operator-recorded');
+  assert.equal(inbox.propose(id,3,{to:'Reviewer'}).ok,true);
+  const accepted=inbox.accept(id,4,{by:'reviewer'}).task;
+  assert.equal(accepted.owner,'Reviewer');
+  assert.equal(accepted.history.at(-1).operatorRecorded,true);
+  assert.equal(accepted.handoff,null);
+  assert.equal(inbox.accept(id,4,{by:'Reviewer'}).code,'stale-version');
+  assert.equal(inbox.updateStatus(id,5,'done').task.status,'done');
+  assert.equal(inbox.propose(id,6,{to:'Another'}).code,'task-done');
+});
+
+test('copies exposed state and disposal erases and disables the session model',()=>{
+  const inbox=createWorkInbox();
+  const {id}=add(inbox);
+  const proposed=inbox.propose(id,1,{to:'Reviewer'}).task;
+  proposed.handoff.to='altered';
+  proposed.history[0].to='altered';
+  assert.equal(inbox.list()[0].handoff.to,'Reviewer');
+  assert.equal(inbox.list()[0].history[0].to,'Reviewer');
+  inbox.dispose();
+  assert.deepEqual(inbox.list(),[]);
+  assert.equal(inbox.add(input).code,'disposed');
+  assert.equal(inbox.accept(id,2,{by:'Reviewer'}).code,'disposed');
+  assert.deepEqual(createWorkInbox().list(),[]);
+});
