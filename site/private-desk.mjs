@@ -57,6 +57,7 @@ export function mountPrivateDesk(root, doc) {
   const rows=node('div');rows.className='cw-desk-rows';
   work.append(node('h3','Work inbox'),count,toolbar,rows,addHeading,form);
   let taskHeadings=new Map();
+  let latestAddedId;
   function feedback(r,success){
     status.textContent=r.ok?(r.warnings?.length?'Recorded. Check for a possible duplicate in the inbox.':success):
       (failures[r.code]??'That change wasn’t recorded. Check the values or reopen the task.');
@@ -86,7 +87,8 @@ export function mountPrivateDesk(root, doc) {
       if(task.status!=='done'&&list.some(other=>other.id!==task.id&&other.status!=='done'&&other.key===task.key))
         card.append(node('p','Possible duplicate: another active task has this ID or title.'));
       if(task.evidenceUrl){
-        const evidence=node('a','Open operator-provided evidence');evidence.href=task.evidenceUrl;
+        const host=new URL(task.evidenceUrl).hostname;
+        const evidence=node('a','Open unverified evidence at '+host);evidence.href=task.evidenceUrl;
         evidence.target='_blank';evidence.rel='noopener noreferrer';evidence.referrerPolicy='no-referrer';card.append(evidence);
       }
       if(task.history.length){
@@ -114,6 +116,7 @@ export function mountPrivateDesk(root, doc) {
         details.append(next.box,why.box,button('Propose handoff',()=>feedback(inbox.propose(task.id,task.version,{to:next.input.value,note:why.input.value}),'Handoff proposed; ownership unchanged.')));
         card.append(details);
       }
+      if(task.id===latestAddedId)card.append(button('Add another task',()=>title.input.focus()));
       rows.append(card);
     }
   }
@@ -122,7 +125,12 @@ export function mountPrivateDesk(root, doc) {
     const r=inbox.add({title:title.input.value,owner:owner.input.value,doneWhen:doneWhen.input.value,
       ...(dueDate.input.value?{dueDate:dueDate.input.value}:{}),...(evidence.input.value?{evidenceUrl:evidence.input.value}:{}),
       ...(taskKey.input.value?{key:taskKey.input.value}:{})});
-    if(feedback(r,'Task added.')){form.reset();title.input.focus();}
+    if(r.ok){
+      latestAddedId=r.task.id;
+      if(filter.value!=='all'&&filter.value!=='open')filter.value='all';
+      form.reset();
+    }
+    feedback(r,'Task added.');
   });
   filter.addEventListener('change',render);
   const choose=(existing)=>{
