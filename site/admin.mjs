@@ -9,5 +9,31 @@ export function adminContent(home) {
   <p data-admin-status role="status" aria-live="polite">Sign-in is not available. The site owner must configure it in Midas on the published site.</p>
   <button type="button" data-admin-end hidden>End this session</button>
   <section class="cw-desk" data-private-desk hidden aria-label="CrewWard operations desk"></section>
+  <button type="button" data-admin-pair hidden>Connect Codex Manager</button>
+  <section data-mailbox aria-labelledby="cw-mailbox" hidden>
+    <h2 id="cw-mailbox">Ask Codex Manager</h2>
+    <p data-mailbox-status role="status" aria-live="polite"></p>
+    <div data-mailbox-exchange hidden>
+      <h3>Your question</h3>
+      <time data-mailbox-sent></time>
+      <p data-mailbox-question class="mailbox-message"></p>
+      <h3>Reply</h3>
+      <time data-mailbox-replied></time>
+      <p data-mailbox-answer class="mailbox-message" hidden></p>
+    </div>
+    <form data-mailbox-form hidden>
+      <label for="cw-mailbox-input">Your question</label>
+      <textarea id="cw-mailbox-input" data-mailbox-input required maxlength="600" rows="4"></textarea>
+      <p>Do not include passwords, keys, or sensitive client details.</p>
+      <button type="submit" data-mailbox-send>Send question</button>
+    </form>
+    <button type="button" data-mailbox-refresh>Check for a reply</button>
+    <button type="button" data-mailbox-clear hidden>Clear this exchange</button>
+    <form data-mailbox-confirm hidden>
+      <p>Clear the current question and reply? This cannot be undone.</p>
+      <button type="submit">Confirm clear</button>
+      <button type="button" data-mailbox-cancel>Cancel</button>
+    </form>
+  </section>
   <p><a data-admin-back href="${home}">Back to the public preview</a></p></main>`;
 }
