@@ -67,9 +67,23 @@ export function createWorkInbox() {
     if (taskDue === null) return fail('invalid-due-date');
     if (evidenceUrl === null) return fail('invalid-evidence-url');
     const task = {id: 'task-' + (++sequence), version: 1, title, owner, doneWhen, dueDate: taskDue,
-      evidenceUrl, key: keyFor(explicitKey || title), status: 'open', handoff: null, history: []};
+      evidenceUrl, key: keyFor(explicitKey || title), nextAction: '', status: 'open', handoff: null, history: []};
     tasks.set(task.id, task);
     return result(task);
+  }
+  function revise(id, version, input) {
+    return change(id, version, task => {
+      if (task.status === 'done') return 'task-done';
+      if (task.handoff) return 'handoff-pending';
+      const doneWhen = field(input?.doneWhen, 1000, {multiline: true});
+      const nextAction = field(input?.nextAction, 300, {optional:true});
+      const dueDate = due(input?.dueDate);
+      const evidenceUrl = evidence(input?.evidenceUrl);
+      if (!doneWhen || nextAction === null) return 'invalid-task';
+      if (dueDate === null) return 'invalid-due-date';
+      if (evidenceUrl === null) return 'invalid-evidence-url';
+      Object.assign(task,{doneWhen,nextAction,dueDate,evidenceUrl});
+    });
   }
   function propose(id, version, input) {
     return change(id, version, (task) => {
@@ -100,7 +114,7 @@ export function createWorkInbox() {
   }
   return {
     list: () => [...tasks.values()].map(clone),
-    add, propose,
+    add, propose, revise,
     accept: (id, version, input) => settle(id, version, input, true),
     returnHandoff: (id, version, input) => settle(id, version, input, false),
     updateStatus: (id, version, status) => change(id, version, (task) => {

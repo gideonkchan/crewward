@@ -22,7 +22,7 @@ function textBlock(doc, value) {
 }
 
 /** Mounted only inside the signed-in workspace. No persistence, network, or sample data. */
-export function mountPrivateMeetings(root, doc) {
+export function mountPrivateMeetings(root, doc, onRecorded) {
   const section = element(doc, 'section');
   section.setAttribute('aria-label', 'Agents’ Meeting');
   const title = element(doc, 'h2', 'Agents’ Meeting');
@@ -80,6 +80,7 @@ export function mountPrivateMeetings(root, doc) {
 
     const article = element(doc, 'article');
     const heading = element(doc, 'h3', data.title);
+    heading.tabIndex = -1;
     heading.style.overflowWrap = 'anywhere';
     heading.dir = 'auto';
     article.append(heading, element(doc, 'h4', 'Executive summary'), textBlock(doc, data.summary));
@@ -92,6 +93,7 @@ export function mountPrivateMeetings(root, doc) {
     }
 
     records.prepend(article);
+    onRecorded?.({title:data.title, summary:data.summary, heading});
     empty.hidden = true;
     form.reset();
     entry.open = false;

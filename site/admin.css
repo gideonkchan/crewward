@@ -26,3 +26,7 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 .cw-desk h3,.cw-desk h4 {margin:.25rem 0 .5rem}
 .cw-desk details {margin:.5rem 0}
 .cw-desk summary {cursor:pointer;min-height:44px;align-content:center}
+.cw-desk ol {padding-inline-start:1.5rem}
+.cw-desk ol li {padding:.65rem .1rem;border-bottom:1px solid #405572}
+.cw-desk ol p {margin:.15rem 0}
+.cw-desk input[type="checkbox"] {vertical-align:middle;inline-size:1.125rem;display:inline-block;margin-inline-end:.5rem}

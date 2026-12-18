@@ -62,3 +62,18 @@ test('copies exposed state and disposal erases and disables the session model',(
   assert.equal(inbox.accept(id,2,{by:'Reviewer'}).code,'disposed');
   assert.deepEqual(createWorkInbox().list(),[]);
 });
+
+test('edits useful task details atomically without changing ownership or a pending handoff',()=>{
+  const inbox=createWorkInbox();
+  const {task}=inbox.add({title:'Finish proof',owner:'Writer',doneWhen:'Old criteria'});
+  const revised=inbox.revise(task.id,task.version,{doneWhen:'New criteria',nextAction:'Get approval',dueDate:'2026-12-22',evidenceUrl:'https://example.test/proof',owner:'Other'});
+  assert.equal(revised.ok,true);
+  assert.equal(revised.task.owner,'Writer');
+  assert.equal(revised.task.nextAction,'Get approval');
+  assert.equal(inbox.revise(task.id,task.version,{doneWhen:'Stale'}).code,'stale-version');
+  assert.equal(inbox.revise(task.id,revised.task.version,{doneWhen:'Invalid',dueDate:'2026-02-29'}).code,'invalid-due-date');
+  assert.equal(inbox.list()[0].doneWhen,'New criteria');
+  const pending=inbox.propose(task.id,revised.task.version,{to:'Reviewer'});
+  assert.equal(inbox.revise(task.id,pending.task.version,{doneWhen:'Different terms'}).code,'handoff-pending');
+  assert.equal(inbox.list()[0].handoff.to,'Reviewer');
+});
