@@ -1,0 +1,127 @@
+// Session-only domain state. No persistence, network, or identity claims.
+const statuses = new Set(['open', 'blocked', 'done']);
+const control = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u;
+const multilineControl = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u;
+function field(value, max, {optional = false, multiline = false} = {}) {
+  if (optional && value == null) return '';
+  if (typeof value !== 'string' || (multiline ? multilineControl : control).test(value)) return null;
+  const clean = value.trim();
+  return clean.length <= max && (optional || clean) ? clean : null;
+}
+const keyFor = (value) => value.normalize('NFKC').replace(/\s+/gu, ' ').toLowerCase();
+function due(value) {
+  const clean = field(value, 10, {optional: true});
+  if (!clean || !/^\d{4}-\d\d-\d\d$/.test(clean)) return clean === '' ? '' : null;
+  const ms = Date.parse(clean + 'T00:00:00.000Z');
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === clean && !clean.startsWith('0000-')
+    ? clean : null;
+}
+function evidence(value) {
+  const clean = field(value, 2048, {optional: true});
+  if (!clean || !/^https:\/\//i.test(clean) || /[\s\\]/u.test(clean)) return clean === '' ? '' : null;
+  try {
+    const url = new URL(clean);
+    const authority = clean.slice('https://'.length).split(/[/?#]/, 1)[0];
+    if (url.protocol !== 'https:' || !url.hostname || authority.includes('@') ||
+        url.username || url.password || url.href.length > 2048) return null;
+    return url.href;
+  } catch { return null; }
+}
+
+export function createWorkInbox() {
+  const tasks = new Map();
+  let sequence = 0;
+  let disposed = false;
+  const fail = (code) => ({ok: false, code});
+  const clone = (task) => ({...task, handoff: task.handoff ? {...task.handoff} : null, history: task.history.map((event) => ({...event}))});
+  const activeDuplicate = (task) => task.status !== 'done' && [...tasks.values()].some(other =>
+    other.id !== task.id && other.status !== 'done' && other.key === task.key);
+  const result = (task) => ({
+    ok: true,
+    task: clone(task),
+    warnings: activeDuplicate(task) ? ['duplicate-active-key'] : [],
+  });
+  function change(id, version, apply) {
+    if (disposed) return fail('disposed');
+    const task = tasks.get(id);
+    if (!task) return fail('not-found');
+    if (task.version !== version) return fail('stale-version');
+    const next = clone(task);
+    const error = apply(next);
+    if (error) return fail(error);
+    next.version++;
+    tasks.set(id, next);
+    return result(next);
+  }
+  function add(input = {}) {
+    if (disposed) return fail('disposed');
+    if (!input || typeof input !== 'object') return fail('invalid-task');
+    if (tasks.size >= 200) return fail('inbox-full');
+    const title = field(input.title, 160);
+    const owner = field(input.owner, 80);
+    const doneWhen = field(input.doneWhen, 1000, {multiline: true});
+    const taskDue = due(input.dueDate);
+    const evidenceUrl = evidence(input.evidenceUrl);
+    const explicitKey = field(input.key, 160, {optional: true});
+    if (!title || !owner || !doneWhen || explicitKey === null) return fail('invalid-task');
+    if (taskDue === null) return fail('invalid-due-date');
+    if (evidenceUrl === null) return fail('invalid-evidence-url');
+    const task = {id: 'task-' + (++sequence), version: 1, title, owner, doneWhen, dueDate: taskDue,
+      evidenceUrl, key: keyFor(explicitKey || title), nextAction: '', status: 'open', handoff: null, history: []};
+    tasks.set(task.id, task);
+    return result(task);
+  }
+  function revise(id, version, input) {
+    return change(id, version, task => {
+      if (task.status === 'done') return 'task-done';
+      if (task.handoff) return 'handoff-pending';
+      const doneWhen = field(input?.doneWhen, 1000, {multiline: true});
+      const nextAction = field(input?.nextAction, 300, {optional:true});
+      const dueDate = due(input?.dueDate);
+      const evidenceUrl = evidence(input?.evidenceUrl);
+      if (!doneWhen || nextAction === null) return 'invalid-task';
+      if (dueDate === null) return 'invalid-due-date';
+      if (evidenceUrl === null) return 'invalid-evidence-url';
+      Object.assign(task,{doneWhen,nextAction,dueDate,evidenceUrl});
+    });
+  }
+  function propose(id, version, input) {
+    return change(id, version, (task) => {
+      const to = field(input?.to, 80);
+      const note = field(input?.note, 600, {optional: true, multiline: true});
+      if (!to || note === null || keyFor(to) === keyFor(task.owner)) return 'invalid-recipient';
+      if (task.status === 'done') return 'task-done';
+      if (task.handoff) return 'handoff-pending';
+      task.handoff = {from: task.owner, to, note};
+      record(task, {kind: 'proposed', from: task.owner, to, note});
+    });
+  }
+  function record(task, event) {
+    task.history = [...task.history.slice(-99), {...event, source: 'operator-recorded', operatorRecorded: true}];
+  }
+  function settle(id, version, input, accepted) {
+    return change(id, version, (task) => {
+      if (!task.handoff) return 'no-pending-handoff';
+      const by = field(input?.by, 80);
+      const note = field(input?.note, 600, {optional: true, multiline: true});
+      if (!by || keyFor(by) !== keyFor(task.handoff.to)) return 'recipient-mismatch';
+      if (note === null) return 'invalid-note';
+      const {from, to} = task.handoff;
+      if (accepted) task.owner = to;
+      task.handoff = null;
+      record(task, {kind: accepted ? 'accepted' : 'returned', from, to, by, note});
+    });
+  }
+  return {
+    list: () => [...tasks.values()].map(clone),
+    add, propose, revise,
+    accept: (id, version, input) => settle(id, version, input, true),
+    returnHandoff: (id, version, input) => settle(id, version, input, false),
+    updateStatus: (id, version, status) => change(id, version, (task) => {
+      if (!statuses.has(status)) return 'invalid-status';
+      if (status === 'done' && task.handoff) return 'handoff-pending';
+      task.status = status;
+    }),
+    dispose() { disposed = true; tasks.clear(); sequence = 0; },
+  };
+}

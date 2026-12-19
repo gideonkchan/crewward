@@ -6,7 +6,7 @@ export function staffSessionUrl(meta) {
   return meta + '/session';
 }
 
-export async function checkAdminCode(meta, code, send = globalThis.fetch) {
+export async function checkAdminCode(meta, code, send = globalThis.fetch, receiveSession) {
   const url = staffSessionUrl(meta);
   if (!url) return {kind:'unavailable'};
   if (typeof code !== 'string' || !code) return {kind:'rejected'};
@@ -22,7 +22,9 @@ export async function checkAdminCode(meta, code, send = globalThis.fetch) {
     const received = await result.json();
     if (received?.role !== 'admin') return {kind:'rejected'};
     if (typeof received.token !== 'string' || !received.token || !Number.isSafeInteger(received.expiresInSeconds) || received.expiresInSeconds < 1) return {kind:'unavailable'};
-    // No authenticated data endpoints in this pilot. Do not retain or return the bearer.
+    // Return only the sign-in receipt. The inline client may receive the session
+    // in memory for the server-authorized mailbox; callers without it discard the bearer.
+    if (typeof receiveSession === 'function') receiveSession(received.token);
     return {kind:'accepted',expiresInSeconds:Math.min(received.expiresInSeconds,1800)};
   } catch {
     return {kind:'unavailable'};

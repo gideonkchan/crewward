@@ -1,0 +1,333 @@
+import {createSessionOverview} from './session-overview.mjs';
+import {makeManagerQuestion} from './manager-question.mjs';
+import {prioritizeOwnerActions} from './owner-overview.mjs';
+import {classifyOccurrence} from './occurrence-status.mjs';
+import {createWorkInbox} from './work-inbox.mjs';
+import {mountPrivateMeetings} from './private-meetings.mjs';
+
+const stateNames = {open:'Open tasks',blocked:'Waiting',done:'Done'};
+const reportLifetimeMs = 5 * 60 * 1000;
+const failures = {'task-done':'Reopen completed work before changing it.','handoff-pending':'Resolve the handoff before changing this task.','stale-version':'This task changed. Reopen it before trying again.','invalid-task':'Check the required fields and try again.','not-found':'This task is no longer available.','recipient-mismatch':'Enter the named recipient exactly as shown.','invalid-evidence-url':'Enter an HTTPS evidence link without embedded credentials.','invalid-due-date':'Enter a valid due date.'};
+const categories = [['overview','Owner overview'],['work','Work inbox'],['meetings','Agents’ Meeting'],['connections','Connections']];
+export function mountPrivateDesk(root, doc) {
+  const inbox=createWorkInbox();
+  const overviewSession=createSessionOverview();
+  // At most one short draft per task in the bounded, signed-in inbox.
+  const managerDrafts=new Map();
+  let disposed=false;
+  let latestRecordedMeeting;
+  const node=(tag,text)=>{const el=doc.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
+  const button=(label,fn)=>{const b=node('button',label);b.type='button';b.addEventListener('click',fn);return b;};
+  const heading=node('h2','Operations desk');
+  heading.tabIndex=-1;
+  const note=node('p','Pilot: changes last only until your sign-in expires, you sign out, or you close or reload this page. Use non-sensitive entries only.');
+  note.className='cw-desk-note';
+  const nav=node('nav');nav.setAttribute('aria-label','Workspace sections');
+  const status=node('p');status.setAttribute('role','status');
+  const onboarding=node('div');
+  const overview=node('section'), work=node('section'), meetings=node('section'), connections=node('section');
+  const sections={overview,work,meetings,connections};
+  const navBtns=new Map();
+  function show(name){
+    for(const [id,section] of Object.entries(sections)){
+      section.hidden=id!==name;
+      navBtns.get(id).setAttribute('aria-pressed',String(id===name));
+    }
+  }
+  for(const [id,label] of categories){
+    const b=button(label,()=>show(id));navBtns.set(id,b);nav.append(b);
+  }
+  function field(label,name,attrs={}){
+    const box=node('label',label+' ');
+    const input=node('input');input.name=name;input.autocomplete='off';
+    for(const [key,value] of Object.entries(attrs))input[key]=value;
+    box.append(input);return {box,input};
+  }
+  const form=node('form');
+  form.autocomplete='off';
+  const title=field('Task','title',{required:true,maxLength:120});
+  const owner=field('Owner','owner',{required:true,maxLength:80});
+  const doneWhen=field('Done when','doneWhen',{required:true,maxLength:300});
+  const dueDate=field('Due date','dueDate',{type:'date'});
+  const evidence=field('Evidence link (HTTPS, no secrets)','evidence',{type:'url',maxLength:2048});
+  const taskKey=field('Existing task ID','key',{maxLength:80});
+  taskKey.box.hidden=true;
+  const add=node('button','Add task');add.type='submit';
+  form.append(...[title,owner,doneWhen,dueDate,evidence,taskKey].map(x=>x.box),add);
+  const addHeading=node('h3','Add a task');
+  const count=node('p');count.setAttribute('aria-live','polite');
+  const toolbar=node('div');
+  const filterLabel=node('label','Show ');
+  const filter=node('select');
+  for(const [id,label] of [['all','All tasks'],...Object.entries(stateNames),['handoff','Pending handoff']]){
+    const opt=node('option',label);opt.value=id;filter.append(opt);
+  }
+  filter.value='all';
+  filterLabel.append(filter);toolbar.append(filterLabel);
+  const rows=node('div');rows.className='cw-desk-rows';
+  work.append(node('h3','Work inbox'),count,toolbar,rows,addHeading,form);
+  const ownerRows=node('ol');
+  const latestMeeting=node('div');
+  const moreActions=button('Open full work inbox',()=>openSection('work'));
+  const ownerSummary=node('p');
+  overview.append(node('h3','Owner overview'), node('p','Session records only. Status and handoffs are recorded by the operator, not verified agent activity.'), ownerSummary, ownerRows, moreActions, latestMeeting);
+  function openSection(name, focus) {
+    show(name);
+    (focus?.()??navBtns.get(name)).focus();
+  }
+  function showMeeting(meeting) {
+    latestMeeting.replaceChildren(node('h4','Latest recorded meeting'));
+    if (!meeting) { latestMeeting.append(node('p','No meetings recorded in this session.')); return; }
+    const summary=node('p',meeting.summary);
+    summary.style.whiteSpace='pre-wrap';
+    summary.dir='auto';
+    latestMeeting.append(node('p',meeting.title),summary,
+      button('Open latest meeting',()=>openSection('meetings',()=>latestRecordedMeeting?.heading)));
+  }
+  showMeeting();
+  let taskHeadings=new Map();
+  let activityRows=[], activityTimer;
+  const activityReports=new Map();
+  function refreshActivity(){
+    clearTimeout(activityTimer);
+    const now=Date.now();
+    let nextExpiry=Infinity;
+    for(const {task,line} of activityRows){
+      const report=activityReports.get(task.id);
+      let label=task.status==='done'?'Done · operator recorded':
+        task.status==='blocked'?'Waiting · operator recorded':'Ready · work not reported in progress';
+      if(task.status==='open'&&report?.owner===task.owner){
+        const result=classifyOccurrence({workId:task.id,occurrenceId:task.id,now,maxAgeMs:reportLifetimeMs,
+          observations:[report.observation]});
+        if(result.state==='running'){
+          label='In progress · operator reported, not live verified';
+          nextExpiry=Math.min(nextExpiry,result.observedAt+reportLifetimeMs);
+        }else label='Activity unknown · operator report no longer current';
+      }
+      const nextText=label+' · Owner: '+task.owner;
+      if(line.textContent!==nextText)line.textContent=nextText;
+    }
+    if(Number.isFinite(nextExpiry)) activityTimer=setTimeout(refreshActivity, Math.max(1,nextExpiry-now));
+  }
+  function recordWorkStatus(task,value){
+    if(!['ready','waiting','in-progress'].includes(value)) return;
+    const r=inbox.updateStatus(task.id,task.version,value==='waiting'?'blocked':'open');
+    if(r.ok){
+      if(value==='in-progress'){
+        const time=Date.now();
+        activityReports.set(task.id,{owner:task.owner,observation:{
+          workId:task.id,occurrenceId:task.id,kind:'operator-report',result:'running',startedAt:time,observedAt:time,
+        }});
+      }else activityReports.delete(task.id);
+    }
+    feedback(r,'Work status recorded by the operator.');
+  }
+  let latestAddedId;
+  function feedback(r,success){
+    status.textContent=r.ok?(r.warnings?.length?'Recorded. Check for a possible duplicate in the inbox.':success):
+      (failures[r.code]??'That change wasn’t recorded. Check the values or reopen the task.');
+    if(r.ok){
+      render();
+      (taskHeadings.get(r.task.id)??filter).focus();
+    }
+    return r.ok;
+  }
+  function managerDraft(task) {
+    const details=node('details');
+    const saved=managerDrafts.get(task.id);
+    const current=saved?.version===task.version;
+    details.open=Boolean(saved);
+    details.append(node('summary','Prepare a question for Codex Manager'),
+      node('p','Nothing is sent from CrewWard. Copy the prepared text into your existing Codex Manager conversation. Do not include passwords or private client details.'));
+    const form=node('form');form.autocomplete='off';
+    const label=node('label','Question ');
+    const question=node('textarea');question.required=true;question.maxLength=600;question.autocomplete='off';question.rows=3;question.name='manager-question';
+    question.value=saved?.question??'';
+    label.append(question);
+    const share=node('input');share.type='checkbox';share.name='include-evidence';
+    share.checked=Boolean(current&&saved.includeEvidence);
+    const evidenceChoice=node('label');
+    evidenceChoice.append(share,node('span',' Include plain HTTPS evidence link (no query or fragment)'));
+    evidenceChoice.hidden=!task.evidenceUrl;
+    const go=node('button','Prepare message');go.type='submit';
+    const review=node('label','Review and copy this message ');
+    const message=node('textarea');message.name='manager-draft';message.readOnly=true;message.rows=6;message.autocomplete='off';
+    review.append(message);review.hidden=true;
+    const warning=node('p');warning.setAttribute('role','status');
+    if(current&&saved.prepared){message.value=saved.prepared;review.hidden=false;warning.textContent=saved.notice;}
+    else if(saved&&!current) warning.textContent='Task changed. Review the question and prepare it again.';
+    function remember(prepared='',notice=''){
+      if(disposed)return;
+      const raw=question.value.slice(0,600);
+      if(!raw&&!share.checked){managerDrafts.delete(task.id);return;}
+      managerDrafts.set(task.id,{version:task.version,question:raw,includeEvidence:share.checked,prepared,notice});
+    }
+    function inputChanged(){
+      review.hidden=true;message.value='';warning.textContent='';remember();
+    }
+    question.addEventListener('input',inputChanged);
+    share.addEventListener('change',inputChanged);
+    const clear=button('Clear prepared message',()=>{
+      review.hidden=true;message.value='';question.value='';warning.textContent='';share.checked=false;question.focus();
+      managerDrafts.delete(task.id);
+    });
+    const open=node('a','Open ChatGPT in a new tab');
+    open.href='https://chatgpt.com/';open.target='_blank';open.rel='noopener noreferrer';open.referrerPolicy='no-referrer';
+    form.addEventListener('submit',event=>{
+      event.preventDefault();
+      const value=makeManagerQuestion({question:question.value,taskTitle:task.title,taskKey:task.key,evidenceUrl:task.evidenceUrl,includeEvidence:share.checked});
+      message.value=value??'';review.hidden=!value;
+      warning.textContent=!value?'Enter a question of up to 600 characters.':
+        share.checked&&!value.includes('Unverified evidence link: ')?'The link was omitted; review the message before copying.':'Prepared only. Nothing was sent.';
+      remember(value??'',warning.textContent);
+      if(value) message.focus();
+    });
+    form.append(label,evidenceChoice,go,warning,review,clear);
+    details.append(form,open);
+    return details;
+  }
+  function render(){
+    const now=new Date();
+    const today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
+    const overdue=task=>task.status!=='done'&&task.dueDate&&task.dueDate<today;
+    const list=inbox.list().sort((a,b)=>Number(Boolean(overdue(b)))-Number(Boolean(overdue(a)))||
+      (a.dueDate||'9999-99-99').localeCompare(b.dueDate||'9999-99-99'));
+    count.textContent=`${list.filter(x=>x.status!=='done').length} unfinished · ${list.filter(x=>x.handoff).length} awaiting handoff · ${list.filter(overdue).length} overdue`;
+    ownerSummary.textContent=count.textContent;
+    ownerRows.replaceChildren();
+    const snapshot=overviewSession.replace(overviewSession.read(),{tasks:list,meeting:latestRecordedMeeting});
+    const ownerActions=prioritizeOwnerActions(snapshot?.tasks??[],today);
+    for (const {task,reason} of ownerActions.slice(0,5)) {
+      const li=node('li');
+      li.append(node('p',reason+' · '+task.title),
+        node('p','Owner: '+task.owner+(task.dueDate?' · Due: '+task.dueDate:'')),
+        node('p',task.handoff?'Awaiting decision from: '+task.handoff.to:task.nextAction?'Next action: '+task.nextAction:'Done when: '+task.doneWhen),
+        button('Open task: '+task.title,()=>{
+          filter.value='all';
+          render();
+          openSection('work',()=>taskHeadings.get(task.id));
+        }));
+      ownerRows.append(li);
+    }
+    ownerRows.hidden=ownerActions.length===0;
+    moreActions.hidden=ownerActions.length<=5;
+    if (!snapshot) ownerSummary.textContent='Owner overview unavailable. Open the work inbox for current records.';
+    else if (!snapshot.tasks.some(task=>task.status!=='done')) ownerSummary.textContent='No unfinished tasks in this session.';
+    showMeeting(snapshot?.meeting);
+    taskHeadings=new Map();activityRows=[];
+    rows.replaceChildren();
+    const shown=list.filter(x=>filter.value==='all'||(filter.value==='handoff'?x.handoff:x.status===filter.value));
+    if(!shown.length) rows.append(node('p',list.length?'No tasks match this filter.':'No tasks yet. Add one with an owner and a clear done condition.'));
+    for(const task of shown){
+      const card=node('article');card.className='cw-desk-card';
+      const taskHeading=node('h4',task.title);taskHeading.tabIndex=-1;taskHeadings.set(task.id,taskHeading);
+      const activityLine=node('p');
+      activityRows.push({task,line:activityLine});
+      card.append(taskHeading,activityLine,node('p','Done when: '+task.doneWhen));
+      if(task.nextAction)card.append(node('p','Next action: '+task.nextAction));
+      if(task.key)card.append(node('p','Task ID: '+task.key));
+      if(task.dueDate)card.append(node('p',(overdue(task)?'Overdue: ':'Due: ')+task.dueDate));
+      if(task.status!=='done'&&list.some(other=>other.id!==task.id&&other.status!=='done'&&other.key===task.key))
+        card.append(node('p','Possible duplicate: another active task has this ID or title.'));
+      if(task.evidenceUrl){
+        const host=new URL(task.evidenceUrl).hostname;
+        const evidence=node('a','Open unverified evidence at '+host);evidence.href=task.evidenceUrl;
+        evidence.target='_blank';evidence.rel='noopener noreferrer';evidence.referrerPolicy='no-referrer';card.append(evidence);
+      }
+      if(task.history.length){
+        const history=node('details');history.append(node('summary','Handoff history (operator-recorded)'));
+        for(const h of task.history)history.append(node('p',`${h.kind}: ${h.from} → ${h.to}`));
+        card.append(history);
+      }
+      if(task.status!=='done'){
+        const label=node('label','Record work status ');
+        const select=node('select');select.name='work-status';
+        for(const [value,caption] of [['','Choose a status'],['ready','Ready'],['waiting','Waiting'],['in-progress','In progress now']]){
+          const option=node('option',caption);option.value=value;select.append(option);
+        }
+        select.value='';
+        label.append(select);
+        card.append(label,button('Record status',()=>recordWorkStatus(task,select.value)));
+        if(!task.handoff) card.append(button('Mark done',()=>{
+          const r=inbox.updateStatus(task.id,task.version,'done');
+          if(r.ok)activityReports.delete(task.id);
+          feedback(r,'Task marked done by the operator.');
+        }));
+      }
+      if(task.status==='done')card.append(button('Reopen work',()=>feedback(inbox.updateStatus(task.id,task.version,'open'),'Task reopened.')));
+      if(task.handoff){
+        card.append(node('p',`Handoff proposed to ${task.handoff.to}. ${task.owner} remains responsible until accepted.`));
+        if(task.handoff.note)card.append(node('p',task.handoff.note));
+        const gate=field('Type the recipient name to record their decision','recipient',{maxLength:80});
+        card.append(gate.box,
+          button('Record acceptance',()=>{
+            const r=inbox.accept(task.id,task.version,{by:gate.input.value});
+            if(r.ok)activityReports.delete(task.id);
+            feedback(r,'Acceptance recorded by the operator.');
+          }),
+          button('Record return',()=>feedback(inbox.returnHandoff(task.id,task.version,{by:gate.input.value}),'Return recorded; ownership unchanged.')));
+      }else if(task.status!=='done'){
+        const details=node('details');details.append(node('summary','Propose handoff'));
+        const next=field('Next owner','next',{maxLength:80});
+        const why=field('Handoff note','why',{maxLength:300});
+        details.append(next.box,why.box,button('Propose handoff',()=>feedback(inbox.propose(task.id,task.version,{to:next.input.value,note:why.input.value}),'Handoff proposed; ownership unchanged.')));
+        card.append(details);
+      }
+      if(task.status!=='done'&&!task.handoff){
+        const editor=node('details');editor.append(node('summary','Edit task details'));
+        const edit=node('form');edit.autocomplete='off';
+        const completion=field('Done when','edit-done',{value:task.doneWhen,required:true,maxLength:1000});
+        const nextAction=field('Next action or unblock step','edit-next',{value:task.nextAction,maxLength:300});
+        const due=field('Due date','edit-due',{type:'date',value:task.dueDate});
+        const proof=field('Evidence link (HTTPS, no secrets)','edit-evidence',{type:'url',value:task.evidenceUrl,maxLength:2048});
+        const save=node('button','Save task details');save.type='submit';
+        edit.append(completion.box,nextAction.box,due.box,proof.box,save);
+        edit.addEventListener('submit',event=>{
+          event.preventDefault();
+          feedback(inbox.revise(task.id,task.version,{doneWhen:completion.input.value,nextAction:nextAction.input.value,
+            dueDate:due.input.value,evidenceUrl:proof.input.value}),'Task details updated. Ownership unchanged.');
+        });
+        editor.append(edit);card.append(editor);
+      }
+      card.append(managerDraft(task));
+      if(task.id===latestAddedId)card.append(button('Add another task',()=>title.input.focus()));
+      rows.append(card);
+    }
+    refreshActivity();
+  }
+  form.addEventListener('submit',e=>{
+    e.preventDefault();
+    const r=inbox.add({title:title.input.value,owner:owner.input.value,doneWhen:doneWhen.input.value,
+      ...(dueDate.input.value?{dueDate:dueDate.input.value}:{}),...(evidence.input.value?{evidenceUrl:evidence.input.value}:{}),
+      ...(taskKey.input.value?{key:taskKey.input.value}:{})});
+    if(r.ok){
+      latestAddedId=r.task.id;
+      if(filter.value!=='all'&&filter.value!=='open')filter.value='all';
+      form.reset();
+    }
+    feedback(r,'Task added.');
+  });
+  filter.addEventListener('change',render);
+  const choose=(existing)=>{
+    taskKey.box.hidden=!existing;
+    if(!existing)taskKey.input.value='';
+    addHeading.textContent=existing?'Record a task from your team':'Add your first task';
+    show('work');title.input.focus();
+  };
+  onboarding.append(node('p','Get started'),button('Bring your team',()=>choose(true)),button('Start from scratch',()=>choose(false)));
+  connections.append(node('h3','Agent connections'),node('p','Codex Manager: not connected here yet.'),node('p','You can prepare a question from a task, then paste it into your existing Codex Manager conversation.'),node('p','Claude: not connected.'),node('p','Evidence links are unverified and may be out of date. CrewWard does not contact linked services.'));
+  const closeMeetings=mountPrivateMeetings(meetings,doc,meeting=>{
+    latestRecordedMeeting=meeting;
+    render();
+  });
+  root.replaceChildren(heading,note,onboarding,nav,status,overview,work,meetings,connections);
+  show('overview');render();heading.focus();
+  doc.addEventListener?.('visibilitychange',onVisible);
+  function onVisible(){if(!doc.hidden) refreshActivity();}
+  return ()=>{try { closeMeetings?.(); } finally {
+    disposed=true;managerDrafts.clear();
+    doc.removeEventListener?.('visibilitychange',onVisible);
+    clearTimeout(activityTimer);activityRows=[];activityReports.clear();
+    latestRecordedMeeting=undefined;overviewSession.end();inbox.dispose();root.replaceChildren();
+  }};
+}
