@@ -304,7 +304,7 @@ test('an explicitly confirmed clear with a lost response can be reconciled by re
   inbox.end();
 });
 
-test('automatic reads continue after repeated transient failure until the matching reply arrives', async t => {
+test('automatic reads back off during an outage until the matching reply arrives', async t => {
   t.mock.timers.enable({apis:['setTimeout']});
   const {doc,panel,ui}=fixture();
   doc.hidden=false;
@@ -315,12 +315,84 @@ test('automatic reads continue after repeated transient failure until the matchi
     return steps.shift();
   }));
   await inbox.start(META,STAFF,OWNER);
-  for (const delay of [8000,15000,15000]) {
-    t.mock.timers.tick(delay);
+  for (const delay of [8000,15000,30000]) {
+    const count = methods.length;
+    t.mock.timers.tick(delay - 1);
+    assert.equal(methods.length,count);
+    t.mock.timers.tick(1);
     await new Promise(r=>setImmediate(r));
   }
   assert.equal(ui.answer.textContent,R);
   assert.deepEqual(methods,['GET','GET','GET','GET']);
+  inbox.end();
+});
+
+test('outage reads cap at one minute; manual refresh remains available and recovery resets backoff',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {doc,panel,ui}=fixture();
+  doc.hidden=false;
+  const steps=[ok(waiting),denied(503),denied(429),denied(503),denied(503),ok(waiting),denied(503),ok(answered)];
+  const calls=[];
+  const inbox=mountMailboxView(panel,doc,(m,staff,o)=>createMailboxSession(m,staff,o,async (_url,opts)=>{
+    calls.push(opts.method);
+    return steps.shift();
+  }));
+  await inbox.start(META,STAFF,OWNER);
+  for(const delay of [8000,15000,30000,60000]){
+    const before=calls.length;
+    t.mock.timers.tick(delay-1);
+    assert.equal(calls.length,before);
+    t.mock.timers.tick(1);
+    await new Promise(r=>setImmediate(r));
+    assert.equal(calls.length,before+1);
+    assert.equal(ui.question.textContent,'');
+  }
+  t.mock.timers.tick(59999);
+  assert.equal(calls.length,5);
+  ui.refresh.handlers.click();
+  await new Promise(r=>setImmediate(r));
+  assert.equal(calls.length,6);
+  assert.equal(ui.question.textContent,Q);
+  for(const delay of [8000,15000]){
+    const before=calls.length;
+    t.mock.timers.tick(delay-1);
+    assert.equal(calls.length,before);
+    t.mock.timers.tick(1);
+    await new Promise(r=>setImmediate(r));
+    assert.equal(calls.length,before+1);
+  }
+  assert.equal(calls.every(m=>m==='GET'),true);
+  assert.equal(ui.answer.textContent,R);
+  inbox.end();
+});
+
+test('hiding cancels the pending timer; returning immediately rechecks access without a write',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {doc,panel,ui}=fixture();
+  doc.hidden=false;
+  let onVisibility;
+  doc.addEventListener=(type,callback)=>{if(type==='visibilitychange') onVisibility=callback;};
+  const steps=[ok(waiting),ok(answered),denied(403)];
+  const calls=[];
+  const inbox=mountMailboxView(panel,doc,(m,staff,o)=>createMailboxSession(m,staff,o,async (_url,opts)=>{
+    calls.push(opts.method);
+    return steps.shift();
+  }));
+  await inbox.start(META,STAFF,OWNER);
+  for(const count of [1,2]){
+    doc.hidden=true;
+    onVisibility();
+    t.mock.timers.tick(60000);
+    assert.equal(calls.length,count);
+    doc.hidden=false;
+    onVisibility();
+    assert.equal(ui.answer.textContent,'');
+    await new Promise(r=>setImmediate(r));
+    assert.equal(calls.length,count+1);
+    assert.equal(ui.answer.textContent,count===1?R:'');
+  }
+  assert.deepEqual(calls,['GET','GET','GET']);
+  assert.match(ui.status.textContent,/not verified/);
   inbox.end();
 });
 

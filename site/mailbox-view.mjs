@@ -1,5 +1,7 @@
 import {createMailboxSession} from './midas-mailbox.mjs';
 
+const OUTAGE_READ_DELAYS = [15_000, 30_000, 60_000];
+
 const messages = {
   denied:'Mailbox access was not verified. Sign in again to retry.',
   disabled:'Midas accepted your administrator sign-in. Live agent connections are not set up yet.',
@@ -22,6 +24,7 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
   const send = read('send'), clear = read('clear'), confirm = read('confirm');
   const cancel = read('cancel');
   let session, result, retry, timer, pendingExchange, clearingReceipt, generation = 0, busy = false;
+  let consecutiveReadFailures = 0;
   let permitted = false, confirming = false;
   area.hidden = true;
 
@@ -54,7 +57,9 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
   function schedule(delay = 8000) {
     clearTimeout(timer);
     if (!doc.hidden && pendingExchange && session) {
-      timer = setTimeout(() => void run('read'),result?.state === 'answered' ? Math.max(delay,15000) : delay);
+      timer = setTimeout(() => {
+        if (!doc.hidden) void run('read');
+      },result?.state === 'answered' ? Math.max(delay,15000) : delay);
     }
   }
 
@@ -63,6 +68,7 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
     session?.end();
     session = result = retry = pendingExchange = clearingReceipt = undefined;
     permitted = confirming = busy = false;
+    consecutiveReadFailures = 0;
     input.value = '';
     area.hidden = true;
     clearTimeout(timer);
@@ -126,6 +132,7 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
         return;
       }
       result = reply.data;
+      consecutiveReadFailures = 0;
       clearingReceipt = undefined;
       if (result.state === 'waiting' || result.state === 'answered') {
         pendingExchange = {receipt:result.receipt,question:result.question,askedAt:result.askedAt};
@@ -164,7 +171,13 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
       await run('read');
       return;
     }
-    if (action === 'read' && (reply.kind === 'unavailable' || reply.kind === 'limited')) schedule(15000);
+    if (action === 'read' && (reply.kind === 'unavailable' || reply.kind === 'limited')) {
+      // Keep checking an acknowledged exchange without hammering an outage.
+      // Neither this timer nor a visibility change ever repeats an ask or clear.
+      const i = Math.min(consecutiveReadFailures, OUTAGE_READ_DELAYS.length - 1);
+      consecutiveReadFailures = i + 1;
+      schedule(OUTAGE_READ_DELAYS[i]);
+    }
   }
 
   refresh.addEventListener('click',() => void run('read'));
@@ -173,7 +186,9 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
   confirm.addEventListener('submit',e => {e.preventDefault(); return run('clear');});
   cancel.addEventListener('click',() => {confirming = false; render(); clear.focus();});
   doc.addEventListener?.('visibilitychange',() => {
-    if (!doc.hidden && pendingExchange && session) {
+    if (doc.hidden) {
+      clearTimeout(timer);
+    } else if (pendingExchange && session) {
       result = undefined;
       confirming = false;
       render('Checking mailbox access…');
