@@ -3,6 +3,7 @@ import {makeManagerQuestion} from './manager-question.mjs';
 import {prioritizeOwnerActions} from './owner-overview.mjs';
 import {classifyOccurrence} from './occurrence-status.mjs';
 import {createWorkInbox} from './work-inbox.mjs';
+import {createHandoffDrafts} from './handoff-drafts.mjs';
 import {mountPrivateMeetings} from './private-meetings.mjs';
 
 const stateNames = {open:'Open tasks',blocked:'Waiting',done:'Done'};
@@ -28,6 +29,7 @@ export function mountPrivateDesk(root, doc) {
   const overview=node('section'), work=node('section'), meetings=node('section'), connections=node('section');
   const sections={overview,work,meetings,connections};
   const navBtns=new Map();
+  const handoffDrafts=createHandoffDrafts();
   function show(name){
     for(const [id,section] of Object.entries(sections)){
       section.hidden=id!==name;
@@ -194,6 +196,7 @@ export function mountPrivateDesk(root, doc) {
       (a.dueDate||'9999-99-99').localeCompare(b.dueDate||'9999-99-99'));
     count.textContent=`${list.filter(x=>x.status!=='done').length} unfinished · ${list.filter(x=>x.handoff).length} awaiting handoff · ${list.filter(overdue).length} overdue`;
     ownerSummary.textContent=count.textContent;
+    handoffDrafts.beforeReplace(list);
     ownerRows.replaceChildren();
     const snapshot=overviewSession.replace(overviewSession.read(),{tasks:list,meeting:latestRecordedMeeting});
     const ownerActions=prioritizeOwnerActions(snapshot?.tasks??[],today);
@@ -270,7 +273,11 @@ export function mountPrivateDesk(root, doc) {
         const details=node('details');details.append(node('summary','Propose handoff'));
         const next=field('Next owner','next',{maxLength:80});
         const why=field('Handoff note','why',{maxLength:300});
-        details.append(next.box,why.box,button('Propose handoff',()=>feedback(inbox.propose(task.id,task.version,{to:next.input.value,note:why.input.value}),'Handoff proposed; ownership unchanged.')));
+        const proposalStillMounted=handoffDrafts.attach(task,details,next.input,why.input);
+        details.append(next.box,why.box,button('Propose handoff',()=>{
+          if(!proposalStillMounted()) return;
+          feedback(inbox.propose(task.id,task.version,{to:next.input.value,note:why.input.value}),'Handoff proposed; ownership unchanged.');
+        }));
         card.append(details);
       }
       if(task.status!=='done'&&!task.handoff){
@@ -328,6 +335,7 @@ export function mountPrivateDesk(root, doc) {
     disposed=true;managerDrafts.clear();
     doc.removeEventListener?.('visibilitychange',onVisible);
     clearTimeout(activityTimer);activityRows=[];activityReports.clear();
+    handoffDrafts.dispose();
     latestRecordedMeeting=undefined;overviewSession.end();inbox.dispose();root.replaceChildren();
   }};
 }
