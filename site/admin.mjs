@@ -23,8 +23,9 @@ export function adminContent(home) {
     </div>
     <form data-mailbox-form hidden>
       <label for="cw-mailbox-input">Your question</label>
-      <textarea id="cw-mailbox-input" data-mailbox-input required maxlength="600" rows="4"></textarea>
-      <p>Do not include passwords, keys, or sensitive client details.</p>
+      <textarea id="cw-mailbox-input" data-mailbox-input required maxlength="600" rows="4" aria-describedby="cw-mailbox-count cw-mailbox-privacy"></textarea>
+      <p id="cw-mailbox-count" data-mailbox-count>0 of 600 characters used</p>
+      <p id="cw-mailbox-privacy">Do not include passwords, keys, or sensitive client details.</p>
       <button type="submit" data-mailbox-send>Send question</button>
     </form>
     <button type="button" data-mailbox-refresh>Check for a reply</button>
