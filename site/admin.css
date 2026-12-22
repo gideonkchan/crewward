@@ -40,3 +40,8 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 .cw-desk ol li {padding:.65rem .1rem;border-bottom:1px solid #405572}
 .cw-desk ol p {margin:.15rem 0}
 .cw-desk input[type="checkbox"] {vertical-align:middle;inline-size:1.125rem;display:inline-block;margin-inline-end:.5rem}
+
+/* A short viewport may scroll a focused button's edge flush with the viewport. */
+@media(max-width:420px){
+  .cw-desk button[data-reopen-no-evidence]:focus-visible {outline-color:#15243b;outline-offset:-5px;scroll-margin-block:8px}
+}
