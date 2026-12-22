@@ -1,4 +1,5 @@
 import {createSessionOverview} from './session-overview.mjs';
+import {registerMeetingFollowUp,keepMeetingFocusVisible} from './meeting-followup.mjs';
 import {makeManagerQuestion} from './manager-question.mjs';
 import {prioritizeOwnerActions} from './owner-overview.mjs';
 import {classifyOccurrence} from './occurrence-status.mjs';
@@ -27,6 +28,7 @@ export function mountPrivateDesk(root, doc) {
   const onboarding=node('div');
   const overview=node('section'), work=node('section'), meetings=node('section'), connections=node('section');
   const sections={overview,work,meetings,connections};
+  registerMeetingFollowUp(meetings,prepareMeetingFollowUp,()=>{setTaskSource();meetingSources.clear();});
   const navBtns=new Map();
   function show(name){
     for(const [id,section] of Object.entries(sections)){
@@ -53,8 +55,27 @@ export function mountPrivateDesk(root, doc) {
   const taskKey=field('Existing task ID','key',{maxLength:80});
   taskKey.box.hidden=true;
   const add=node('button','Add task');add.type='submit';
-  form.append(...[title,owner,doneWhen,dueDate,evidence,taskKey].map(x=>x.box),add);
   const addHeading=node('h3','Add a task');
+  let taskSource;
+  const meetingSources=new Map();
+  const sourceNotice=node('p');sourceNotice.setAttribute('role','status');
+  const clearSource=button('Remove meeting link',event=>{
+    if(disposed||!taskSource) return;
+    const restore=event?.detail===0&&doc.activeElement===clearSource&&clearSource.matches?.(':focus-visible');
+    if(restore) title.input.focus();
+    setTaskSource();
+  });
+  for(const control of [title.input,clearSource])keepMeetingFocusVisible(control,()=>disposed);
+  const sourceHelp=node('p','Meeting links last only in this tab and are not included in task backups.');
+  function setTaskSource(source){
+    taskSource=source;
+    sourceNotice.textContent=source?'Follow-up from recorded meeting #'+source.number+'. Enter the task details yourself.':'';
+    clearSource.hidden=sourceHelp.hidden=!source;
+    if(source) addHeading.textContent='Add a meeting follow-up task';
+    else if(addHeading.textContent==='Add a meeting follow-up task') addHeading.textContent='Add a task';
+  }
+  setTaskSource();
+  form.append(sourceNotice,sourceHelp,clearSource,...[title,owner,doneWhen,dueDate,evidence,taskKey].map(x=>x.box),add);
   const count=node('p');count.setAttribute('aria-live','polite');
   const toolbar=node('div');
   const filterLabel=node('label','Show ');
@@ -226,6 +247,21 @@ export function mountPrivateDesk(root, doc) {
       card.append(taskHeading,activityLine,node('p','Done when: '+task.doneWhen));
       if(task.nextAction)card.append(node('p','Next action: '+task.nextAction));
       if(task.key)card.append(node('p','Task ID: '+task.key));
+      const meetingSource=meetingSources.get(task.id);
+      if(meetingSource?.heading.isConnected===false) meetingSources.delete(task.id);
+      else if(meetingSource){
+        const sourceTaskId=task.id;
+        const openMeeting=button('Open source meeting #'+meetingSource.number,()=>{
+          const source=meetingSources.get(sourceTaskId);
+          if(!disposed&&source&&source.heading.isConnected!==false)openSection('meetings',()=>source.heading);
+        });
+        keepMeetingFocusVisible(openMeeting,()=>disposed);
+        // A following native inline status select can paint over this 7px ring.
+        const sourceRow=node('div');
+        sourceRow.style.paddingBlockEnd='8px';
+        sourceRow.append(openMeeting);
+        card.append(sourceRow);
+      }
       if(task.dueDate)card.append(node('p',(overdue(task)?'Overdue: ':'Due: ')+task.dueDate));
       if(task.status!=='done'&&list.some(other=>other.id!==task.id&&other.status!=='done'&&other.key===task.key))
         card.append(node('p','Possible duplicate: another active task has this ID or title.'));
@@ -302,11 +338,21 @@ export function mountPrivateDesk(root, doc) {
       ...(taskKey.input.value?{key:taskKey.input.value}:{})});
     if(r.ok){
       latestAddedId=r.task.id;
+      if(taskSource&&taskSource.heading.isConnected!==false) meetingSources.set(r.task.id,taskSource);
+      setTaskSource();
       if(filter.value!=='all'&&filter.value!=='open')filter.value='all';
       form.reset();
     }
     feedback(r,'Task added.');
   });
+  function prepareMeetingFollowUp(source){
+    if(disposed||source.heading.isConnected===false) return;
+    if(taskSource?.number!==source.number&&[title,owner,doneWhen,dueDate,evidence,taskKey].some(({input})=>input.value))
+      return 'Finish or clear the existing task draft before opening this follow-up.';
+    setTaskSource(source);
+    taskKey.box.hidden=true;
+    show('work');title.input.focus();
+  }
   filter.addEventListener('change',render);
   const choose=(existing)=>{
     taskKey.box.hidden=!existing;
