@@ -20,6 +20,8 @@ export function mountPrivateDesk(root, doc) {
   const overviewSession=createSessionOverview();
   // At most one short draft per task in the bounded, signed-in inbox.
   const managerDrafts=new Map();
+  const mountedManagerDrafts=[];
+  const clearManagerDraftViews=()=>{for(const clear of mountedManagerDrafts.splice(0))clear();};
   const closureDrafts=new Map();
   const closureViews=[];
   const clearClosureViews=()=>{for(const view of closureViews.splice(0))view.dispose();};
@@ -193,20 +195,24 @@ export function mountPrivateDesk(root, doc) {
     const message=node('textarea');message.name='manager-draft';message.readOnly=true;message.rows=6;message.autocomplete='off';
     review.append(message);review.hidden=true;
     const warning=node('p');warning.setAttribute('role','status');
+    let mounted=true;
+    mountedManagerDrafts.push(()=>{mounted=false;question.value=message.value='';share.checked=false;});
     if(current&&saved.prepared){message.value=saved.prepared;review.hidden=false;warning.textContent=saved.notice;}
     else if(saved&&!current) warning.textContent='Task changed. Review the question and prepare it again.';
     function remember(prepared='',notice=''){
-      if(disposed)return;
+      if(disposed||!mounted)return;
       const raw=question.value.slice(0,600);
       if(!raw&&!share.checked){managerDrafts.delete(task.id);return;}
       managerDrafts.set(task.id,{version:task.version,question:raw,includeEvidence:share.checked,prepared,notice});
     }
     function inputChanged(){
+      if(!mounted)return;
       review.hidden=true;message.value='';warning.textContent='';remember();
     }
     question.addEventListener('input',inputChanged);
     share.addEventListener('change',inputChanged);
     const clear=button('Clear prepared message',()=>{
+      if(!mounted)return;
       review.hidden=true;message.value='';question.value='';warning.textContent='';share.checked=false;question.focus();
       managerDrafts.delete(task.id);
     });
@@ -214,6 +220,7 @@ export function mountPrivateDesk(root, doc) {
     open.href='https://chatgpt.com/';open.target='_blank';open.rel='noopener noreferrer';open.referrerPolicy='no-referrer';
     form.addEventListener('submit',event=>{
       event.preventDefault();
+      if(!mounted)return;
       const value=makeManagerQuestion({question:question.value,taskTitle:task.title,taskKey:task.key,evidenceUrl:task.evidenceUrl,includeEvidence:share.checked});
       message.value=value??'';review.hidden=!value;
       warning.textContent=!value?'Enter a question of up to 600 characters.':
@@ -257,7 +264,7 @@ export function mountPrivateDesk(root, doc) {
     else if (!snapshot.tasks.some(task=>task.status!=='done')) ownerSummary.textContent='No unfinished tasks in this session.';
     showMeeting(snapshot?.meeting);
     taskHeadings=new Map();activityRows=[];
-    clearClosureViews();
+    clearClosureViews();clearManagerDraftViews();
     rows.replaceChildren();
     const shown=list.filter(x=>filter.value==='all'||(filter.value==='handoff'?x.handoff:
       filter.value==='completion-no-evidence'?completedWithoutEvidence(x):x.status===filter.value));
@@ -433,7 +440,7 @@ export function mountPrivateDesk(root, doc) {
   doc.addEventListener?.('visibilitychange',onVisible);
   function onVisible(){if(!doc.hidden) refreshActivity();}
   return ()=>{try { closeMeetings?.(); } finally {
-    disposed=true;managerDrafts.clear();closeBackup();
+    disposed=true;managerDrafts.clear();clearManagerDraftViews();closeBackup();
     doc.removeEventListener?.('visibilitychange',onVisible);
     clearClosureViews();closureDrafts.clear();
     clearTimeout(activityTimer);activityRows=[];activityReports.clear();
