@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createHash,webcrypto} from 'node:crypto';
+import {mountAdminEntry} from '../site/admin-route.mjs';
 import {buildOwnerMailboxAdapters} from '../site/midas-owner-wiring.mjs';
 
 const ORIGIN='https://www.midasapp.ai';
@@ -94,7 +95,11 @@ test('bad endpoints do not open browser; denied, invalid or unavailable begin ca
     const f=fixture();await assert.rejects(f.defaultPair({endpoint}),/unavailable/);assert.equal(f.opens,0);assert.equal(f.calls.length,0);
   }
   for(const beginStatus of [200,400,401,403,404,429,503]){
-    const f=fixture({beginStatus});await assert.rejects(f.defaultPair(),/not confirmed/);
+    const f=fixture({beginStatus});await assert.rejects(f.defaultPair(),e=>{
+      assert.match(e.message,/not confirmed/);
+      assert.equal(e.kind,beginStatus===404?'disabled':[401,403].includes(beginStatus)?'denied':undefined);
+      return true;
+    });
     assert.equal(f.calls.length,1);assert.deepEqual(f.transitions,[]);assert.equal(f.popupClosed,true);
   }
 });
@@ -140,4 +145,63 @@ test('protected server can deny a locally accepted receipt; 400 ask returns no s
   assert.equal(clock.calls.length,1);
   assert.deepEqual(JSON.parse(clock.calls[0].options.body),{action:'ask',question:'Synthetic future clock',idempotencyKey:id,requestedAt});
   mail.end();
+});
+
+function controller(f) {
+  const control=()=>({handlers:{},focus(){},addEventListener(k,v){this.handlers[k]=v;}});
+  const admin=Object.fromEntries(['back','form','code','submit','end','status','pair','pair-cancel'].map(k=>[k,control()]));
+  const ui=Object.fromEntries(['status','exchange','question','answer','sent','replied','refresh','form','input','send','clear','confirm','cancel'].map(k=>[k,control()]));
+  const area={hidden:true,querySelector:s=>ui[s.slice(14,-1)]};
+  const panel={querySelector:s=>s==='[data-mailbox]'?area:admin[s.slice(12,-1)]};
+  const doc={hidden:true,getElementById:()=>null,querySelector:()=>panel,querySelectorAll:()=>[{getAttribute:()=>META}]};
+  let logins=0;
+  mountAdminEntry(doc,new URL('https://fixture.invalid/admin'),async (_m,_p,_s,receive)=>{
+    logins++;receive(BEARER);return {kind:'accepted',expiresInSeconds:300};
+  },f.adapters);
+  return {admin,ui,area,signIn:async()=>{admin.code.value='synthetic-password';await admin.form.handlers.submit({preventDefault(){}});},logins:()=>logins};
+}
+
+test('definite begin and redeem 401/403/404 cannot reuse the administrator bearer',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:NOW});
+  for(const phase of ['begin','redeem'])for(const status of [401,403,404]){
+    const f=fixture(phase==='begin'?{beginStatus:status}:{redeem:()=>json({untrusted:'fixture text must not render'},status)});
+    const x=controller(f);await x.signIn();
+    const pending=x.admin.pair.handlers.click();
+    if(phase==='redeem')await f.deliver();
+    await pending;
+    assert.equal(x.admin.form.hidden,status===404,phase+' '+status);
+    assert.equal(x.admin.pair.hidden,true);
+    assert.equal(x.admin['pair-cancel'].hidden,true);
+    assert.equal(x.area.hidden,true);
+    assert.equal(x.admin.code.value,'');
+    assert.doesNotMatch(x.admin.status.textContent,/untrusted|fixture text/);
+    if(status!==404)assert.match(x.admin.status.textContent,/Sign in again/);
+    else assert.match(x.admin.status.textContent,/not set up/);
+    const calls=f.calls.length;
+    await x.admin.pair.handlers.click(); // Even retained handler cannot dispatch.
+    assert.equal(f.calls.length,calls);
+    assert.equal(x.logins(),1);
+    assert.equal(f.opens,1);
+    assert.equal(f.channels.size,0);
+    assert.equal(f.popupClosed,true);
+    if(status===404)x.admin.end.handlers.click();
+  }
+});
+
+test('late denial after explicit cancel or sign-out cannot overwrite the current transition',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:NOW});
+  for(const cancel of ['pair-cancel','end'])for(const status of [401,403,404]){
+    let resolveLate;
+    const late=new Promise(r=>resolveLate=r);
+    const f=fixture({redeem:()=>late});
+    const x=controller(f);await x.signIn();
+    const pending=x.admin.pair.handlers.click();await f.deliver();
+    x.admin[cancel].handlers.click();
+    const current=x.admin.status.textContent;
+    resolveLate(json({},status));await pending;await Promise.resolve();
+    assert.equal(x.admin.status.textContent,current);
+    assert.equal(x.admin.form.hidden,cancel==='pair-cancel');
+    assert.equal(x.area.hidden,true);
+    if(cancel==='pair-cancel')x.admin.end.handlers.click();
+  }
 });

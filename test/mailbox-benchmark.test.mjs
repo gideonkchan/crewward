@@ -20,7 +20,7 @@ test('offline transport trace measures real client behavior, not modeled quota',
   assert.deepEqual(report.safety.deliberateRetry,{automaticPosts:0,totalPosts:2,
     matchingIdempotencyTuple:true,fixtureAcceptedUniqueAsks:1});
   assert.deepEqual(report.safety.lostAcknowledgement,{additionalPosts:0,fixtureAcceptedUniqueAsks:1,questionHidden:true});
-  assert.deepEqual(report.safety.localExpiry,{additionalRequests:0,signInShown:true,privateViewHidden:true});
+  assert.deepEqual(report.safety.localExpiry,{additionalRequests:0,signInShown:false,reconfirmShown:true,privateViewHidden:true});
   assert.doesNotMatch(JSON.stringify(report),/synthetic\.fixture|benchmark-receipt|Synthetic first question|Synthetic reply/);
 });
 

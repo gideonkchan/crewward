@@ -1,4 +1,11 @@
 // PRIVATE PROTOTYPE ONLY. Not imported by the app and supplies no HTTP adapters.
+// Only fixed, sanitized server refusal categories cross this local seam.
+export class PairingAccessError extends Error {
+ constructor(kind) {
+   super('Owner pairing not confirmed.');
+   this.kind = kind === 'disabled' ? 'disabled' : 'denied';
+ }
+}
 export const channelPrefix='midas-crewward-pairing-v1:';
 const domain='midas:crewward-pairing-nonce:v1:';
 const codeShape=/^[A-Za-z0-9_-]{43}$/;
@@ -26,7 +33,7 @@ export function prototypePairOwner({begin,redeem,midasOrigin,view=globalThis.win
      request.abort();channel?.close();
      try{if(!popup?.closed)popup?.close();}catch{/* COOP may have severed the reference */}
      bearer=nonce=adminBearerSha256=undefined;
-     if(failure){update(failure);reject(new Error(failure));}
+     if(failure){const error=failure instanceof PairingAccessError ? failure : new Error(failure);update(error.message);reject(error);}
      else{update('Synthetic pairing exchange complete.');resolve(response);}
    };
    const abort=()=>finish('Owner pairing cancelled. Start again to confirm.');
@@ -59,7 +66,7 @@ export function prototypePairOwner({begin,redeem,midasOrigin,view=globalThis.win
            if(typeof result?.proof!=='string'||!result.proof||!Number.isSafeInteger(result.expiresAt)||
              result.expiresAt<=now()||result.expiresAt-now()>120_000)throw new Error('Malformed fixture receipt');
            finish(null,result);
-         }catch{finish('Owner pairing not confirmed. Start again. No question was sent.');}
+         }catch(error){if(notCurrent())return expire();finish(error instanceof PairingAccessError ? error : 'Owner pairing not confirmed. Start again. No question was sent.');}
        };
        // Intentionally no endpoint names or network semantics; future review owns both adapters.
        await begin({nonce,adminBearerSha256,bearer,signal:request.signal});
@@ -69,7 +76,7 @@ export function prototypePairOwner({begin,redeem,midasOrigin,view=globalThis.win
        confirm.searchParams.set('c',c);
        armed=true;popup.location.replace(confirm.href);
        update('Confirm workspace owner access in the separate Midas window.');
-     }catch{finish('Owner pairing not confirmed. Start again. No question was sent.');}
+     }catch(error){if(notCurrent())return expire();finish(error instanceof PairingAccessError ? error : 'Owner pairing not confirmed. Start again. No question was sent.');}
    })();
  });
 }

@@ -1,6 +1,6 @@
 import {staffSessionUrl} from './midas-admin.mjs';
 import {createMailboxSession} from './midas-mailbox.mjs';
-import {prototypePairOwner} from './owner-pairing-prototype.mjs';
+import {prototypePairOwner,PairingAccessError} from './owner-pairing-prototype.mjs';
 
 const MIDAS_ORIGIN = 'https://www.midasapp.ai';
 const MAX_RECEIPT_BYTES = 8192;
@@ -9,7 +9,14 @@ const MAX_PRESENTATION = 120_000;
 const TOKEN = /^[A-Za-z0-9_.~+\/-]{1,4096}={0,2}$/;
 const NONCE = /^[a-f0-9]{64}$/;
 
+function rejectDefiniteAccess(response) {
+  if (response.redirected) return;
+  if (response.status === 401 || response.status === 403) throw new PairingAccessError('denied');
+  if (response.status === 404) throw new PairingAccessError('disabled');
+}
+
 async function ownerReceipt(response, now) {
+  rejectDefiniteAccess(response);
   if (response.status !== 200 || response.redirected || !response.body ||
       !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '') ||
       Number(response.headers.get('content-length')) > MAX_RECEIPT_BYTES) return null;
@@ -61,6 +68,7 @@ export function buildOwnerMailboxAdapters({enabled,origin,send=globalThis.fetch,
         begin:async ({nonce,bearer:session,signal})=>{
           if (!NONCE.test(nonce)) throw Error('Owner pairing unavailable');
           const r=await post(endpoint+'/crewward-pairing',{nonce},{authorization:'Bearer '+session},signal);
+          rejectDefiniteAccess(r);
           if (r.status !== 204 || r.redirected) throw Error('Owner pairing unavailable');
         },
         redeem:async ({code,nonce,adminBearerSha256,signal})=>{

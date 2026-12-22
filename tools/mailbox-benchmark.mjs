@@ -168,7 +168,7 @@ export async function measureTransport(advance){
     await advance(8000);await advance(2000);
     const before=expiry.trace.length;
     await advance(60_000);await expiry.ask('Synthetic post after expiry');
-    localExpiry={additionalRequests:expiry.trace.length-before,signInShown:!expiry.admin.form.hidden,privateViewHidden:expiry.area.hidden};
+    localExpiry={additionalRequests:expiry.trace.length-before,signInShown:!expiry.admin.form.hidden,reconfirmShown:!expiry.admin.pair.hidden,privateViewHidden:expiry.area.hidden};
   }finally{expiry.end();}
 
   const transport=totals(normal.trace);

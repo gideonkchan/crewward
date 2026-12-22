@@ -9,7 +9,8 @@ export function adminContent(home) {
   <p data-admin-status role="status" aria-live="polite">Sign-in is not available. The site owner must configure it in Midas on the published site.</p>
   <button type="button" data-admin-end hidden>End this session</button>
   <section class="cw-desk" data-private-desk hidden aria-label="CrewWard operations desk"></section>
-  <button type="button" data-admin-pair hidden>Connect Codex Manager</button>
+  <div class="cw-owner-pair-actions"><button type="button" data-admin-pair hidden>Connect Codex Manager</button>
+  <button type="button" data-admin-pair-cancel hidden>Cancel owner confirmation</button></div>
   <section data-mailbox aria-labelledby="cw-mailbox" hidden>
     <h2 id="cw-mailbox">Ask Codex Manager</h2>
     <p data-mailbox-status role="status" aria-live="polite"></p>

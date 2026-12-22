@@ -1,4 +1,5 @@
 import {createMailboxSession} from './midas-mailbox.mjs';
+import {clearRenderedMeetingText} from './private-meetings.mjs';
 
 const OUTAGE_READ_DELAYS = [15_000, 30_000, 60_000];
 
@@ -14,7 +15,7 @@ const messages = {
   invalid:'Enter a question of up to 600 characters.',
 };
 
-export function mountMailboxView(panel, doc, connect = createMailboxSession) {
+export function mountMailboxView(panel, doc, connect = createMailboxSession, {onExpiry,onAccessLost} = {}) {
   const area = panel.querySelector('[data-mailbox]');
   if (!area) return null;
   const read = name => area.querySelector(`[data-mailbox-${name}]`);
@@ -23,15 +24,20 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
   const refresh = read('refresh'), form = read('form'), input = read('input');
   const send = read('send'), clear = read('clear'), confirm = read('confirm');
   const cancel = read('cancel'), count = read('count');
-  let session, result, retry, timer, pendingExchange, clearingReceipt, generation = 0, busy = false;
+  let session, sessionCurrent, result, retry, timer, pendingExchange, clearingReceipt, generation = 0, busy = false;
   let consecutiveReadFailures = 0;
   let permitted = false, confirming = false;
   let retainRefreshFocus = false, restoreDraftAfterRead = false, readAnchorController;
   area.hidden = true;
 
+  function privateText(el,value) {
+    if(el.textContent===value)return;
+    clearRenderedMeetingText(el);
+    el.textContent=value;
+  }
   function stamp(el, value) {
     el.dateTime = value || '';
-    el.textContent = value ? new Date(value).toLocaleString() : '';
+    privateText(el,value ? new Date(value).toLocaleString() : '');
     el.hidden = !value;
   }
 
@@ -101,8 +107,8 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
     status.textContent = message ?? (waiting ? 'Waiting for the Codex Manager.' : answered ?
       'Reply received.' : result?.state === 'empty' ? 'No current question.' : '');
     exchange.hidden = !waiting && !answered;
-    question.textContent = result?.question ?? '';
-    answer.textContent = result?.answer ?? '';
+    privateText(question,result?.question ?? '');
+    privateText(answer,result?.answer ?? '');
     answer.hidden = !answered;
     stamp(sent,result?.askedAt);
     stamp(replied,result?.answeredAt);
@@ -131,7 +137,7 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
     readAnchorController?.abort();
     readAnchorController = undefined;
     session?.end();
-    session = result = retry = pendingExchange = clearingReceipt = undefined;
+    session = sessionCurrent = result = retry = pendingExchange = clearingReceipt = undefined;
     permitted = confirming = busy = retainRefreshFocus = restoreDraftAfterRead = false;
     consecutiveReadFailures = 0;
     input.value = '';
@@ -140,8 +146,15 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
     render('');
   }
 
+  function permittedSession() {
+    if (!session) return false;
+    if (!sessionCurrent || sessionCurrent()) return true;
+    end();
+    onExpiry?.();
+    return false;
+  }
   async function run(action, manualRefresh = false, visibleBeforeRead) {
-    if (!session || busy) return;
+    if (!permittedSession() || busy) return;
     const readAnchor = action === 'read' ? visibleBeforeRead ?? focusedReadAnchor() : undefined;
     const revision = generation;
     const current = result;
@@ -184,7 +197,7 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
       observer?.abort();
       if (readAnchorController === observer) readAnchorController = undefined;
     }
-    if (revision !== generation) return;
+    if (revision !== generation || !permittedSession()) return;
     const restoreFocus = restoreDraftAfterRead && doc.activeElement === refresh;
     busy = retainRefreshFocus = restoreDraftAfterRead = false;
     if (reply.kind === 'ready') {
@@ -245,6 +258,7 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
         render(messages[reply.kind]);
         refresh.disabled = true;
       }
+      onAccessLost?.(reply.kind);
       return;
     }
     const focusRefresh = action === 'clear' && confirm.contains?.(doc.activeElement);
@@ -291,8 +305,9 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
   });
   doc.defaultView?.addEventListener('pagehide', end);
   return {
-    start(meta,bearer,ownerProof) {
+    start(meta,bearer,ownerProof,isCurrent) {
       end();
+      sessionCurrent = isCurrent;
       session = connect(meta,bearer,ownerProof);
       return run('read');
     },

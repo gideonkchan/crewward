@@ -1,6 +1,7 @@
 import {checkAdminCode, staffSessionUrl} from './midas-admin.mjs';
 import {mountMailboxView} from './mailbox-view.mjs';
 import {mountPrivateDesk} from './private-desk.mjs';
+import {PairingAccessError} from './owner-pairing-prototype.mjs';
 import {buildOwnerMailboxAdapters} from './midas-owner-wiring.mjs';
 
 export function isAdminPath(pathname) {
@@ -35,21 +36,37 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {pairOwner, c
   const endpoint = meta.length === 1 ? meta[0].getAttribute('content') : null;
   if (!staffSessionUrl(endpoint)) return true;
   const pair = panel.querySelector('[data-admin-pair]');
+  const cancelPair = panel.querySelector('[data-admin-pair-cancel]');
   // No implicit connection, even when the shared Midas password is accepted.
   // The host must supply both a reviewed owner-pairing adapter and transport.
   const mailbox = pair && typeof pairOwner === 'function' && typeof connectMailbox === 'function'
-    ? mountMailboxView(panel, doc, connectMailbox) : null;
+    ? mountMailboxView(panel, doc, connectMailbox, {onExpiry:expireOwner,onAccessLost:expireAccess}) : null;
   const signInOnly = 'Midas accepted your administrator sign-in. Live agent connections are not set up yet.';
   let bearer, pairing;
-  let busy = false, timer, generation = 0, deadline = 0, disposeDesk;
+  let busy = false, timer, proofTimer, generation = 0, deadline = 0, proofDeadline = 0, proofEpoch = 0, disposeDesk;
+  let confirmedBefore = false;
+  const MAX_PRESENTATION = 120_000;
+  function stopPairing() {
+    const pending = pairing;
+    pairing = undefined;
+    pending?.abort();
+    if (cancelPair) cancelPair.hidden = true;
+    if (pair) pair.disabled = false;
+  }
+  function endProof() {
+    proofEpoch++;
+    proofDeadline = 0;
+    clearTimeout(proofTimer);
+    mailbox?.end();
+  }
   function reset(text) {
     generation++;
     busy = false;
     bearer = undefined;
-    pairing?.abort();
-    pairing = undefined;
-    mailbox?.end();
-    if (pair) { pair.hidden = true; pair.disabled = false; }
+    stopPairing();
+    endProof();
+    confirmedBefore = false;
+    if (pair) { pair.hidden = true; pair.disabled = false; pair.textContent = 'Connect Codex Manager'; }
     deadline = 0;
     clearTimeout(timer);
     try { disposeDesk?.(); } finally {
@@ -65,47 +82,98 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {pairOwner, c
   }
   end.addEventListener('click', () => { reset('Signed out of this page.'); code.focus(); });
   const expire = () => {
-    reset('This sign-in confirmation expired. Enter your password again.');
+    reset('This administrator sign-in expired. Enter your password again.');
     if (!doc.hidden) code.focus();
   };
+  function reopenOwner(text) {
+    if (!deadline || Date.now() >= deadline) return expire();
+    stopPairing();
+    endProof();
+    if (pair) {
+      pair.hidden = !bearer;
+      pair.textContent = confirmedBefore ? 'Re-confirm owner access' : 'Connect Codex Manager';
+    }
+    status.textContent = text;
+  }
+  function expireOwner() {
+    const active = doc.activeElement;
+    const focusWasMailbox = panel.querySelector('[data-mailbox]')?.contains?.(active) || active === cancelPair;
+    reopenOwner('Owner confirmation expired. Re-confirm owner access to recover the current inbox. No question will be resent.');
+    if (focusWasMailbox && !doc.hidden && !pair?.hidden) pair?.focus();
+  }
+  function expireAccess(kind) {
+    if (kind === 'disabled') {
+      // 404 can mean unconfigured/disabled. Mailbox view has already ended;
+      // retain only the ordinary signed-in operations desk, not the bearer.
+      stopPairing();
+      proofEpoch++;
+      proofDeadline = 0;
+      clearTimeout(proofTimer);
+      bearer = undefined;
+      if (pair) pair.hidden = true;
+      status.textContent = signInOnly;
+      return;
+    }
+    // A server refusal cannot distinguish a revoked bearer from an expired
+    // owner proof here. Fail closed; do not reuse a potentially revoked bearer.
+    reset('Mailbox access was not verified. Sign in again to retry.');
+    if (!doc.hidden) code.focus();
+  }
+  cancelPair?.addEventListener('click', () => {
+    if (!pairing) return;
+    reopenOwner('Owner confirmation cancelled. No question was sent. You can explicitly try again.');
+    if (!pair?.hidden) pair?.focus();
+  });
   pair?.addEventListener('click', async () => {
-    if (!mailbox || !bearer || pairing || !deadline) return;
+    if (!mailbox || !bearer || pairing || !deadline || pair.hidden || proofDeadline) return;
     if (Date.now() >= deadline) return expire();
     const ticket = generation;
     const request = new AbortController();
+    const stillCurrent = () => ticket === generation && pairing === request && !request.signal.aborted;
     pairing = request;
     pair.disabled = true;
-    status.textContent = 'Checking workspace owner access…';
+    if (cancelPair) cancelPair.hidden = false;
+    status.textContent = 'Confirm workspace owner access in the separate window, or cancel here.';
     try {
-      const confirmation = await pairOwner({endpoint, bearer, signal:request.signal, deadline});
-      if (ticket !== generation) return;
+      let confirmation = await pairOwner({endpoint, bearer, signal:request.signal, deadline});
+      if (!stillCurrent()) return;
       if (Date.now() >= deadline) return expire();
       const now = Date.now();
       if (typeof confirmation?.proof !== 'string' || !confirmation.proof ||
           !Number.isSafeInteger(confirmation.expiresAt) || confirmation.expiresAt <= now ||
           confirmation.expiresAt - now > 300_000) throw new Error('Owner confirmation missing');
-      // A first-party response's expiry is only a local visibility bound.
-      // The server must still verify the signed proof for every request.
-      deadline = Math.min(deadline, confirmation.expiresAt);
-      clearTimeout(timer);
-      timer = setTimeout(expire, deadline - now);
-      await mailbox.start(endpoint, bearer, confirmation.proof);
-      if (ticket !== generation) return;
+      // Local owner visibility is separate from administrator lifetime, and
+      // cannot outlast the bounded server proof or the original admin deadline.
+      proofDeadline = Math.min(deadline, confirmation.expiresAt, now + MAX_PRESENTATION);
+      const proofTicket = ++proofEpoch;
+      proofTimer = setTimeout(() => {if(ticket===generation&&proofTicket===proofEpoch)expireOwner();}, proofDeadline - now);
+      const validUntil = proofDeadline;
+      confirmedBefore = true;
+      const initialRead = mailbox.start(endpoint, bearer, confirmation.proof,
+        () => ticket === generation && proofTicket === proofEpoch && proofDeadline === validUntil &&
+          Date.now() < validUntil && Date.now() < deadline);
+      confirmation = undefined;
+      await initialRead;
+      if (!stillCurrent()) return;
       if (Date.now() >= deadline) return expire();
-      bearer = undefined;
+      if (Date.now() >= proofDeadline) return expireOwner();
       pair.hidden = true;
-      status.textContent = 'Midas accepted your administrator sign-in. See the inbox below for connection status.';
-    } catch {
-      if (ticket !== generation) return;
-      mailbox.end();
-      status.textContent = 'Workspace owner access was not verified. No question was sent.';
+      status.textContent = 'Midas accepted your administrator sign-in. See the inbox below for the current connection status. No previous question was resent.';
+    } catch (error) {
+      if (!stillCurrent()) return;
+      if (Date.now() >= deadline) return expire();
+      if (error instanceof PairingAccessError) return expireAccess(error.kind);
+      reopenOwner('Workspace owner access was not verified. No question was sent. You can explicitly try again or sign out.');
     } finally {
-      if (ticket === generation) {pairing = undefined; pair.disabled = false;}
+      if (stillCurrent()) { pairing = undefined; pair.disabled = false; if (cancelPair) cancelPair.hidden = true; }
     }
   });
   doc.defaultView?.addEventListener('pagehide', () => reset('Sign in again to continue.'));
   doc.addEventListener?.('visibilitychange', () => {
-    if (!doc.hidden && deadline && Date.now() >= deadline) expire();
+    if (!doc.hidden && deadline) {
+      if (Date.now() >= deadline) expire();
+      else if (proofDeadline && Date.now() >= proofDeadline) expireOwner();
+    }
   });
   form.addEventListener('submit', async event => {
     event.preventDefault();
@@ -114,14 +182,16 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {pairOwner, c
     busy = true;
     code.disabled = submit.disabled = true;
     status.textContent = 'Checking with Midas…';
-    let verifying, candidate;
-    const receive = mailbox ? value => { if (ticket === generation) candidate = value; } : undefined;
+    let verifying, candidate, receiving = true;
+    const receive = mailbox ? value => { if (receiving && ticket === generation) candidate = value; } : undefined;
     try { verifying = check(endpoint, code.value, undefined, receive); } catch { /* sign-in unavailable */ }
     code.value = '';
     const answer = await Promise.resolve(verifying).catch(() => ({kind:'unavailable'}));
-    if (ticket !== generation) return;
+    receiving = false;
+    if (ticket !== generation) {candidate=undefined;return;}
     busy = false;
     if (answer?.kind !== 'accepted' || !Number.isFinite(answer.expiresInSeconds) || answer.expiresInSeconds <= 0) {
+      candidate=undefined;
       reset(message[answer?.kind] ?? message.unavailable);
       code.focus();
       return;
@@ -134,8 +204,10 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {pairOwner, c
       pair.hidden = false;
       status.textContent = 'Midas accepted your administrator sign-in. Confirm workspace owner access to open the inbox.';
     }
-    deadline = Date.now() + answer.expiresInSeconds * 1000;
-    timer = setTimeout(expire, answer.expiresInSeconds * 1000);
+    candidate=undefined;
+    const adminLifetime = Math.min(answer.expiresInSeconds, 1800) * 1000;
+    deadline = Date.now() + adminLifetime;
+    timer = setTimeout(() => {if(ticket===generation)expire();}, adminLifetime);
     if (desk) {
       try {
         desk.hidden = false;
