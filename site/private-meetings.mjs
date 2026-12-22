@@ -1,3 +1,5 @@
+import {disposeMeetingFollowUp,findMeetingFollowUp,keepMeetingFocusVisible} from './meeting-followup.mjs';
+
 const FIELDS = [
   {key:'title', label:'Meeting title', limit:120, required:true},
   {key:'summary', label:'Executive summary', limit:1600, required:true, rows:3},
@@ -58,7 +60,8 @@ export function mountPrivateMeetings(root, doc, onRecorded) {
   section.append(title, notice, entry, status, empty, records);
   root.append(section);
 
-  let disposed = false;
+  let disposed = false, nextNumber = 0;
+  const followUpListeners = [];
   function submit(event) {
     event.preventDefault();
     if (disposed) return;
@@ -84,7 +87,23 @@ export function mountPrivateMeetings(root, doc, onRecorded) {
     heading.style.overflowWrap = 'anywhere';
     heading.dir = 'auto';
     article.append(heading, element(doc, 'h4', 'Executive summary'), textBlock(doc, data.summary));
-    if (data.decisions) article.append(element(doc,'h4','Decisions and next actions'), textBlock(doc,data.decisions));
+    const meetingNumber = ++nextNumber;
+    if (data.decisions) {
+      article.append(element(doc,'h4','Decisions and next actions'), textBlock(doc,data.decisions));
+      if (findMeetingFollowUp(root)) {
+        const prepare = element(doc,'button','Prepare follow-up task');
+        prepare.type = 'button';
+        keepMeetingFocusVisible(prepare,()=>disposed);
+        const feedback = element(doc,'p');
+        feedback.setAttribute('role','status');
+        const open = () => {
+          if (!disposed) feedback.textContent = findMeetingFollowUp(root)?.({number:meetingNumber,heading}) ?? '';
+        };
+        prepare.addEventListener('click',open);
+        followUpListeners.push([prepare,open]);
+        article.append(prepare,feedback);
+      }
+    }
     for (const [caption, value] of [['Detailed recap',data.recap],['Transcript',data.transcript]]) {
       if (!value) continue;
       const detail = element(doc,'details');
@@ -109,7 +128,9 @@ export function mountPrivateMeetings(root, doc, onRecorded) {
   return function cleanup() {
     if (disposed) return;
     disposed = true;
+    disposeMeetingFollowUp(root);
     form.removeEventListener('submit',submit);
+    for (const [control,open] of followUpListeners.splice(0)) control.removeEventListener('click',open);
     form.reset();
     for (const control of controls.values()) control.value = '';
     controls.clear();
