@@ -1,6 +1,7 @@
 import {checkAdminCode, staffSessionUrl} from './midas-admin.mjs';
 import {mountMailboxView} from './mailbox-view.mjs';
 import {mountPrivateDesk} from './private-desk.mjs';
+import {buildOwnerMailboxAdapters} from './midas-owner-wiring.mjs';
 
 export function isAdminPath(pathname) {
   return /\/(?:admin|sign-in)\/?$/.test(pathname);
@@ -76,7 +77,7 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {pairOwner, c
     pair.disabled = true;
     status.textContent = 'Checking workspace owner access…';
     try {
-      const confirmation = await pairOwner({endpoint, bearer, signal:request.signal});
+      const confirmation = await pairOwner({endpoint, bearer, signal:request.signal, deadline});
       if (ticket !== generation) return;
       if (Date.now() >= deadline) return expire();
       const now = Date.now();
@@ -151,4 +152,8 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {pairOwner, c
   return true;
 }
 
-if (typeof document !== 'undefined') mountAdminEntry(document, location);
+if (typeof document !== 'undefined') mountAdminEntry(document, location, checkAdminCode,
+  buildOwnerMailboxAdapters({
+    enabled: import.meta.env?.VITE_CREWWARD_OWNER_MAILBOX,
+    origin: import.meta.env?.VITE_CREWWARD_MIDAS_ORIGIN,
+  }));
