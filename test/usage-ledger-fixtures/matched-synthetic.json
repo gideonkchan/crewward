@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "provenance": "synthetic",
+  "metric": {
+    "unit": "usage-pp",
+    "direction": "remaining",
+    "step": 1
+  },
+  "pairs": [
+    {
+      "direct": {
+        "workload": "aaaaaaaaaaaaaaaa",
+        "profile": "bbbbbbbbbbbbbbbb",
+        "meter": "cccccccccccccccc",
+        "startCycle": "dddddddddddddddd",
+        "endCycle": "dddddddddddddddd",
+        "start": "2026-01-01T01:00:00.000Z",
+        "end": "2026-01-01T01:15:00.000Z",
+        "startReading": 90,
+        "endReading": 80,
+        "latencyMs": [
+          13000,
+          180000
+        ],
+        "receiptVerified": true,
+        "isolated": true,
+        "meterStable": true,
+        "sent": 2,
+        "matched": 2,
+        "resends": 0,
+        "polls": 0,
+        "transportRequests": 2,
+        "reviewRequests": 0,
+        "otherProviderRequests": 0
+      },
+      "crew": {
+        "workload": "aaaaaaaaaaaaaaaa",
+        "profile": "bbbbbbbbbbbbbbbb",
+        "meter": "cccccccccccccccc",
+        "startCycle": "dddddddddddddddd",
+        "endCycle": "dddddddddddddddd",
+        "start": "2026-01-01T02:00:00.000Z",
+        "end": "2026-01-01T02:15:00.000Z",
+        "startReading": 70,
+        "endReading": 60,
+        "latencyMs": [
+          13000,
+          180000
+        ],
+        "receiptVerified": true,
+        "isolated": true,
+        "meterStable": true,
+        "sent": 2,
+        "matched": 2,
+        "resends": 0,
+        "polls": 8,
+        "transportRequests": 12,
+        "reviewRequests": 1,
+        "otherProviderRequests": 0
+      }
+    },
+    {
+      "direct": {
+        "workload": "aaaaaaaaaaaaaaaa",
+        "profile": "bbbbbbbbbbbbbbbb",
+        "meter": "cccccccccccccccc",
+        "startCycle": "dddddddddddddddd",
+        "endCycle": "dddddddddddddddd",
+        "start": "2026-01-01T04:00:00.000Z",
+        "end": "2026-01-01T04:15:00.000Z",
+        "startReading": 30,
+        "endReading": 20,
+        "latencyMs": [
+          13000,
+          180000
+        ],
+        "receiptVerified": true,
+        "isolated": true,
+        "meterStable": true,
+        "sent": 2,
+        "matched": 2,
+        "resends": 0,
+        "polls": 0,
+        "transportRequests": 2,
+        "reviewRequests": 0,
+        "otherProviderRequests": 0
+      },
+      "crew": {
+        "workload": "aaaaaaaaaaaaaaaa",
+        "profile": "bbbbbbbbbbbbbbbb",
+        "meter": "cccccccccccccccc",
+        "startCycle": "dddddddddddddddd",
+        "endCycle": "dddddddddddddddd",
+        "start": "2026-01-01T03:00:00.000Z",
+        "end": "2026-01-01T03:15:00.000Z",
+        "startReading": 50,
+        "endReading": 40,
+        "latencyMs": [
+          13000,
+          180000
+        ],
+        "receiptVerified": true,
+        "isolated": true,
+        "meterStable": true,
+        "sent": 2,
+        "matched": 2,
+        "resends": 0,
+        "polls": 8,
+        "transportRequests": 12,
+        "reviewRequests": 1,
+        "otherProviderRequests": 0
+      }
+    }
+  ]
+}
