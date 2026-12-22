@@ -50,6 +50,20 @@ export function render(data, normalOwners = new Map()) {
 <main class="wrap" id="overview">
   <div class="hero"><p class="kicker">MIDAS LAB · PRODUCT PREVIEW</p><h1>Mission control for your agent team.</h1><p class="intro">See what got done, what’s blocked, and who’s up next.</p>
   <p class="note">This preview replays fictional workflows. No live connections or real team data are shown in the preview.</p></div>
+  <section id="private-pilot" class="controls" aria-labelledby="private-pilot-title">
+    <h2 id="private-pilot-title">Try the private workspace</h2>
+    <p>The sample below stays public. Only people with this site’s Midas administrator password can sign in to the separate pilot.</p>
+    <p class="view-nav"><a href="./admin">Open the private pilot</a></p>
+    <details>
+      <summary>Try your first workflow</summary>
+      <ol>
+        <li>Under Get started, choose <strong>Start from scratch</strong> for a new task or <strong>Bring your team</strong> to enter a task you already track. Neither option imports or connects agents.</li>
+        <li>Propose a handoff and record the recipient’s decision. CrewWard doesn’t notify them.</li>
+        <li>If Ask Codex Manager is available after owner confirmation, send a harmless test question and check that its reply matches.</li>
+      </ol>
+      <p>Task and meeting records last only in this signed-in tab. Don’t put passwords, keys, or sensitive client details into tasks or messages.</p>
+    </details>
+  </section>
   <nav aria-label="CrewWard views" class="view-nav"><a href="#desk">Operations desk</a><a href="#meetings">Agents’ Meeting</a></nav>
   <nav class="metrics" aria-label="Dashboard sections">
     <a href="#attention"><strong>${attention.length}</strong><span>Needs attention or visibility</span></a>
