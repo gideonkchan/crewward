@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import {defineConfig} from 'vite';
 import {renderPreview} from './site/build.mjs';
 import {adminContent} from './site/admin.mjs';
@@ -8,6 +9,10 @@ export default defineConfig({
   build: {rollupOptions: {input: {dashboard:'index.html', admin:'admin/index.html', signin:'sign-in/index.html'}}},
   plugins: [{
     name: 'crewward-static-pages',
+    generateBundle() {
+      this.emitFile({type:'asset',fileName:'midas-crewward-receiver.html',
+        source:readFileSync(new URL('./site/midas-crewward-receiver.html',import.meta.url))});
+    },
     transformIndexHtml: {
       order: 'pre',
       handler(html, context) {

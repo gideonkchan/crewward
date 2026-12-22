@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'sha256-Tbu8EV8RYRW+LRORBZGv47MCbUCP5noZY24iUu7Bf60='">
+<title>CrewWard pairing receiver</title>
+</head>
+<body><script>const fragment=location.hash;
+history.replaceState(null,'',location.pathname);
+const fields=new URLSearchParams(fragment.slice(1)), code=fields.get('code'), c=fields.get('c');
+if(fields.size===2&&/^[A-Za-z0-9_-]{43}$/.test(code??'')&&/^[a-f0-9]{64}$/.test(c??'')&&typeof BroadcastChannel==='function'){
+ const channel=new BroadcastChannel('midas-crewward-pairing-v1:'+c);
+ channel.postMessage({code,c});channel.close();
+ document.body.textContent='To continue, return to the CrewWard tab that opened this window.';
+ window.close();
+}else document.body.textContent='No pairing result received. Return to CrewWard to start again.';
+</script></body>
+</html>
