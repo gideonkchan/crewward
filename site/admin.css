@@ -4,6 +4,9 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 .cw-admin h1 {font-size:clamp(1.65rem,6vw,2.5rem);line-height:1.1}
 .cw-admin .cw-admin-kicker {color:#8cf4e1;font-weight:700;letter-spacing:.06em}
 .cw-admin form {display:grid;gap:.6rem}
+/* A password input's intrinsic width grows with the user's text size. */
+.cw-admin form[data-admin-form] {grid-template-columns:minmax(0,1fr)}
+.cw-admin [data-admin-code],.cw-admin [data-admin-submit] {min-inline-size:0}
 .cw-admin form[hidden],.cw-admin [hidden] {display:none}
 .cw-admin input,.cw-admin button {min-height:44px;font:inherit;padding:.35rem .7rem;border-radius:.5rem;border:1px solid #9af7e8}
 .cw-admin button {color:#0d1727;background:#9af7e8;font-weight:700}
