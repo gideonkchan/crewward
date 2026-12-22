@@ -27,6 +27,19 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 .cw-desk button {margin:.15rem .2rem .15rem 0;max-width:100%;white-space:normal}
 .cw-desk nav button[aria-pressed="false"] {background:#233855;color:#f6faff}
 .cw-desk-note {border-left:3px solid #8cf4e1;padding-inline-start:.65rem;color:#d2e4f4}
+
+/* Role roster only: separate controls and text by more than the 7px outline. */
+.cw-role-roster {display:grid;gap:16px;min-inline-size:0;padding:8px;margin-block:8px;overflow-wrap:anywhere}
+.cw-role-roster :is(h3,h4,p,ul) {margin-block:0}
+/* Keep the label grid through the later generic .cw-desk label rule. */
+.cw-role-roster form,.cw-desk .cw-role-roster label {display:grid;gap:12px;min-inline-size:0;margin:0}
+.cw-role-roster :is(input,select,textarea) {width:100%;min-inline-size:0;margin:0}
+.cw-role-roster button {margin:0;justify-self:start}
+.cw-role-roster .cw-role-lines {display:grid;gap:16px;padding-inline-start:0;list-style:none}
+.cw-role-roster .cw-role-row {display:grid;gap:12px;min-inline-size:0;padding:12px;border:1px solid #405572;border-radius:.75rem;background:#101e32}
+.cw-role-roster .cw-role-actions {display:flex;flex-wrap:wrap;gap:16px;align-items:center;min-inline-size:0}
+.cw-role-roster .cw-role-review:not([hidden]) {display:grid;gap:16px;min-inline-size:0}
+
 .cw-desk label {display:block;min-width:0}
 .cw-desk input,.cw-desk select,.cw-desk textarea {box-sizing:border-box;max-width:100%;min-height:44px;padding:.35rem .65rem;border-radius:.5rem;border:1px solid #7599b5;font:inherit}
 .cw-desk form input,.cw-desk form textarea {display:block;width:100%;margin-block:.25rem;max-width:38rem}
