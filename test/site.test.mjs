@@ -14,7 +14,7 @@ const snapshot = JSON.parse(readFileSync('fixtures/preview-snapshot.json','utf8'
 test('the Midas build serves a relocatable static dashboard file set', () => {
   execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--base=./']);
   assert.equal(config.publicDir, false, 'Do not copy a general-purpose public directory into the sample site');
-  assert.deepEqual(readdirSync('dist').sort(), ['admin', 'assets', 'index.html', 'sign-in']);
+  assert.deepEqual(readdirSync('dist').sort(), ['admin', 'assets', 'index.html', 'midas-crewward-receiver.html', 'sign-in']);
   assert.equal(readdirSync('dist/assets').length, 4);
   const html = readFileSync('dist/index.html','utf8');
   const css = html.match(/href="(\.\/assets\/dashboard[^"]+\.css)"/)?.[1];
