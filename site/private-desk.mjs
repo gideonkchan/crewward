@@ -68,7 +68,10 @@ export function mountPrivateDesk(root, doc) {
   work.append(node('h3','Work inbox'),count,toolbar,rows,addHeading,form);
   const ownerRows=node('ol');
   const latestMeeting=node('div');
-  const moreActions=button('Open full work inbox',()=>openSection('work'));
+  const moreActions=button('Open full work inbox',()=>{
+    if(filter.value!=='all'){filter.value='all';render();}
+    openSection('work');
+  });
   const ownerSummary=node('p');
   overview.append(node('h3','Owner overview'), node('p','Session records only. Status and handoffs are recorded by the operator, not verified agent activity.'), ownerSummary, ownerRows, moreActions, latestMeeting);
   function openSection(name, focus) {
@@ -259,13 +262,38 @@ export function mountPrivateDesk(root, doc) {
         card.append(node('p',`Handoff proposed to ${task.handoff.to}. ${task.owner} remains responsible until accepted.`));
         if(task.handoff.note)card.append(node('p',task.handoff.note));
         const gate=field('Type the recipient name to record their decision','recipient',{maxLength:80});
-        card.append(gate.box,
-          button('Record acceptance',()=>{
-            const r=inbox.accept(task.id,task.version,{by:gate.input.value});
-            if(r.ok)activityReports.delete(task.id);
-            feedback(r,'Acceptance recorded by the operator.');
-          }),
-          button('Record return',()=>feedback(inbox.returnHandoff(task.id,task.version,{by:gate.input.value}),'Return recorded; ownership unchanged.')));
+        const decisionFeedback=node('div');
+        // Include the desk's 3px outline and 4px outline offset in the reveal.
+        decisionFeedback.style.scrollMarginBlock='8px';
+        const decisionError=node('p');
+        decisionError.id='cw-recipient-error-'+task.id;
+        decisionError.setAttribute('role','status');
+        gate.input.setAttribute('aria-describedby',decisionError.id);
+        const decide=(accept,trigger)=>{
+          const decision={by:gate.input.value};
+          const r=accept?inbox.accept(task.id,task.version,decision):inbox.returnHandoff(task.id,task.version,decision);
+          if(r.code==='recipient-mismatch'){
+            gate.input.setAttribute('aria-invalid','true');
+            decisionError.textContent=failures['recipient-mismatch'];
+            if(doc.activeElement===trigger&&trigger.matches?.(':focus-visible')){
+              const viewportHeight=doc.documentElement?.clientHeight;
+              const groupHeight=decisionFeedback.getBoundingClientRect().height;
+              // If an unusually short viewport cannot fit both, keep the focused control visible.
+              const target=viewportHeight&&groupHeight+16>viewportHeight?trigger:decisionFeedback;
+              target.scrollIntoView?.({block:'nearest',inline:'nearest'});
+            }
+            return;
+          }
+          gate.input.setAttribute('aria-invalid','false');
+          decisionError.textContent='';
+          if(r.ok&&accept) activityReports.delete(task.id);
+          feedback(r,accept?'Acceptance recorded by the operator.':'Return recorded; ownership unchanged.');
+        };
+        const acceptButton=button('Record acceptance',()=>decide(true,acceptButton));
+        const returnButton=button('Record return',()=>decide(false,returnButton));
+        for(const trigger of [acceptButton,returnButton]) trigger.style.scrollMarginBlock='8px';
+        decisionFeedback.append(decisionError,acceptButton,returnButton);
+        card.append(gate.box,decisionFeedback);
       }else if(task.status!=='done'){
         const details=node('details');details.append(node('summary','Propose handoff'));
         const next=field('Next owner','next',{maxLength:80});
@@ -317,8 +345,10 @@ export function mountPrivateDesk(root, doc) {
   onboarding.append(node('p','Get started'),button('Bring your team',()=>choose(true)),button('Start from scratch',()=>choose(false)));
   connections.append(node('h3','Agent connections'),node('p','Codex Manager: not connected here yet.'),node('p','You can prepare a question from a task, then paste it into your existing Codex Manager conversation.'),node('p','Claude: not connected.'),node('p','Evidence links are unverified and may be out of date. CrewWard does not contact linked services.'));
   const closeMeetings=mountPrivateMeetings(meetings,doc,meeting=>{
+    if(disposed) return;
     latestRecordedMeeting=meeting;
-    render();
+    const snapshot=overviewSession.replace(overviewSession.read(),{tasks:inbox.list(),meeting});
+    showMeeting(snapshot?.meeting);
   });
   root.replaceChildren(heading,note,onboarding,nav,status,overview,work,meetings,connections);
   show('overview');render();heading.focus();
