@@ -3,6 +3,7 @@ import {createSessionOverview} from './session-overview.mjs';
 import {registerMeetingFollowUp,keepMeetingFocusVisible} from './meeting-followup.mjs';
 import {makeManagerQuestion} from './manager-question.mjs';
 import {prioritizeOwnerActions} from './owner-overview.mjs';
+import {mountOwnerWorkload} from './owner-workload.mjs';
 import {clearRenderedMeetingText,registerMeetingOverview} from './private-meetings.mjs';
 import {classifyOccurrence} from './occurrence-status.mjs';
 import {createWorkInbox} from './work-inbox.mjs';
@@ -110,6 +111,7 @@ export function mountPrivateDesk(root, doc) {
   });
   const ownerSummary=node('p');
   overview.append(node('h3','Owner overview'), node('p','Session records only. Status and handoffs are recorded by the operator, not verified agent activity.'), ownerSummary, ownerRows, moreActions, latestMeeting);
+  const ownerWorkloadView=mountOwnerWorkload(overview,doc);
   function openSection(name, focus) {
     show(name);
     (focus?.()??navBtns.get(name)).focus();
@@ -246,6 +248,7 @@ export function mountPrivateDesk(root, doc) {
     ownerRows.replaceChildren();
     const snapshot=overviewSession.replace(overviewSession.read(),{tasks:list,meeting:latestRecordedMeeting});
     const ownerActions=prioritizeOwnerActions(snapshot?.tasks??[],today);
+    ownerWorkloadView.render(snapshot?.tasks??null,today);
     for (const {task,reason} of ownerActions.slice(0,5)) {
       const li=node('li');
       li.append(node('p',reason+' · '+task.title),
@@ -445,6 +448,7 @@ export function mountPrivateDesk(root, doc) {
     clearClosureViews();closureDrafts.clear();
     clearTimeout(activityTimer);activityRows=[];activityReports.clear();
     handoffDrafts.dispose();
+    ownerWorkloadView.dispose();
     latestRecordedMeeting=undefined;overviewSession.end();inbox.dispose();root.replaceChildren();
   }};
 }
