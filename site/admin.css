@@ -1,3 +1,10 @@
+/* Mailbox content and composer must not determine the workspace width. */
+[data-mailbox], [data-mailbox-exchange], [data-mailbox-form] {min-inline-size:0}
+[data-mailbox] .mailbox-message {overflow-wrap:anywhere;white-space:pre-wrap}
+[data-mailbox-input] {box-sizing:border-box;inline-size:100%;min-inline-size:0;font:inherit;resize:vertical}
+[data-mailbox-refresh]:focus-visible, [data-admin-panel] [data-admin-back]:focus-visible {scroll-margin-block:7px}
+[data-mailbox-refresh][aria-disabled="true"] {opacity:.55}
+[data-mailbox-count], #cw-mailbox-privacy {margin:0}
 html.cw-admin-page {color-scheme:dark}
 html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5 system-ui,sans-serif}
 .cw-admin {box-sizing:border-box;width:min(calc(100% - 2rem),34rem);padding:clamp(1rem,5vw,2rem);margin:clamp(1rem,8vh,4rem) auto;border:1px solid #405572;border-radius:1rem;background:#15243b}

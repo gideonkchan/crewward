@@ -22,10 +22,11 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
   const answer = read('answer'), sent = read('sent'), replied = read('replied');
   const refresh = read('refresh'), form = read('form'), input = read('input');
   const send = read('send'), clear = read('clear'), confirm = read('confirm');
-  const cancel = read('cancel');
+  const cancel = read('cancel'), count = read('count');
   let session, result, retry, timer, pendingExchange, clearingReceipt, generation = 0, busy = false;
   let consecutiveReadFailures = 0;
   let permitted = false, confirming = false;
+  let retainRefreshFocus = false, restoreDraftAfterRead = false, readAnchorController;
   area.hidden = true;
 
   function stamp(el, value) {
@@ -34,7 +35,67 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
     el.hidden = !value;
   }
 
+  function renderDraftCount() {
+    // Match the textarea's native maxlength, including whitespace.
+    if (count) count.textContent = `${input.value.length} of ${input.maxLength} characters used`;
+  }
+
+  function revealComposer() {
+    const view = doc.defaultView;
+    const rect = form.getBoundingClientRect?.();
+    if (!view || !rect) return;
+    const viewport = view.visualViewport;
+    const top = viewport?.offsetTop ?? 0;
+    const height = viewport?.height ?? view.innerHeight;
+    if (!height || (rect.top >= top && rect.bottom <= top + height)) return;
+    if (rect.height + 16 <= height) form.scrollIntoView({block:'center',inline:'nearest'});
+    else input.scrollIntoView({block:'nearest',inline:'nearest'});
+  }
+
+  function focusedReadAnchor() {
+    // Only the two controls below the composer can be moved by its expansion.
+    const control = doc.activeElement;
+    if (!control?.matches?.(':focus-visible') ||
+        (control !== refresh && !(control.matches('[data-admin-back]') && panel.contains(control)))) return;
+    const view = doc.defaultView;
+    const rect = control.getBoundingClientRect();
+    const top = view.visualViewport?.offsetTop ?? 0;
+    const height = view.visualViewport?.height ?? view.innerHeight;
+    if (height && rect.height > 0 && rect.bottom > top && rect.top < top + height) {
+      return control;
+    }
+  }
+
+  function observeReadAnchor(control) {
+    if (!control) return;
+    const controller = new AbortController();
+    const options = {capture:true,passive:true,signal:controller.signal};
+    const cancel = () => controller.abort();
+    for (const type of ['wheel','touchstart','pointerdown']) {
+      doc.addEventListener?.(type,cancel,options);
+    }
+    doc.addEventListener?.('keydown',event => {
+      if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','PageUp','PageDown','Home','End',' ','Spacebar','Tab']
+        .includes(event.key)) cancel();
+    },options);
+    doc.addEventListener?.('focusin',event => {if (event.target !== control) cancel();},options);
+    readAnchorController = controller;
+    return controller;
+  }
+
+  function restoreReadAnchor(control) {
+    if (doc.activeElement !== control || !control.matches(':focus-visible')) return;
+    const view = doc.defaultView, viewport = view.visualViewport;
+    const top = viewport?.offsetTop ?? 0;
+    const height = viewport?.height ?? view.innerHeight;
+    const rect = control.getBoundingClientRect();
+    if (rect.height > 0 && (rect.top < top + 7 || rect.bottom > top + height - 7)) {
+      control.scrollIntoView({block:'nearest',inline:'nearest'});
+    }
+  }
+
   function render(message) {
+    renderDraftCount();
     const waiting = result?.state === 'waiting';
     const answered = result?.state === 'answered';
     status.textContent = message ?? (waiting ? 'Waiting for the Codex Manager.' : answered ?
@@ -48,7 +109,9 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
     form.hidden = result?.state !== 'empty';
     clear.hidden = !answered || confirming;
     confirm.hidden = !answered || !confirming;
-    refresh.disabled = busy;
+    refresh.disabled = busy && !retainRefreshFocus;
+    if (busy && retainRefreshFocus) refresh.setAttribute?.('aria-disabled','true');
+    else refresh.removeAttribute?.('aria-disabled');
     input.disabled = busy || Boolean(retry && result?.state === 'empty');
     send.disabled = clear.disabled = busy;
     send.textContent = retry && result?.state === 'empty' && !busy ? 'Retry same question' : 'Send question';
@@ -65,9 +128,11 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
 
   function end() {
     generation++;
+    readAnchorController?.abort();
+    readAnchorController = undefined;
     session?.end();
     session = result = retry = pendingExchange = clearingReceipt = undefined;
-    permitted = confirming = busy = false;
+    permitted = confirming = busy = retainRefreshFocus = restoreDraftAfterRead = false;
     consecutiveReadFailures = 0;
     input.value = '';
     area.hidden = true;
@@ -75,15 +140,22 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
     render('');
   }
 
-  async function run(action) {
+  async function run(action, manualRefresh = false, visibleBeforeRead) {
     if (!session || busy) return;
+    const readAnchor = action === 'read' ? visibleBeforeRead ?? focusedReadAnchor() : undefined;
     const revision = generation;
     const current = result;
     const unchanged = result?.receipt;
     if (action === 'ask' && current?.state !== 'empty') return;
     if (action === 'clear' && (current?.state !== 'answered' || !confirming)) return;
+    const observer = observeReadAnchor(readAnchor);
     clearTimeout(timer);
     busy = true;
+    // Native disabled blurs a focused button. Keep it focusable while the
+    // existing busy guard suppresses repeat activation.
+    retainRefreshFocus = action === 'read' && doc.activeElement === refresh;
+    restoreDraftAfterRead = retainRefreshFocus && manualRefresh &&
+      Boolean(clearingReceipt && clearingReceipt === pendingExchange?.receipt);
     let pending;
     if (action === 'ask') {
       const draft = input.value.trim();
@@ -100,19 +172,30 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
       if (!retry) retry = {text:draft,id:crypto.randomUUID(),requestedAt:Date.now()};
       pending = session.ask(retry.text,retry.id,retry.requestedAt);
     } else if (action === 'clear') {
-      confirming = false;
       clearingReceipt = unchanged;
       pending = session.clear(unchanged);
     } else pending = session.read();
     render();
-    const reply = await pending;
+    let reply, userMoved;
+    try {
+      reply = await pending;
+      userMoved = observer?.signal.aborted;
+    } finally {
+      observer?.abort();
+      if (readAnchorController === observer) readAnchorController = undefined;
+    }
     if (revision !== generation) return;
-    busy = false;
+    const restoreFocus = restoreDraftAfterRead && doc.activeElement === refresh;
+    busy = retainRefreshFocus = restoreDraftAfterRead = false;
     if (reply.kind === 'ready') {
       permitted = true;
       area.hidden = false;
       const clearedAfterReadback = action === 'read' && pendingExchange &&
         clearingReceipt === pendingExchange.receipt && reply.data.state === 'empty';
+      const focusComposer = reply.data.state === 'empty' && (
+        (action === 'clear' && confirm.contains?.(doc.activeElement)) ||
+        (clearedAfterReadback && restoreFocus)
+      );
       if (action === 'read' && retry && !pendingExchange && reply.data.state !== 'empty') {
         // GET does not identify the original ask idempotency key. Equal text
         // cannot prove this response was created by the uncertain attempt.
@@ -144,8 +227,13 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
       }
       confirming = false;
       if (retry && result.state === 'empty') input.value = retry.text;
+      // Layout can move the viewport while waiting. Only deliberate input or
+      // changed focus vetoes restoring a previously visible keyboard anchor.
+      const keepAnchor = readAnchor && !userMoved && result.state === 'empty' && form.hidden;
       render(retry && result.state === 'empty' ?
         'No current question was found. You can retry the same submission or end this session.' : undefined);
+      if (focusComposer) input.focus();
+      else if (keepAnchor) restoreReadAnchor(readAnchor);
       schedule();
       return;
     }
@@ -159,6 +247,7 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
       }
       return;
     }
+    const focusRefresh = action === 'clear' && confirm.contains?.(doc.activeElement);
     // An unsuccessful read never leaves potentially stale private text on screen.
     result = undefined;
     confirming = false;
@@ -167,6 +256,7 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
       render(pendingExchange && (reply.kind === 'unavailable' || reply.kind === 'limited') ?
         messages.pendingUnavailable : messages[reply.kind] ?? messages.unavailable);
     }
+    if (focusRefresh && !area.hidden) refresh.focus();
     if (action === 'ask') {
       await run('read');
       return;
@@ -180,19 +270,23 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession) {
     }
   }
 
-  refresh.addEventListener('click',() => void run('read'));
+  input.addEventListener('input',renderDraftCount);
+  input.addEventListener('focus',revealComposer);
+  refresh.addEventListener('blur',() => {restoreDraftAfterRead = false;});
+  refresh.addEventListener('click',() => void run('read',true));
   form.addEventListener('submit',e => {e.preventDefault(); return run('ask');});
   clear.addEventListener('click',() => {confirming = true; render(); confirm.querySelector('button')?.focus();});
   confirm.addEventListener('submit',e => {e.preventDefault(); return run('clear');});
-  cancel.addEventListener('click',() => {confirming = false; render(); clear.focus();});
+  cancel.addEventListener('click',() => {if (busy) return; confirming = false; render(); clear.focus();});
   doc.addEventListener?.('visibilitychange',() => {
     if (doc.hidden) {
       clearTimeout(timer);
     } else if (pendingExchange && session) {
+      const visibleBeforeRead = focusedReadAnchor();
       result = undefined;
       confirming = false;
       render('Checking mailbox access…');
-      void run('read');
+      void run('read',false,visibleBeforeRead);
     }
   });
   doc.defaultView?.addEventListener('pagehide', end);
