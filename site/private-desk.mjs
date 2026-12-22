@@ -1,4 +1,5 @@
 import {closurePlanView} from './closure-plan-view.mjs';
+import {mountRoleRoster} from './role-roster.mjs';
 import {createSessionOverview} from './session-overview.mjs';
 import {registerMeetingFollowUp,keepMeetingFocusVisible} from './meeting-followup.mjs';
 import {makeManagerQuestion} from './manager-question.mjs';
@@ -435,6 +436,7 @@ export function mountPrivateDesk(root, doc) {
   };
   onboarding.append(node('p','Get started'),button('Bring your team',()=>choose(true)),button('Start from scratch',()=>choose(false)));
   connections.append(node('h3','Agent connections'),node('p','Codex Manager: not connected here yet.'),node('p','You can prepare a question from a task, then paste it into your existing Codex Manager conversation.'),node('p','Claude: not connected.'),node('p','Evidence links are unverified and may be out of date. CrewWard does not contact linked services.'));
+  const closeRoleRoster=mountRoleRoster(connections,doc);
   const closeMeetings=mountPrivateMeetings(meetings,doc,meeting=>{
     if(disposed) return;
     latestRecordedMeeting=meeting;
@@ -452,6 +454,7 @@ export function mountPrivateDesk(root, doc) {
     clearTimeout(activityTimer);activityRows=[];activityReports.clear();
     handoffDrafts.dispose();
     ownerWorkloadView.dispose();
+    closeRoleRoster();
     latestRecordedMeeting=undefined;overviewSession.end();inbox.dispose();root.replaceChildren();
   }};
 }
