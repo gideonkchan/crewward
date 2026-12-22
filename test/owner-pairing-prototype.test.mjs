@@ -26,18 +26,21 @@ test('domain separation and canonical challenge match server independently',asyn
  assert.equal(await pairingChallenge(nonce),createHash('sha256').update('midas:crewward-pairing-nonce:v1:'+nonce).digest('hex'));
  assert.notEqual(await pairingChallenge(nonce),createHash('sha256').update(nonce).digest('hex'));
 });
-test('receiver static hash pins first inline fragment removal; malformed or extra fields are not relayed',()=>{
- const script=receiver.match(/<script>([^]*?)<\/script>/)[1];
+test('receiver same-origin static SRI and unchanged CSP hash pin first fragment removal; malformed or extra fields are not relayed',()=>{
+ const script=readFileSync(new URL('../site/midas-crewward-receiver-Tbu8EV8R.js',import.meta.url),'utf8');
  const hash=createHash('sha256').update(script).digest('base64');
  assert.ok(receiver.includes("script-src 'sha256-"+hash+"'"));
  assert.match(receiver,/name="referrer" content="no-referrer"/);
- assert.doesNotMatch(receiver,/<script[^>]+src=/);
+ assert.ok(receiver.includes('<script src="./assets/midas-crewward-receiver-Tbu8EV8R.js" integrity="sha256-'+hash+'" crossorigin="anonymous" referrerpolicy="no-referrer"></script>'));
+ assert.equal((receiver.match(/<script/g)||[]).length,1);
+ assert.doesNotMatch(receiver,/<script(?:\s[^>]*)?>[^\s<]/);
+ assert.doesNotMatch(script,/fetch\s*\(|XMLHttpRequest|navigator\.sendBeacon|localStorage|sessionStorage|console\./);
  for(const isValid of [true,false]){
    const c='b'.repeat(64), actions=[];
    const query=new URLSearchParams({code:validCode,c});if(!isValid)query.set('proof','never valid');
    vm.runInNewContext(script,{location:{hash:'#'+query,pathname:'/midas-crewward-receiver.html'},
      URLSearchParams,history:{replaceState(){actions.push('clear');}},
-     BroadcastChannel:class{constructor(name){assert.deepEqual(actions,['clear']);assert.equal(name,channelPrefix+c);}postMessage(value){assert.equal(value.code,validCode);actions.push('send');}close(){}},
+     BroadcastChannel:class{constructor(name){assert.deepEqual(actions,['clear']);assert.equal(name,channelPrefix+c);}postMessage(value){assert.deepEqual(Object.keys(value).sort(),['c','code']);assert.equal(value.code,validCode);assert.equal(value.c,c);actions.push('send');}close(){}},
      window:{close(){}},document:{body:{}}});
    assert.deepEqual(actions,isValid?['clear','send']:['clear']);
  }

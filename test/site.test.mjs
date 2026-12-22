@@ -15,7 +15,17 @@ test('the Midas build serves a relocatable static dashboard file set', () => {
   execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--base=./']);
   assert.equal(config.publicDir, false, 'Do not copy a general-purpose public directory into the sample site');
   assert.deepEqual(readdirSync('dist').sort(), ['admin', 'assets', 'index.html', 'midas-crewward-receiver.html', 'sign-in']);
-  assert.equal(readdirSync('dist/assets').length, 4);
+  assert.equal(readdirSync('dist/assets').length, 5);
+  const receiver=readFileSync('dist/midas-crewward-receiver.html','utf8');
+  const src=readFileSync('site/midas-crewward-receiver.html','utf8');
+  assert.equal(receiver,src,'receiver HTML emitted without transformation');
+  const receiverPath='assets/midas-crewward-receiver-Tbu8EV8R.js';
+  const receiverBytes=readFileSync(join('dist',receiverPath));
+  assert.deepEqual(receiverBytes,readFileSync('site/midas-crewward-receiver-Tbu8EV8R.js'));
+  assert.ok(receiver.includes('src="./'+receiverPath+'" integrity="sha256-Tbu8EV8RYRW+LRORBZGv47MCbUCP5noZY24iUu7Bf60="'));
+  assert.ok(receiver.includes("script-src 'sha256-Tbu8EV8RYRW+LRORBZGv47MCbUCP5noZY24iUu7Bf60='"));
+  assert.equal(new URL('./'+receiverPath,'https://fixture.invalid/midas-crewward-receiver.html').origin,'https://fixture.invalid');
+  assert.equal(new URL('./'+receiverPath,'https://fixture.invalid/preview/midas-crewward-receiver.html').pathname,'/preview/'+receiverPath);
   const html = readFileSync('dist/index.html','utf8');
   const css = html.match(/href="(\.\/assets\/dashboard[^"]+\.css)"/)?.[1];
   assert.ok(css, "The CSS link must be relative to the preview");

@@ -12,6 +12,9 @@ export default defineConfig({
     generateBundle() {
       this.emitFile({type:'asset',fileName:'midas-crewward-receiver.html',
         source:readFileSync(new URL('./site/midas-crewward-receiver.html',import.meta.url))});
+      // Preserve the receiver's exact hash-pinned bytes and SRI; no Vite transformation.
+      this.emitFile({type:'asset',fileName:'assets/midas-crewward-receiver-Tbu8EV8R.js',
+        source:readFileSync(new URL('./site/midas-crewward-receiver-Tbu8EV8R.js',import.meta.url))});
     },
     transformIndexHtml: {
       order: 'pre',
