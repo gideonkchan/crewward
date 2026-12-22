@@ -5,6 +5,7 @@ import {classifyOccurrence} from './occurrence-status.mjs';
 import {createWorkInbox} from './work-inbox.mjs';
 import {mountPrivateMeetings} from './private-meetings.mjs';
 
+const completedWithoutEvidence=task=>task.status==='done'&&!task.evidenceUrl;
 const stateNames = {open:'Open tasks',blocked:'Waiting',done:'Done'};
 const reportLifetimeMs = 5 * 60 * 1000;
 const failures = {'task-done':'Reopen completed work before changing it.','handoff-pending':'Resolve the handoff before changing this task.','stale-version':'This task changed. Reopen it before trying again.','invalid-task':'Check the required fields and try again.','not-found':'This task is no longer available.','recipient-mismatch':'Enter the named recipient exactly as shown.','invalid-evidence-url':'Enter an HTTPS evidence link without embedded credentials.','invalid-due-date':'Enter a valid due date.'};
@@ -56,14 +57,17 @@ export function mountPrivateDesk(root, doc) {
   form.append(...[title,owner,doneWhen,dueDate,evidence,taskKey].map(x=>x.box),add);
   const addHeading=node('h3','Add a task');
   const count=node('p');count.setAttribute('aria-live','polite');
+  const evidenceCount=node('p');evidenceCount.setAttribute('aria-live','polite');
+  evidenceCount.id='cw-desk-completion-evidence-count';
   const toolbar=node('div');
   const filterLabel=node('label','Show ');
   const filter=node('select');
-  for(const [id,label] of [['all','All tasks'],...Object.entries(stateNames),['handoff','Pending handoff']]){
+  filter.setAttribute('aria-describedby',evidenceCount.id);
+  for(const [id,label] of [['all','All tasks'],...Object.entries(stateNames),['handoff','Pending handoff'],['completion-no-evidence','Done: no link']]){
     const opt=node('option',label);opt.value=id;filter.append(opt);
   }
   filter.value='all';
-  filterLabel.append(filter);toolbar.append(filterLabel);
+  filterLabel.append(filter);toolbar.append(evidenceCount,filterLabel);
   const rows=node('div');rows.className='cw-desk-rows';
   work.append(node('h3','Work inbox'),count,toolbar,rows,addHeading,form);
   const ownerRows=node('ol');
@@ -193,6 +197,8 @@ export function mountPrivateDesk(root, doc) {
     const list=inbox.list().sort((a,b)=>Number(Boolean(overdue(b)))-Number(Boolean(overdue(a)))||
       (a.dueDate||'9999-99-99').localeCompare(b.dueDate||'9999-99-99'));
     count.textContent=`${list.filter(x=>x.status!=='done').length} unfinished · ${list.filter(x=>x.handoff).length} awaiting handoff · ${list.filter(overdue).length} overdue`;
+    const completionCount=list.filter(completedWithoutEvidence).length+' completed without an evidence link';
+    if(evidenceCount.textContent!==completionCount) evidenceCount.textContent=completionCount;
     ownerSummary.textContent=count.textContent;
     ownerRows.replaceChildren();
     const snapshot=overviewSession.replace(overviewSession.read(),{tasks:list,meeting:latestRecordedMeeting});
@@ -216,8 +222,10 @@ export function mountPrivateDesk(root, doc) {
     showMeeting(snapshot?.meeting);
     taskHeadings=new Map();activityRows=[];
     rows.replaceChildren();
-    const shown=list.filter(x=>filter.value==='all'||(filter.value==='handoff'?x.handoff:x.status===filter.value));
-    if(!shown.length) rows.append(node('p',list.length?'No tasks match this filter.':'No tasks yet. Add one with an owner and a clear done condition.'));
+    const shown=list.filter(x=>filter.value==='all'||(filter.value==='handoff'?x.handoff:
+      filter.value==='completion-no-evidence'?completedWithoutEvidence(x):x.status===filter.value));
+    if(!shown.length) rows.append(node('p',filter.value==='completion-no-evidence'?'No completed tasks are missing an evidence link.':
+      list.length?'No tasks match this filter.':'No tasks yet. Add one with an owner and a clear done condition.'));
     for(const task of shown){
       const card=node('article');card.className='cw-desk-card';
       const taskHeading=node('h4',task.title);taskHeading.tabIndex=-1;taskHeadings.set(task.id,taskHeading);
@@ -229,6 +237,8 @@ export function mountPrivateDesk(root, doc) {
       if(task.dueDate)card.append(node('p',(overdue(task)?'Overdue: ':'Due: ')+task.dueDate));
       if(task.status!=='done'&&list.some(other=>other.id!==task.id&&other.status!=='done'&&other.key===task.key))
         card.append(node('p','Possible duplicate: another active task has this ID or title.'));
+      if(task.status==='done') card.append(node('p',completedWithoutEvidence(task)?
+        'Completion recorded · no evidence link':'Completion recorded · link unverified'));
       if(task.evidenceUrl){
         const host=new URL(task.evidenceUrl).hostname;
         const evidence=node('a','Open unverified evidence at '+host);evidence.href=task.evidenceUrl;
@@ -254,7 +264,11 @@ export function mountPrivateDesk(root, doc) {
           feedback(r,'Task marked done by the operator.');
         }));
       }
-      if(task.status==='done')card.append(button('Reopen work',()=>feedback(inbox.updateStatus(task.id,task.version,'open'),'Task reopened.')));
+      if(task.status==='done'){
+        const reopen=button('Reopen work',()=>feedback(inbox.updateStatus(task.id,task.version,'open'),'Task reopened.'));
+        if(completedWithoutEvidence(task)) reopen.setAttribute('data-reopen-no-evidence','');
+        card.append(reopen);
+      }
       if(task.handoff){
         card.append(node('p',`Handoff proposed to ${task.handoff.to}. ${task.owner} remains responsible until accepted.`));
         if(task.handoff.note)card.append(node('p',task.handoff.note));
