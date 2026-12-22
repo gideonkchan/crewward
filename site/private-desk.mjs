@@ -2,6 +2,7 @@ import {closurePlanView} from './closure-plan-view.mjs';
 import {createSessionOverview} from './session-overview.mjs';
 import {makeManagerQuestion} from './manager-question.mjs';
 import {prioritizeOwnerActions} from './owner-overview.mjs';
+import {clearRenderedMeetingText,registerMeetingOverview} from './private-meetings.mjs';
 import {classifyOccurrence} from './occurrence-status.mjs';
 import {createWorkInbox} from './work-inbox.mjs';
 import {createHandoffDrafts} from './handoff-drafts.mjs';
@@ -91,6 +92,8 @@ export function mountPrivateDesk(root, doc) {
     (focus?.()??navBtns.get(name)).focus();
   }
   function showMeeting(meeting) {
+    registerMeetingOverview(meetings,latestMeeting);
+    clearRenderedMeetingText(latestMeeting);
     latestMeeting.replaceChildren(node('h4','Latest recorded meeting'));
     if (!meeting) { latestMeeting.append(node('p','No meetings recorded in this session.')); return; }
     const summary=node('p',meeting.summary);

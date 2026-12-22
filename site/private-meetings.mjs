@@ -113,8 +113,31 @@ export function mountPrivateMeetings(root, doc, onRecorded) {
     form.reset();
     for (const control of controls.values()) control.value = '';
     controls.clear();
+    const overview=meetingOverviews.get(root);
+    meetingOverviews.delete(root);
+    if (overview) clearRenderedMeetingText(overview);
+    clearRenderedMeetingText(records);
     records.replaceChildren();
     status.textContent = '';
     section.remove();
   };
+}
+
+// Empty real Text nodes themselves before removal, so a retained child reference
+// cannot read old meeting copy. This is DOM cleanup, not process-memory erasure.
+export function clearRenderedMeetingText(root) {
+  if (root.nodeType === 3 || root.nodeType === 4) {
+    root.data = '';
+    return;
+  }
+  for (const child of Array.from(root.childNodes ?? root.children ?? [])) clearRenderedMeetingText(child);
+  // The lightweight fixture stores leaf text directly instead of using Text nodes.
+  if (!root.childNodes && typeof root.textContent === 'string') root.textContent = '';
+}
+
+// Capture the companion overview node, not the meeting strings. The existing
+// meeting disposer clears both surfaces when the private desk session ends.
+const meetingOverviews = new WeakMap();
+export function registerMeetingOverview(meetingRoot, overviewRoot) {
+  meetingOverviews.set(meetingRoot, overviewRoot);
 }
