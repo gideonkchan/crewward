@@ -10,6 +10,7 @@ import {createWorkInbox} from './work-inbox.mjs';
 import {createHandoffDrafts} from './handoff-drafts.mjs';
 import {mountPrivateMeetings} from './private-meetings.mjs';
 import {mountTaskBackup} from './task-backup-view.mjs';
+import {mountMeetingAgenda} from './meeting-agenda.mjs';
 
 const completedWithoutEvidence=task=>task.status==='done'&&!task.evidenceUrl;
 const stateNames = {open:'Open tasks',blocked:'Waiting',done:'Done'};
@@ -39,9 +40,10 @@ export function mountPrivateDesk(root, doc) {
   const onboarding=node('div');
   const overview=node('section'), work=node('section'), meetings=node('section'), connections=node('section');
   const sections={overview,work,meetings,connections};
-  registerMeetingFollowUp(meetings,prepareMeetingFollowUp,()=>{setTaskSource();meetingSources.clear();});
+  registerMeetingFollowUp(meetings,prepareMeetingFollowUp,()=>{meetingAgenda.dispose();setTaskSource();meetingSources.clear();});
   const navBtns=new Map();
   const handoffDrafts=createHandoffDrafts();
+  const meetingAgenda=mountMeetingAgenda(meetings,doc);
   function show(name){
     for(const [id,section] of Object.entries(sections)){
       section.hidden=id!==name;
@@ -240,6 +242,7 @@ export function mountPrivateDesk(root, doc) {
     const overdue=task=>task.status!=='done'&&task.dueDate&&task.dueDate<today;
     const list=inbox.list().sort((a,b)=>Number(Boolean(overdue(b)))-Number(Boolean(overdue(a)))||
       (a.dueDate||'9999-99-99').localeCompare(b.dueDate||'9999-99-99'));
+    meetingAgenda.render(list);
     count.textContent=`${list.filter(x=>x.status!=='done').length} unfinished · ${list.filter(x=>x.handoff).length} awaiting handoff · ${list.filter(overdue).length} overdue`;
     const completionCount=list.filter(completedWithoutEvidence).length+' completed without an evidence link';
     if(evidenceCount.textContent!==completionCount) evidenceCount.textContent=completionCount;

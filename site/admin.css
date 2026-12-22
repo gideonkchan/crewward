@@ -45,3 +45,14 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 @media(max-width:420px){
   .cw-desk button[data-reopen-no-evidence]:focus-visible {outline-color:#15243b;outline-offset:-5px;scroll-margin-block:8px}
 }
+
+/* Agenda-only spacing: keep the full 3px outline + 4px offset away from
+   adjacent controls, labels and copy, even when buttons wrap or text grows. */
+.cw-agenda-prep {display:grid;gap:16px;min-inline-size:0;padding:8px;margin-block:8px;overflow-wrap:anywhere}
+.cw-agenda-prep :is(h3,p,ol) {margin-block:0}
+.cw-agenda-prep label {display:grid;gap:12px;min-inline-size:0}
+.cw-agenda-prep :is(select,textarea) {width:100%;min-inline-size:0;margin:0}
+.cw-agenda-prep button {margin:0;justify-self:start}
+.cw-agenda-prep .cw-agenda-actions {display:flex;flex-wrap:wrap;gap:16px;align-items:center;min-inline-size:0}
+.cw-agenda-prep .cw-agenda-review:not([hidden]) {display:grid;gap:16px;min-inline-size:0}
+.cw-agenda-prep .cw-agenda-choice-preview {overflow-wrap:anywhere;white-space:normal;min-inline-size:0}
