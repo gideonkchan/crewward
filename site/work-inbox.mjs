@@ -112,9 +112,29 @@ export function createWorkInbox() {
       record(task, {kind: accepted ? 'accepted' : 'returned', from, to, by, note});
     });
   }
+  function restorePlans(plans) {
+    if (disposed) return fail('disposed');
+    if (tasks.size) return fail('nonempty-inbox');
+    if (!Array.isArray(plans) || !plans.length || plans.length>200) return fail('invalid-task-backup');
+    // Stage every row through the normal validators before mutating the live inbox.
+    const staged=createWorkInbox();
+    for (const input of plans) {
+      if (!input || !['open','blocked'].includes(input.status)) return fail('invalid-task-backup');
+      const {title,owner,doneWhen,dueDate,nextAction}=input;
+      const added=staged.add({title,owner,doneWhen,dueDate});
+      if (!added.ok) return fail('invalid-task-backup');
+      const edited=staged.revise(added.task.id,added.task.version,{doneWhen,dueDate,nextAction});
+      if (!edited.ok) return fail('invalid-task-backup');
+      if (input.status==='blocked') staged.updateStatus(edited.task.id,edited.task.version,'blocked');
+    }
+    const restored=staged.list();
+    for (const task of restored) tasks.set(task.id,task);
+    sequence=restored.length;
+    return {ok:true,count:restored.length};
+  }
   return {
     list: () => [...tasks.values()].map(clone),
-    add, propose, revise,
+    add, propose, revise, restorePlans,
     accept: (id, version, input) => settle(id, version, input, true),
     returnHandoff: (id, version, input) => settle(id, version, input, false),
     updateStatus: (id, version, status) => change(id, version, (task) => {

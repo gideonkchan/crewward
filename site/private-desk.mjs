@@ -4,6 +4,7 @@ import {prioritizeOwnerActions} from './owner-overview.mjs';
 import {classifyOccurrence} from './occurrence-status.mjs';
 import {createWorkInbox} from './work-inbox.mjs';
 import {mountPrivateMeetings} from './private-meetings.mjs';
+import {mountTaskBackup} from './task-backup-view.mjs';
 
 const stateNames = {open:'Open tasks',blocked:'Waiting',done:'Done'};
 const reportLifetimeMs = 5 * 60 * 1000;
@@ -66,6 +67,7 @@ export function mountPrivateDesk(root, doc) {
   filterLabel.append(filter);toolbar.append(filterLabel);
   const rows=node('div');rows.className='cw-desk-rows';
   work.append(node('h3','Work inbox'),count,toolbar,rows,addHeading,form);
+  const closeBackup=mountTaskBackup(work,doc,inbox,()=>{filter.value='all';render();});
   const ownerRows=node('ol');
   const latestMeeting=node('div');
   const moreActions=button('Open full work inbox',()=>openSection('work'));
@@ -325,7 +327,7 @@ export function mountPrivateDesk(root, doc) {
   doc.addEventListener?.('visibilitychange',onVisible);
   function onVisible(){if(!doc.hidden) refreshActivity();}
   return ()=>{try { closeMeetings?.(); } finally {
-    disposed=true;managerDrafts.clear();
+    disposed=true;managerDrafts.clear();closeBackup();
     doc.removeEventListener?.('visibilitychange',onVisible);
     clearTimeout(activityTimer);activityRows=[];activityReports.clear();
     latestRecordedMeeting=undefined;overviewSession.end();inbox.dispose();root.replaceChildren();
