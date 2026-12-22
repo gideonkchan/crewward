@@ -1,3 +1,4 @@
+import {closurePlanView} from './closure-plan-view.mjs';
 import {createSessionOverview} from './session-overview.mjs';
 import {makeManagerQuestion} from './manager-question.mjs';
 import {prioritizeOwnerActions} from './owner-overview.mjs';
@@ -14,6 +15,9 @@ export function mountPrivateDesk(root, doc) {
   const overviewSession=createSessionOverview();
   // At most one short draft per task in the bounded, signed-in inbox.
   const managerDrafts=new Map();
+  const closureDrafts=new Map();
+  const closureViews=[];
+  const clearClosureViews=()=>{for(const view of closureViews.splice(0))view.dispose();};
   let disposed=false;
   let latestRecordedMeeting;
   const node=(tag,text)=>{const el=doc.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
@@ -215,6 +219,7 @@ export function mountPrivateDesk(root, doc) {
     else if (!snapshot.tasks.some(task=>task.status!=='done')) ownerSummary.textContent='No unfinished tasks in this session.';
     showMeeting(snapshot?.meeting);
     taskHeadings=new Map();activityRows=[];
+    clearClosureViews();
     rows.replaceChildren();
     const shown=list.filter(x=>filter.value==='all'||(filter.value==='handoff'?x.handoff:x.status===filter.value));
     if(!shown.length) rows.append(node('p',list.length?'No tasks match this filter.':'No tasks yet. Add one with an owner and a clear done condition.'));
@@ -289,7 +294,8 @@ export function mountPrivateDesk(root, doc) {
         });
         editor.append(edit);card.append(editor);
       }
-      card.append(managerDraft(task));
+      const plan=closurePlanView(task,closureDrafts,{node,button,field});closureViews.push(plan);
+      card.append(managerDraft(task),plan.details);
       if(task.id===latestAddedId)card.append(button('Add another task',()=>title.input.focus()));
       rows.append(card);
     }
@@ -327,6 +333,7 @@ export function mountPrivateDesk(root, doc) {
   return ()=>{try { closeMeetings?.(); } finally {
     disposed=true;managerDrafts.clear();
     doc.removeEventListener?.('visibilitychange',onVisible);
+    clearClosureViews();closureDrafts.clear();
     clearTimeout(activityTimer);activityRows=[];activityReports.clear();
     latestRecordedMeeting=undefined;overviewSession.end();inbox.dispose();root.replaceChildren();
   }};
