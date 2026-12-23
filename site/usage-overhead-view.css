@@ -7,3 +7,10 @@
 .cw-desk .cw-usage-overhead input[type=number] {min-inline-size:0}
 .cw-desk .cw-usage-overhead input[type=checkbox] {margin-inline:.4rem;min-height:1.125rem}
 .cw-desk .cw-usage-overhead :is(input,select,button):focus-visible {outline:3px solid #8cf4e1;outline-offset:2px;scroll-margin-block:12px}
+
+/* Repeated-pair ledger, with local wrapping and focus clearance. */
+.cw-desk .cw-usage-series {display:grid;gap:16px;min-inline-size:0;padding:8px;margin-block:16px;border-top:1px solid #7599b5;overflow-wrap:anywhere}
+.cw-desk .cw-usage-series :is(h4,p) {margin:0}
+.cw-desk .cw-usage-series-actions {display:flex;flex-wrap:wrap;gap:16px;min-inline-size:0}
+.cw-desk .cw-usage-series-actions button {margin:0;max-width:100%;min-inline-size:0}
+.cw-desk .cw-usage-series-rows {white-space:pre-line}

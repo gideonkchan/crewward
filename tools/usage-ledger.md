@@ -12,3 +12,19 @@ Use one private local JSON under your control (regular file, at most 256 KiB). T
 - `receiptVerified` means an operator independently matched successful responses and rollup to verified recordings; the tool verifies format and consistency, not the underlying provider receipt. Any mismatch, no work, incomplete reply or resend excludes that pair from usage math but leaves outcome counters visible. Do not suppress excluded trials; absence of enough usable trials is a result.
 
 Report relative overhead as 100(C−D)/D (not percentage-point difference). For N eligible rounded pairs each route sum has worst-case quantization error E=N×step. Bounds are 100[(max(0,C−E)/(D+E))−1, (C+E)/(D−E)−1], only when D>E. The result is a quantization screen, not a confidence interval or a universal claim: the criterion needs at least two matched pairs with opposite route orders. When there is no observed difference, target 5% requires aggregate D≥41E; splitting into many short rounded blocks does not improve that worst-case bound. Planning scenarios estimate block size at hypothetical 0%, 1% or 3% overhead, under constant measured usage per matched turn, and are not spending recommendations. Prefer higher-resolution usage evidence before enlarging workload. Synthetic output never has an observed overhead value or a pass.
+
+The signed-in **Usage measurement** screen also offers a smaller, session-only
+ledger of up to 16 reviewed pairs. It uses relative minute windows instead of
+UTC timestamps and privacy-preserving A–C aliases. Compare a pair and then
+explicitly record it (including failed or contaminated attempts when the fields
+are structurally valid). Use a single scenario/profile/cycle and meter/increment
+per ledger. **Prepare next pair (same setup)** reuses only the aliases and
+meter settings, not readings, outcomes or attestations. The repeated-series estimate sums only eligible pairs, checks
+overlap and reversal across every recorded window, and requires both orders
+before displaying a target interpretation. Absolute direct and CrewWard
+deltas, exclusions, the conservative quantization-only interval and the
+equal-difference precision example stay visible. No account credentials,
+provider calls, import/export, saved history, or automatic result is involved;
+sign-out, expiry and pagehide clear the ledger. Use the CLI if exact UTC
+timestamps, higher-resolution exact counters, latency and operational counts
+are required. Neither route establishes a live usage measurement by itself.

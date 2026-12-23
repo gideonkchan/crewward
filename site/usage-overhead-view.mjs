@@ -1,70 +1,13 @@
 // Local, manually attested experiment; no provider metering or stored state.
-const TARGET=5;
-const aliases=['A','B','C'];
-const metrics={
-  'remaining-pp':{scale:100,max:10000,remaining:true,steps:[1,10,100]},
-  'used-pp':{scale:100,max:10000,remaining:false,steps:[1,10,100]},
-  tokens:{scale:1,max:1e9,remaining:false,steps:[1,10,100]}
-};
-const whole=(n,max)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
-const armKeys=['scenario','profile','cycle','start','end','before','after','sent','matched','resends','receipt','isolated','stable'];
-const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
-const unknown=reason=>({state:'unknown',reason});
-function scaled(n,s){
-  if(typeof n!=='number'||!Number.isFinite(n))return NaN;
-  const v=n*s;
-  return Math.abs(v-Math.round(v))<1e-7?Math.round(v):NaN;
-}
-// Minutes are relative to one experiment/cycle, not wall-clock dates or provider account IDs.
-// "Receipt", "isolated", "stable" are user's attestations, not verified by this software.
-export function measureUsagePair(input){
-  if(!exact(input,['metric','step','direct','crew'])||!Object.hasOwn(metrics,input.metric))return unknown('Choose a comparable meter and its reading increment.');
-  const m=metrics[input.metric],step=scaled(input.step,m.scale),d=input.direct,c=input.crew;
-  if(!m.steps.includes(step))return unknown('Choose a valid reading increment for this meter.');
-  for(const a of [d,c]){
-    if(!exact(a,armKeys)||!['scenario','profile','cycle'].every(k=>aliases.includes(a[k]))||
-       !whole(a.start,10080)||!whole(a.end,10080)||a.start>=a.end||
-       !['sent','matched','resends'].every(k=>whole(a[k],100000))||
-       !['receipt','isolated','stable'].every(k=>typeof a[k]==='boolean')||
-       ![a.before,a.after].every(n=>whole(scaled(n,m.scale),m.max)&&scaled(n,m.scale)%step===0))
-      return unknown('Complete both runs with valid readings, increments and relative minute ranges.');
-  }
-  if(['scenario','profile','cycle'].some(k=>d[k]!==c[k])||d.sent!==c.sent)
-    return unknown('Scenario, model/settings, measurement cycle and attempted count must match.');
-  if(!d.sent||[d,c].some(a=>a.matched!==a.sent||a.resends||!a.receipt))
-    return unknown('Both runs must complete all matching outcomes without resends, with receipts checked by you.');
-  if([d,c].some(a=>!a.isolated||!a.stable))
-    return unknown('Cannot attribute a difference if the meter changed/reset or unrelated work ran.');
-  if(d.start<c.end&&c.start<d.end)return unknown('Use separate non-overlapping windows on the same meter.');
-  const early=d.end<=c.start?d:c,late=early===d?c:d;
-  const before=a=>scaled(a.before,m.scale),after=a=>scaled(a.after,m.scale);
-  const delta=a=>m.remaining?before(a)-after(a):after(a)-before(a);
-  if((m.remaining?before(late)>after(early):before(late)<after(early))||[d,c].some(a=>delta(a)<0))
-    return unknown('Meter reversal or reset detected within or between the windows.');
-  const D=delta(d),C=delta(c);
-  // Two individually rounded endpoint readings imply +/- one full reading increment per delta.
-  if(D<=step)return unknown('Direct baseline is too small for this reading increment. Measure more matched work.');
-  const estimate=100*(C-D)/D,low=100*(Math.max(0,C-step)/(D+step)-1),high=100*((C+step)/(D-step)-1);
-  // Exact comparison in scaled integer units, outward-rounded display. Never report a statistical confidence interval.
-  const relation=100*(C+step)<=105*(D-step)?'compatible':100*Math.max(0,C-step)>105*(D+step)?'above':'unresolved';
-  return {state:'measured',target:TARGET,estimatePercent:Math.round(estimate),lowerPercent:Math.floor(low+1e-10),
-    upperPercent:Math.ceil(high-1e-10),relation,order:early===d?'Direct first':'CrewWard first',matchedPerRun:d.matched};
-}
-export function describeUsagePair(result){
-  if(result.state==='unknown')return 'Unknown: '+result.reason;
-  const interpretation=result.relation==='compatible'?'This pair is compatible with the 5% target at this reading resolution.':
-    result.relation==='above'?'This pair is above the 5% target at this reading resolution.':
-    'This pair cannot resolve the 5% target at this reading resolution.';
-  return 'Observed difference: about '+result.estimatePercent+'%. Reading-resolution-only range: '+result.lowerPercent+'% to '+result.upperPercent+
-    '%. '+interpretation+' '+result.order+', '+result.matchedPerRun+' matched outcomes per run. Repeat with opposite order before drawing a conclusion.';
-}
+import {aliases,measureUsagePair,describeUsagePair,inspectUsagePair,usageSeriesCohort,analyzeUsageSeries,describeUsageSeries,MAX_USAGE_SERIES_PAIRS} from './usage-measurement.mjs';
+export {measureUsagePair,describeUsagePair,analyzeUsageSeries,describeUsageSeries};
 export function mountUsageOverheadView(root,doc=root.ownerDocument){
   const make=(tag,txt)=>{const n=doc.createElement(tag);if(txt!==undefined)n.textContent=txt;return n;};
   const section=make('section'),heading=make('h3','Measure CrewWard usage overhead');
   section.className='cw-usage-overhead';
   section.setAttribute('aria-label','Manual usage comparison');
   const instructions=make('p','Compare the same harmless scenario on the same model/settings, meter and reset cycle. Run direct and CrewWard separately. Use the same private aliases A–C for matching items; enter readings and counts only, never questions, names, passwords or account details.');
-  const note=make('p','Manual entries only. No live provider metering, spend estimate, request-count conversion or confidence interval. The target is 5% or less extra usage, not a promise. This view does not save anything.');
+  const note=make('p','Manual entries only. No live provider metering, spend estimate, request-count conversion or confidence interval. The target is 5% or less extra usage, not a promise. Everything stays in this sign-in session; nothing is saved after signing out or reloading.');
   const form=make('form'),controls=[],handlers=[];
   form.autocomplete='off';
   const button=(label,type)=>{const b=make('button',label);b.type=type;return b;};
@@ -95,28 +38,97 @@ export function mountUsageOverheadView(root,doc=root.ownerDocument){
   const direct=arm('Direct run'),crew=arm('CrewWard run'),result=make('p','Enter a comparable pair to begin.');
   result.setAttribute('role','status');result.setAttribute('aria-live','polite');
   const submit=button('Compare measured pair','submit'),clear=button('Clear measurements','button');
-  form.append(submit,clear,result);section.append(heading,note,instructions,form);root.append(section);
-  let disposed=false;
+  form.append(submit,clear,result);
+  const ledger=make('section');ledger.className='cw-usage-series';
+  ledger.setAttribute('aria-label','Recorded comparison pairs');
+  const ledgerHeading=make('h4','Recorded comparison pairs (session only)');
+  const ledgerHelp=make('p','Compare a pair above, then explicitly record it, even if it is excluded. Use one scenario, model/settings, meter, reading increment and reset cycle per ledger. Keep message and handoff scenarios separate; an idle period with no matched outcomes needs a different measurement protocol. Repeat with reversed order using new, non-overlapping minutes on the same experiment clock. Clear measurements clears the current form only; clear recorded pairs separately.');
+  const record=button('Record reviewed pair','button'),nextPair=button('Prepare next pair (same setup)','button'),clearLedger=button('Clear recorded pairs','button');
+  record.disabled=true;nextPair.disabled=true;clearLedger.disabled=true;
+  const ledgerActions=make('div');ledgerActions.className='cw-usage-series-actions';ledgerActions.append(record,nextPair,clearLedger);
+  const ledgerStatus=make('p','No recorded pairs yet. Record both route orders for the same scenario before assessing the target.');
+  ledgerStatus.setAttribute('role','status');ledgerStatus.setAttribute('aria-live','polite');
+  const ledgerRows=make('p');ledgerRows.className='cw-usage-series-rows';ledgerRows.setAttribute('aria-label','Eligibility of recorded pairs');
+  const ledgerNotice=make('p');ledgerNotice.setAttribute('role','status');ledgerNotice.setAttribute('aria-live','polite');
+  ledger.append(ledgerHeading,ledgerHelp,ledgerActions,ledgerNotice,ledgerStatus,ledgerRows);
+  section.append(heading,note,instructions,form,ledger);root.append(section);
+  let disposed=false,pending=null;
+  const recorded=[];
   const listen=(el,event,handler)=>{el.addEventListener(event,handler);handlers.push([el,event,handler]);};
-  const setResult=message=>{if(result.firstChild?.nodeType===3)result.firstChild.data='';result.textContent=message;};
-  const invalidate=()=>{if(!disposed)setResult('Measurements changed. Compare again.');};
+  const setText=(node,message)=>{if(node.firstChild?.nodeType===3)node.firstChild.data='';node.textContent=message;};
+  const setResult=message=>setText(result,message);
+  const discardPending=()=>{pending=null;record.disabled=true;};
+  const invalidate=()=>{
+    if(!disposed){discardPending();setResult('Measurements changed. Compare again.');setText(ledgerNotice,'');}
+  };
   const value=n=>n.value===''?NaN:Number(n.value);
   const values=a=>Object.fromEntries(Object.entries(a).map(([k,n])=>[k,n.type==='checkbox'?n.checked:n.type==='number'?value(n):n.value]));
+  const readPair=()=>({metric:metric.value,step:value(increment),direct:values(direct),crew:values(crew)});
   function reset(message='Enter a comparable pair to begin.'){
     if(disposed)return;
+    discardPending();
     for(const el of controls){if(el.type==='checkbox')el.checked=false;else el.value='';}
     // Reset the previous Text node before replacement as well.
     setResult(message);
   }
+  function renderLedger(){
+    const report=analyzeUsageSeries(recorded);
+    setText(ledgerStatus,describeUsageSeries(report));
+    setText(ledgerRows,report.rows.map(row=>'Pair '+row.pair+' · '+row.order+' · '+
+      (row.eligible?'Eligible': 'Excluded: '+row.exclusions.join(' '))).join('\n'));
+    clearLedger.disabled=recorded.length===0;nextPair.disabled=recorded.length===0||recorded.length>=MAX_USAGE_SERIES_PAIRS;
+  }
   listen(form,'input',invalidate);listen(form,'change',invalidate);
   listen(form,'submit',event=>{
     event.preventDefault();if(disposed)return;
-    setResult(describeUsagePair(measureUsagePair({metric:metric.value,step:value(increment),direct:values(direct),crew:values(crew)})));
+    discardPending();setText(ledgerNotice,'');
+    const input=readPair();
+    setResult(describeUsagePair(measureUsagePair(input)));
+    if(!inspectUsagePair(input).valid)return;
+    if(recorded.length>=MAX_USAGE_SERIES_PAIRS){
+      setText(ledgerNotice,'This ledger has 16 pairs. Clear recorded pairs to begin a new ledger.');return;
+    }
+    if(recorded.length&&usageSeriesCohort(input)!==usageSeriesCohort(recorded[0])){
+      setText(ledgerNotice,'Use the same scenario, model/settings, meter, increment and cycle as the first recorded direct run. Clear recorded pairs for a new experiment.');return;
+    }
+    const serialized=JSON.stringify(input);
+    if(recorded.some(p=>JSON.stringify(p)===serialized)){
+      setText(ledgerNotice,'This exact pair is already recorded. Use new run windows for another trial.');return;
+    }
+    pending=input;record.disabled=false;
+    setText(ledgerNotice,'Review the comparison result above, then record the pair below. A failed or inconclusive attempt is kept as an exclusion or limited-precision entry.');
   });
-  listen(clear,'click',()=>reset());
+  listen(record,'click',()=>{
+    if(disposed||!pending)return;
+    // Compare again if any field changed without an input/change event.
+    if(JSON.stringify(readPair())!==JSON.stringify(pending)){
+      invalidate();return;
+    }
+    recorded.push(pending);discardPending();renderLedger();
+    setText(ledgerNotice,'Pair '+recorded.length+' recorded for this session. Clear the current form or enter the next pair on the same clock.');
+  });
+  listen(nextPair,'click',()=>{
+    if(disposed||!recorded.length||recorded.length>=MAX_USAGE_SERIES_PAIRS)return;
+    const first=recorded[0];
+    reset('Enter new run windows and readings, then compare.');
+    metric.value=first.metric;increment.value=String(first.step);
+    for(const fields of [direct,crew]){
+      for(const k of ['scenario','profile','cycle'])fields[k].value=first.direct[k];
+    }
+    setText(ledgerNotice,'Same setup selected. Enter new minutes, readings and outcome counts; attestations must be checked again.');
+    direct.start.focus?.();
+  });
+  listen(clear,'click',()=>{reset();if(!disposed)setText(ledgerNotice,'');});
+  listen(clearLedger,'click',()=>{
+    if(disposed)return;
+    recorded.length=0;discardPending();renderLedger();
+    setText(ledgerNotice,'Recorded pairs cleared. Compare the current measurements again before recording.');
+  });
   return {dispose(){
     if(disposed)return;
-    reset('');disposed=true;
+    reset('');disposed=true;recorded.length=0;
+    setText(ledgerStatus,'');setText(ledgerRows,'');setText(ledgerNotice,'');
+    clearLedger.disabled=true;nextPair.disabled=true;
     for(const [el,event,handler] of handlers.splice(0))el.removeEventListener(event,handler);
     controls.length=0;section.remove();
   }};
