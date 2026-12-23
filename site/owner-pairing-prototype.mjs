@@ -15,6 +15,14 @@ export async function pairingChallenge(nonce,crypto=globalThis.crypto){
  return hexBuffer(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(domain+nonce)));
 }
 
+// The short code is a display-only comparison aid. Never use it for matching,
+// authorization, transfer, persistence or replacing the full pairing challenge.
+export async function pairingRequestCode(challenge,crypto=globalThis.crypto){
+ if(typeof challenge!=='string'||challenge.length!==64||!/^[a-f0-9]{64}$/.test(challenge))throw new Error('Invalid local pairing challenge');
+ const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(challenge));
+ return hexBuffer(hash).slice(0,6).toUpperCase();
+}
+
 export function prototypePairOwner({begin,redeem,midasOrigin,view=globalThis.window,crypto=globalThis.crypto,
  now=Date.now, schedule=setTimeout, cancel=clearTimeout, update=()=>{}, externalDeadline=()=>Infinity}={}){
  if(typeof begin!=='function'||typeof redeem!=='function'||!view?.BroadcastChannel||
@@ -22,12 +30,15 @@ export function prototypePairOwner({begin,redeem,midasOrigin,view=globalThis.win
  const origin=new URL(midasOrigin);
  if(origin.origin!==midasOrigin||origin.protocol!=='https:')throw new Error('Midas origin must be fixed HTTPS origin');
  let active=false;
- return ({bearer,signal}={})=>new Promise((resolve,reject)=>{
+ return ({bearer,signal,onRequestCode}={})=>new Promise((resolve,reject)=>{
    if(active||typeof bearer!=='string'||!bearer||signal?.aborted)return reject(new Error('Owner pairing unavailable'));
    let popup, channel, timer, done=false, armed=false, used=false, nonce, adminBearerSha256;
    const request=new AbortController();
+   const showCode=(code,until)=>{
+     try{onRequestCode?.(code,until);}catch{/* A display callback is not part of authorization. */}
+   };
    const finish=(failure,response)=>{
-     if(done)return;done=true;active=false;
+     if(done)return;done=true;active=false;showCode();
      signal?.removeEventListener('abort',abort);
      if(timer!==undefined)cancel(timer);
      request.abort();channel?.close();
@@ -76,6 +87,13 @@ export function prototypePairOwner({begin,redeem,midasOrigin,view=globalThis.win
        confirm.searchParams.set('c',c);
        armed=true;popup.location.replace(confirm.href);
        update('Confirm workspace owner access in the separate Midas window.');
+       // The popup and protocol are already armed. Never wait for this optional
+       // display digest, and never publish its result after redemption begins.
+       if(typeof onRequestCode==='function'){
+         void pairingRequestCode(c,crypto).then(displayCode=>{
+           if(!notCurrent()&&armed&&!used)showCode(displayCode,deadline);
+         },()=>{/* An unavailable display aid is not a proof failure. */});
+       }
      }catch(error){if(notCurrent())return expire();finish(error instanceof PairingAccessError ? error : 'Owner pairing not confirmed. Start again. No question was sent.');}
    })();
  });

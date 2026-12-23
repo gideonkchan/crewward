@@ -37,6 +37,7 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {pairOwner, c
   if (!staffSessionUrl(endpoint)) return true;
   const pair = panel.querySelector('[data-admin-pair]');
   const cancelPair = panel.querySelector('[data-admin-pair-cancel]');
+  const requestCode = panel.querySelector('[data-admin-request-code]');
   // No implicit connection, even when the shared Midas password is accepted.
   // The host must supply both a reviewed owner-pairing adapter and transport.
   const mailbox = pair && typeof pairOwner === 'function' && typeof connectMailbox === 'function'
@@ -46,9 +47,19 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {pairOwner, c
   let busy = false, timer, proofTimer, generation = 0, deadline = 0, proofDeadline = 0, proofEpoch = 0, disposeDesk;
   let confirmedBefore = false;
   const MAX_PRESENTATION = 120_000;
+  let requestCodeDeadline = 0;
+  function clearRequestCode() {
+    requestCodeDeadline = 0;
+    if (requestCode) {
+      if (requestCode.firstChild?.nodeType === 3) requestCode.firstChild.data = '';
+      requestCode.textContent = '';
+      requestCode.hidden = true;
+    }
+  }
   function stopPairing() {
     const pending = pairing;
     pairing = undefined;
+    clearRequestCode();
     pending?.abort();
     if (cancelPair) cancelPair.hidden = true;
     if (pair) pair.disabled = false;
@@ -131,12 +142,31 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {pairOwner, c
     const request = new AbortController();
     const stillCurrent = () => ticket === generation && pairing === request && !request.signal.aborted;
     pairing = request;
+    clearRequestCode();
     pair.disabled = true;
     if (cancelPair) cancelPair.hidden = false;
     status.textContent = 'Confirm workspace owner access in the separate window, or cancel here.';
+    let waitingForConfirmation = true;
     try {
-      let confirmation = await pairOwner({endpoint, bearer, signal:request.signal, deadline});
+      let confirmation = await pairOwner({endpoint, bearer, signal:request.signal, deadline,
+        onRequestCode: (tag, validUntil) => {
+          if (!waitingForConfirmation || !stillCurrent()) return;
+          const now = Date.now();
+          if (typeof tag !== 'string' || !/^[A-F0-9]{6}$/.test(tag) ||
+              !Number.isFinite(validUntil) || validUntil <= now ||
+              validUntil > deadline || validUntil - now > MAX_PRESENTATION) {
+            clearRequestCode();
+            return;
+          }
+          if (requestCode) {
+            requestCodeDeadline = validUntil;
+            requestCode.textContent = 'Request code: ' + tag + '. Compare with the code in Midas.';
+            requestCode.hidden = false;
+          }
+        }});
+      waitingForConfirmation = false;
       if (!stillCurrent()) return;
+      clearRequestCode();
       if (Date.now() >= deadline) return expire();
       const now = Date.now();
       if (typeof confirmation?.proof !== 'string' || !confirmation.proof ||
@@ -165,12 +195,14 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {pairOwner, c
       if (error instanceof PairingAccessError) return expireAccess(error.kind);
       reopenOwner('Workspace owner access was not verified. No question was sent. You can explicitly try again or sign out.');
     } finally {
-      if (stillCurrent()) { pairing = undefined; pair.disabled = false; if (cancelPair) cancelPair.hidden = true; }
+      waitingForConfirmation = false;
+      if (stillCurrent()) { pairing = undefined; clearRequestCode(); pair.disabled = false; if (cancelPair) cancelPair.hidden = true; }
     }
   });
   doc.defaultView?.addEventListener('pagehide', () => reset('Sign in again to continue.'));
   doc.addEventListener?.('visibilitychange', () => {
     if (!doc.hidden && deadline) {
+      if (requestCodeDeadline && Date.now() >= requestCodeDeadline) clearRequestCode();
       if (Date.now() >= deadline) expire();
       else if (proofDeadline && Date.now() >= proofDeadline) expireOwner();
     }
