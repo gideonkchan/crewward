@@ -5,6 +5,7 @@ import {registerMeetingFollowUp,keepMeetingFocusVisible} from './meeting-followu
 import {makeManagerQuestion} from './manager-question.mjs';
 import {prioritizeOwnerActions} from './owner-overview.mjs';
 import {mountOwnerWorkload} from './owner-workload.mjs';
+import {mountWaitingDigest} from './waiting-digest.mjs';
 import {clearRenderedMeetingText,registerMeetingOverview} from './private-meetings.mjs';
 import {mountWorkStatusNow,replaceStatusText,reportLifetimeMs,summarizeWorkStatus,workStateLabel} from './work-status-now.mjs';
 import {createWorkInbox} from './work-inbox.mjs';
@@ -118,6 +119,7 @@ export function mountPrivateDesk(root, doc) {
   const workStatusView=mountWorkStatusNow(overview,doc);
   overview.append(ownerSummary, ownerRows, moreActions, latestMeeting);
   const ownerWorkloadView=mountOwnerWorkload(overview,doc);
+  const waitingDigestView=mountWaitingDigest(overview,doc);
   function openSection(name, focus) {
     show(name);
     (focus?.()??navBtns.get(name)).focus();
@@ -258,6 +260,7 @@ export function mountPrivateDesk(root, doc) {
     const snapshot=overviewSession.replace(overviewSession.read(),{tasks:list,meeting:latestRecordedMeeting});
     const ownerActions=prioritizeOwnerActions(snapshot?.tasks??[],today);
     ownerWorkloadView.render(snapshot?.tasks??null,today);
+    waitingDigestView.render(list);
     for (const {task,reason} of ownerActions.slice(0,5)) {
       const li=node('li');
       li.append(node('p',reason+' · '+task.title),
@@ -454,7 +457,10 @@ export function mountPrivateDesk(root, doc) {
   doc.addEventListener?.('visibilitychange',onVisible);
   function onVisible(){if(!doc.hidden) refreshActivity();}
   return ()=>{try { closeMeetings?.(); } finally {
-    disposed=true;usageView.dispose();managerDrafts.clear();clearManagerDraftViews();closeBackup();
+    disposed=true;
+    // Clear both private owner tools even if one cleanup throws.
+    try { waitingDigestView.dispose(); } finally { usageView.dispose(); }
+    managerDrafts.clear();clearManagerDraftViews();closeBackup();
     doc.removeEventListener?.('visibilitychange',onVisible);
     clearClosureViews();closureDrafts.clear();
     clearTimeout(activityTimer);clearActivityRows();activityReports.clear();workStatusView.dispose();
