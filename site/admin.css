@@ -17,6 +17,8 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 .cw-admin form[hidden],.cw-admin [hidden] {display:none}
 .cw-admin input,.cw-admin button {min-height:44px;font:inherit;padding:.35rem .7rem;border-radius:.5rem;border:1px solid #9af7e8}
 .cw-admin button {color:#0d1727;background:#9af7e8;font-weight:700}
+.cw-owner-pair-actions {display:flex;gap:16px;flex-wrap:wrap;min-inline-size:0}
+.cw-owner-pair-actions button {max-width:100%;white-space:normal}
 .cw-admin :disabled {opacity:.55}
 .cw-admin a {color:#9af7e8}
 .cw-admin :focus-visible {outline:3px solid #f6d895;outline-offset:4px}

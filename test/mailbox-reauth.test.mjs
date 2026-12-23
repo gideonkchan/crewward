@@ -21,7 +21,7 @@ function control() {
 }
 
 function fixture() {
-  const admin = Object.fromEntries(['back','form','code','submit','end','status','pair'].map(k => [k,control()]));
+  const admin = Object.fromEntries(['back','form','code','submit','end','status','pair','pair-cancel'].map(k => [k,control()]));
   const ui = Object.fromEntries(['status','exchange','question','answer','sent','replied','refresh','form','input','send','clear','confirm','cancel'].map(k => [k,control()]));
   const area = {hidden:true, querySelector:s => ui[s.slice(14,-1)]};
   const panel = {querySelector:s => s === '[data-mailbox]' ? area : admin[s.slice(12,-1)]};
@@ -41,6 +41,11 @@ function service() {
     calls,
     issue(owner, ttl){
       const session = {id:++issued, owner, bearer:'synthetic.staff.'+issued, proof:'synthetic.owner.'+issued, expiresAt:Date.now()+ttl};
+      sessions.set('Bearer ' + session.bearer,session);
+      return session;
+    },
+    reconfirm(previous,ttl) {
+      const session={...previous,id:++issued,proof:'synthetic.owner.'+issued,expiresAt:Date.now()+ttl};
       sessions.set('Bearer ' + session.bearer,session);
       return session;
     },
@@ -93,9 +98,10 @@ function service() {
 
 function mount(server) {
   const view = fixture();
-  let pendingStaff, issued;
+  let pendingStaff, issued, adminChecks=0;
   mountAdminEntry(view.doc,new URL('https://crew.example/admin'),async (endpoint,_password,_send,receive) => {
     assert.equal(endpoint,META);
+    adminChecks++;
     pendingStaff = issued;
     receive(issued.bearer);
     return {kind:'accepted',expiresInSeconds:60};
@@ -119,6 +125,12 @@ function mount(server) {
       assert.equal(view.area.hidden,false);
       return issued;
     },
+    async reconfirm(ttl) {
+      issued=server.reconfirm(issued,ttl);pendingStaff=issued;
+      await view.admin.pair.handlers.click();
+      return issued;
+    },
+    adminChecks:()=>adminChecks,
     async ask(question) {
       view.ui.input.value = question;
       await view.ui.form.handlers.submit(click);
@@ -146,7 +158,9 @@ test('an acknowledged delayed answer follows the named owner across proof expiry
 
   t.mock.timers.tick(1_000); // The owner proof expired, well before the 60s admin lifetime.
   page.assertHidden();
-  assert.equal(page.admin.form.hidden,false);
+  assert.equal(page.admin.form.hidden,true);
+  assert.equal(page.admin.pair.hidden,false);
+  assert.match(page.admin.pair.textContent,/Re-confirm/);
   assert.match(page.admin.status.textContent,/expired/);
   page.ui.refresh.handlers.click();
   await page.ui.form.handlers.submit(click);
@@ -161,8 +175,9 @@ test('an acknowledged delayed answer follows the named owner across proof expiry
 
   server.complete(OWNER,first.receipt,FIRST.question,FIRST.answer);
   page.assertHidden();
-  const secondSession = await page.signIn(10_000);
-  assert.notEqual(secondSession.bearer,firstSession.bearer);
+  const secondSession = await page.reconfirm(10_000);
+  assert.equal(page.adminChecks(),1);
+  assert.equal(secondSession.bearer,firstSession.bearer);
   assert.notEqual(secondSession.proof,firstSession.proof);
   assert.deepEqual(server.calls.at(-1),{method:'GET',action:undefined,session:secondSession.id,body:undefined,receipt:first.receipt});
   assert.equal(page.ui.question.textContent,FIRST.question);
@@ -215,4 +230,87 @@ test('a signed-out page cannot read the answered fixture or place an ask', async
   const denied = await server.send(mailboxUrl(META),{method:'GET',headers:{}});
   assert.equal(denied.status,401);
   assert.equal(await denied.text(),'');
+});
+
+test('explicit cancellation and late pairing result cannot revive a mailbox or block a fresh pairing',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:NOW});
+ const x=fixture(),attempts=[];let reads=0,signins=0;
+ mountAdminEntry(x.doc,new URL('https://crew.example/admin'),async (_m,_p,_s,receive)=>{
+   signins++;receive('fixture.bearer');return {kind:'accepted',expiresInSeconds:60};
+ },{pairOwner(args){return new Promise(resolve=>attempts.push({args,resolve}));},
+ connectMailbox(){return {read:async()=>{reads++;return {kind:'ready',data:{state:'empty'}};},end(){}};}});
+ x.admin.code.value='fixture';await x.admin.form.handlers.submit(click);
+ const first=x.admin.pair.handlers.click();
+ assert.equal(x.admin['pair-cancel'].hidden,false);
+ x.admin['pair-cancel'].handlers.click();
+ assert.equal(attempts[0].args.signal.aborted,true);assert.match(x.admin.status.textContent,/cancelled/);
+ const second=x.admin.pair.handlers.click();
+ attempts[0].resolve({proof:'old.proof',expiresAt:Date.now()+20_000});await first;
+ assert.equal(reads,0);assert.equal(x.admin['pair-cancel'].hidden,false);
+ attempts[1].resolve({proof:'fresh.proof',expiresAt:Date.now()+20_000});await second;
+ assert.equal(reads,1);assert.equal(signins,1);
+ assert.equal(x.admin['pair-cancel'].hidden,true);
+ x.admin.end.handlers.click();assert.equal(x.area.hidden,true);
+});
+
+test('short admin deadline wins over repeated owner re-confirmation, and no stale action reaches server',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:NOW});
+ const x=fixture(),pairs=[];let reads=0,ended=0,asks=0;
+ mountAdminEntry(x.doc,new URL('https://crew.example/admin'),async (_m,_p,_s,receive)=>{
+   receive('fixture.bearer');return {kind:'accepted',expiresInSeconds:3};
+ },{pairOwner:async args=>{pairs.push(args);return {proof:'proof.'+pairs.length,expiresAt:Date.now()+(pairs.length===1?1000:120000)};},
+ connectMailbox(){return {read:async()=>{reads++;return {kind:'ready',data:{state:'empty'}};},ask:async()=>{asks++;return {kind:'ready',data:{state:'empty'}};},end(){ended++;}};}});
+ x.admin.code.value='fixture';await x.admin.form.handlers.submit(click);
+ await x.admin.pair.handlers.click();const initialDeadline=pairs[0].deadline;
+ t.mock.timers.tick(1000);assert.equal(x.admin.form.hidden,true);assert.equal(x.area.hidden,true);
+ x.ui.input.value='stale draft';await x.ui.form.handlers.submit(click);assert.equal(asks,0);
+ await x.admin.pair.handlers.click();assert.equal(pairs[1].deadline,initialDeadline);assert.equal(pairs[1].bearer,pairs[0].bearer);
+ t.mock.timers.tick(2000);assert.equal(x.admin.form.hidden,false);assert.equal(x.area.hidden,true);assert.equal(x.admin.pair.hidden,true);
+ const before=reads;await x.admin.pair.handlers.click();x.ui.refresh.handlers.click();await flush();assert.equal(reads,before);assert.ok(ended>=2);
+});
+
+test('expired proof in a suspended timer cannot render an in-flight stale response',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:NOW});
+ const x=fixture();let resolveRead,ended=0;
+ mountAdminEntry(x.doc,new URL('https://crew.example/admin'),async (_m,_p,_s,receive)=>{
+  receive('fixture.bearer');return {kind:'accepted',expiresInSeconds:60};
+ },{pairOwner:async()=>({proof:'fixture.proof',expiresAt:Date.now()+1000}),
+ connectMailbox(){return {read:()=>new Promise(resolve=>{resolveRead=resolve;}),end(){ended++;}};}});
+ x.admin.code.value='fixture';await x.admin.form.handlers.submit(click);
+ const pending=x.admin.pair.handlers.click();await flush();
+ t.mock.timers.setTime(NOW.getTime()+2000); // timers are not executed by setTime
+ resolveRead({kind:'ready',data:{state:'answered',receipt:'synthetic-receipt',question:'secret question',answer:'secret answer',askedAt:NOW.toISOString(),answeredAt:NOW.toISOString()}});
+ await pending;
+ assert.equal(x.ui.question.textContent,'');assert.equal(x.ui.answer.textContent,'');assert.equal(x.area.hidden,true);
+ assert.equal(x.admin.form.hidden,true);assert.equal(x.admin.pair.hidden,false);assert.ok(ended);
+ x.admin.end.handlers.click();
+});
+
+test('server denial cannot authorize re-confirm using a possibly revoked bearer',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:NOW});
+ const x=fixture();let pairs=0;
+ mountAdminEntry(x.doc,new URL('https://crew.example/admin'),async (_m,_p,_s,receive)=>{
+  receive('fixture.bearer');return {kind:'accepted',expiresInSeconds:60};
+ },{pairOwner:async()=>{pairs++;return {proof:'fixture.proof',expiresAt:Date.now()+1000};},
+ connectMailbox:()=>({read:async()=>({kind:'denied'}),end(){}})});
+ x.admin.code.value='fixture';await x.admin.form.handlers.submit(click);await x.admin.pair.handlers.click();
+ assert.equal(x.admin.form.hidden,false);assert.equal(x.admin.pair.hidden,true);
+ assert.equal(x.area.hidden,true);assert.match(x.admin.status.textContent,/Sign in again/);
+ await x.admin.pair.handlers.click();assert.equal(pairs,1);
+});
+
+test('old in-flight GET cannot overwrite a fresh owner-confirmed GET',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:NOW});
+ const x=fixture();let oldResolve,attempt=0;
+ const row=answer=>({kind:'ready',data:{state:'answered',receipt:'synthetic-receipt',question:'same fixture question',answer,askedAt:NOW.toISOString(),answeredAt:NOW.toISOString()}});
+ mountAdminEntry(x.doc,new URL('https://crew.example/admin'),async (_m,_p,_s,receive)=>{
+  receive('fixture.bearer');return {kind:'accepted',expiresInSeconds:60};
+ },{pairOwner:async()=>({proof:'fixture.proof.'+(++attempt),expiresAt:Date.now()+1000}),
+ connectMailbox(){return attempt===1?{read:()=>new Promise(resolve=>oldResolve=resolve),end(){}}:{read:async()=>row('Fresh reply'),end(){}};}});
+ x.admin.code.value='fixture';await x.admin.form.handlers.submit(click);
+ const first=x.admin.pair.handlers.click();await flush();
+ t.mock.timers.tick(1000);assert.equal(x.area.hidden,true);
+ await x.admin.pair.handlers.click();assert.equal(x.ui.answer.textContent,'Fresh reply');
+ oldResolve(row('Stale old reply'));await first;
+ assert.equal(x.ui.answer.textContent,'Fresh reply');x.admin.end.handlers.click();
 });

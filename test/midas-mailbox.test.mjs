@@ -486,7 +486,8 @@ test('the answered view disappears on owner-proof expiry without waiting for adm
   assert.equal(area.hidden,true);
   assert.equal(ui.answer.textContent,'');
   assert.equal(ui.question.textContent,'');
-  assert.equal(admin.form.hidden,false);
+  assert.equal(admin.form.hidden,true);
+  assert.equal(admin.pair.hidden,false);
 });
 
 test('an answered view is revalidated and clears if its owner proof is revoked',async t=>{
