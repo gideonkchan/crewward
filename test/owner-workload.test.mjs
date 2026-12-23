@@ -139,3 +139,47 @@ test('visible summary needs no correction; viewport offsets and tiny heights use
  const tiny=focusFixture({left:30,right:290,top:140,bottom:280},{offsetLeft:0,offsetTop:100,width:320,height:100});
  tiny.fire('focus');tiny.flush();assert.deepEqual(tiny.calls,[{left:0,top:32,behavior:'instant'}]);
 });
+
+import {recordedQueueCandidates} from '../site/owner-workload.mjs';
+const readyCandidate=(title,owner='Owner',extra={})=>({title,owner,doneWhen:'Exact proof',nextAction:'Inspect evidence',status:'open',handoff:null,dueDate:'',...extra});
+test('candidate projection is conservative, mutually exclusive and does not infer live readiness',()=>{
+ const list=[
+   readyCandidate('One'),readyCandidate('Two'),
+   readyCandidate('Waiting','Owner',{status:'blocked',handoff:{to:'Other'}}),
+   readyCandidate('Transfer','Owner',{handoff:{to:'Other'}}),
+   readyCandidate('Missing','Owner',{nextAction:'  '}),
+   readyCandidate('Duplicate'),readyCandidate(' Ｄuplicate ','Other'),
+   readyCandidate('Completed','Historical',{status:'done'}),
+   readyCandidate('Unknown','Owner',{status:'missing'}),
+   readyCandidate('Different case','owner'),
+ ];
+ const {counts,byOwner}=recordedQueueCandidates(list);
+ assert.deepEqual(counts,{candidate:3,waiting:1,handoff:1,incomplete:1,duplicate:2,unknown:1,done:1});
+ assert.equal(Object.values(counts).reduce((a,b)=>a+b),list.length);
+ assert.deepEqual(byOwner.get('Owner'),{candidate:2,unfinished:7,done:0});
+ assert.deepEqual(byOwner.get('owner'),{candidate:1,unfinished:1,done:0});
+ assert.deepEqual(byOwner.get('Historical'),{candidate:0,unfinished:0,done:1});
+ assert.equal(byOwner.has('Never recorded'),false);
+ assert.equal(recordedQueueCandidates([]).byOwner.size,0);
+});
+test('candidate target changes only planning assessment, recounts on task changes and scrubs old views',()=>{
+ const section=new E('section'),view=mountOwnerWorkload(section,doc());
+ const target=find(section,'name','queue-candidate-target');
+ assert.equal(target.value,'5');
+ view.render([readyCandidate('One','Synthetic owner'),readyCandidate('Two','Synthetic owner'),
+  readyCandidate('Only done','Historical owner',{status:'done'})],today);
+ assert.ok(find(section,'textContent','2 recorded candidates / target 5 · Short by 3 candidates; check actual readiness separately.'));
+ const old=find(section,'textContent','Synthetic owner');
+ assert.ok(find(section,'textContent','2 recorded queue candidates · verified readiness unknown'));
+ assert.ok(find(section,'textContent','Completed records only · no unfinished records; actual workload unknown.'));
+ target.value='2';target.dispatch('change');
+ assert.ok(find(section,'textContent','2 recorded candidates / target 2 · Recorded candidate count meets target; readiness not verified.'));
+ target.value='11';target.dispatch('change');assert.ok(find(section,'textContent','Choose a target from 1 to 10.'));
+ target.value='2';view.render([readyCandidate('One','New owner')],today);
+ assert.equal(old.textContent,'');assert.ok(find(section,'textContent','1 recorded candidate / target 2 · Short by 1 candidate; check actual readiness separately.'));
+ view.render(null,today);assert.equal(target.disabled,true);assert.ok(find(section,'textContent','Candidate count unavailable.'));
+ view.render([],today);assert.equal(target.disabled,false);assert.ok(find(section,'textContent','No recorded owner labels. Workload and eligibility of actual agents are unknown.'));
+ const latest=find(section,'textContent','No recorded owner labels. Workload and eligibility of actual agents are unknown.');
+ view.dispose();assert.equal(target.value,'');assert.equal(target.disabled,true);assert.equal(latest.textContent,'');
+ target.value='1';target.dispatch('change');assert.equal(find(section,'textContent','0 recorded candidates / target 1 · Short by 1 candidate; check actual readiness separately.'),undefined);
+});
