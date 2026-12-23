@@ -24,7 +24,7 @@ function textBlock(doc, value) {
 }
 
 /** Mounted only inside the signed-in workspace. No persistence, network, or sample data. */
-export function mountPrivateMeetings(root, doc, onRecorded) {
+export function mountPrivateMeetings(root, doc, onRecorded, attachProgress) {
   const section = element(doc, 'section');
   section.setAttribute('aria-label', 'Agents’ Meeting');
   const title = element(doc, 'h2', 'Agents’ Meeting');
@@ -102,6 +102,7 @@ export function mountPrivateMeetings(root, doc, onRecorded) {
         prepare.addEventListener('click',open);
         followUpListeners.push([prepare,open]);
         article.append(prepare,feedback);
+        attachProgress?.(article,meetingNumber);
       }
     }
     for (const [caption, value] of [['Detailed recap',data.recap],['Transcript',data.transcript]]) {

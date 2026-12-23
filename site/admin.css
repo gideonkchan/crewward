@@ -73,3 +73,13 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 .cw-agenda-prep .cw-agenda-actions {display:flex;flex-wrap:wrap;gap:16px;align-items:center;min-inline-size:0}
 .cw-agenda-prep .cw-agenda-review:not([hidden]) {display:grid;gap:16px;min-inline-size:0}
 .cw-agenda-prep .cw-agenda-choice-preview {overflow-wrap:anywhere;white-space:normal;min-inline-size:0}
+
+
+/* Linked meeting actions: wrap even unbroken titles and preserve the full focus ring. */
+.cw-meeting-progress {display:grid;gap:16px;min-inline-size:0;padding:8px;margin-block:8px;overflow-wrap:anywhere}
+.cw-meeting-progress :is(h4,p,details,ol) {margin-block:0}
+.cw-meeting-progress ol {display:grid;gap:16px;padding-inline-start:0;list-style:none}
+.cw-meeting-progress ol li {display:grid;gap:12px;min-inline-size:0;padding:8px}
+.cw-meeting-progress button {margin:0;max-width:100%;min-inline-size:0;overflow-wrap:anywhere;justify-self:start}
+
+.cw-meeting-progress .cw-linked-task-title {font-weight:700;overflow-wrap:anywhere;min-inline-size:0}

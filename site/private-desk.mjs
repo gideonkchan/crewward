@@ -13,6 +13,7 @@ import {createHandoffDrafts} from './handoff-drafts.mjs';
 import {mountPrivateMeetings} from './private-meetings.mjs';
 import {mountTaskBackup} from './task-backup-view.mjs';
 import {mountMeetingAgenda} from './meeting-agenda.mjs';
+import {mountMeetingProgress} from './meeting-progress.mjs';
 import {mountUsageOverheadView} from './usage-overhead-view.mjs';
 
 const completedWithoutEvidence=task=>task.status==='done'&&!task.evidenceUrl;
@@ -42,10 +43,13 @@ export function mountPrivateDesk(root, doc) {
   const onboarding=node('div');
   const overview=node('section'), work=node('section'), meetings=node('section'), connections=node('section'), usage=node('section');
   const sections={overview,work,meetings,connections,usage};
-  registerMeetingFollowUp(meetings,prepareMeetingFollowUp,()=>{meetingAgenda.dispose();setTaskSource();meetingSources.clear();});
+  registerMeetingFollowUp(meetings,prepareMeetingFollowUp,()=>{
+    meetingAgenda.dispose();meetingProgress.dispose();setTaskSource();meetingSources.clear();
+  });
   const navBtns=new Map();
   const handoffDrafts=createHandoffDrafts();
   const meetingAgenda=mountMeetingAgenda(meetings,doc);
+  const meetingProgress=mountMeetingProgress(doc,openLinkedTask,clearRenderedMeetingText);
   function show(name){
     for(const [id,section] of Object.entries(sections)){
       section.hidden=id!==name;
@@ -123,6 +127,11 @@ export function mountPrivateDesk(root, doc) {
   function openSection(name, focus) {
     show(name);
     (focus?.()??navBtns.get(name)).focus();
+  }
+  function openLinkedTask(id,number){
+    const source=meetingSources.get(id);
+    if(disposed||source?.number!==number||source.heading.isConnected===false||!inbox.list().some(task=>task.id===id))return;
+    filter.value='all';render();openSection('work',()=>taskHeadings.get(id));
   }
   function showMeeting(meeting) {
     registerMeetingOverview(meetings,latestMeeting);
@@ -251,6 +260,7 @@ export function mountPrivateDesk(root, doc) {
     const list=inbox.list().sort((a,b)=>Number(Boolean(overdue(b)))-Number(Boolean(overdue(a)))||
       (a.dueDate||'9999-99-99').localeCompare(b.dueDate||'9999-99-99'));
     meetingAgenda.render(list);
+    meetingProgress.render(list,meetingSources);
     count.textContent=`${list.filter(x=>x.status!=='done').length} unfinished · ${list.filter(x=>x.handoff).length} awaiting handoff · ${list.filter(overdue).length} overdue`;
     const completionCount=list.filter(completedWithoutEvidence).length+' completed without an evidence link';
     if(evidenceCount.textContent!==completionCount) evidenceCount.textContent=completionCount;
@@ -451,7 +461,8 @@ export function mountPrivateDesk(root, doc) {
     latestRecordedMeeting=meeting;
     const snapshot=overviewSession.replace(overviewSession.read(),{tasks:inbox.list(),meeting});
     showMeeting(snapshot?.meeting);
-  });
+    meetingProgress.render(inbox.list(),meetingSources);
+  },meetingProgress.attach);
   root.replaceChildren(heading,note,onboarding,nav,status,overview,work,meetings,connections,usage);
   show('overview');render();heading.focus();
   doc.addEventListener?.('visibilitychange',onVisible);
