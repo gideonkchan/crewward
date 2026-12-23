@@ -1,10 +1,6 @@
-const GATEWAY = 'https://www.midasapp.ai';
-const ENDPOINT = /^https:\/\/www\.midasapp\.ai\/api\/site-data\/[A-Za-z0-9_-]{8,64}$/;
+import {rememberMidasStaff, trustedStaffSessionUrl} from './midas-build-policy.mjs';
 
-export function staffSessionUrl(meta) {
-  if (typeof meta !== 'string' || meta.trim() !== meta || !ENDPOINT.test(meta) || !meta.startsWith(GATEWAY + '/')) return null;
-  return meta + '/session';
-}
+export const staffSessionUrl = trustedStaffSessionUrl;
 
 export async function checkAdminCode(meta, code, send = globalThis.fetch, receiveSession) {
   const url = staffSessionUrl(meta);
@@ -24,8 +20,12 @@ export async function checkAdminCode(meta, code, send = globalThis.fetch, receiv
     if (typeof received.token !== 'string' || !received.token || !Number.isSafeInteger(received.expiresInSeconds) || received.expiresInSeconds < 1) return {kind:'unavailable'};
     // Return only the sign-in receipt. The inline client may receive the session
     // in memory for the server-authorized mailbox; callers without it discard the bearer.
-    if (typeof receiveSession === 'function') receiveSession(received.token);
-    return {kind:'accepted',expiresInSeconds:Math.min(received.expiresInSeconds,1800)};
+    const expiresInSeconds = Math.min(received.expiresInSeconds,1800);
+    if (typeof receiveSession === 'function') {
+      if (!(await rememberMidasStaff(meta,received.token,expiresInSeconds))) return {kind:'unavailable'};
+      receiveSession(received.token);
+    }
+    return {kind:'accepted',expiresInSeconds};
   } catch {
     return {kind:'unavailable'};
   }

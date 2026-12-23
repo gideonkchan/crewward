@@ -2,7 +2,7 @@ import {staffSessionUrl} from './midas-admin.mjs';
 import {createMailboxSession} from './midas-mailbox.mjs';
 import {prototypePairOwner,PairingAccessError} from './owner-pairing-prototype.mjs';
 
-const MIDAS_ORIGIN = 'https://www.midasapp.ai';
+import {midasBuild, hasMidasStaff, rememberMidasProof, hasMidasProof} from './midas-build-policy.mjs';
 const MAX_RECEIPT_BYTES = 8192;
 const MAX_CLOCK_WINDOW = 300_000;
 const MAX_PRESENTATION = 120_000;
@@ -50,10 +50,8 @@ async function ownerReceipt(response, now) {
 
 export function buildOwnerMailboxAdapters({enabled,origin,send=globalThis.fetch,view=globalThis.window,
  crypto=globalThis.crypto,now=Date.now,schedule=setTimeout,cancel=clearTimeout}={}) {
-  // The existing staff sign-in and mailbox trust exactly this Midas gateway.
-  // Alternate hosts are not allowed by a query parameter, build string or metadata.
-  if (enabled !== 'true' || origin !== MIDAS_ORIGIN || typeof send !== 'function') return undefined;
-  const redeemUrl = MIDAS_ORIGIN+'/api/crewward/redeem';
+  if (enabled !== 'true' || !midasBuild || origin !== midasBuild.origin || typeof send !== 'function') return undefined;
+  const redeemUrl = origin+'/api/crewward/redeem';
   const post = (url,body,headers,signal) => send(url,{
     method:'POST',body:JSON.stringify(body),headers:{'content-type':'application/json',...headers},
     signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
@@ -63,10 +61,10 @@ export function buildOwnerMailboxAdapters({enabled,origin,send=globalThis.fetch,
       if (!staffSessionUrl(endpoint) || typeof bearer !== 'string' || !TOKEN.test(bearer))
         throw Error('Owner pairing unavailable');
       const pair = prototypePairOwner({
-        midasOrigin:MIDAS_ORIGIN,view,crypto,now,schedule,cancel,
+        midasOrigin:origin,view,crypto,now,schedule,cancel,
         externalDeadline:()=>Number.isFinite(deadline)?deadline:Infinity,
         begin:async ({nonce,bearer:session,signal})=>{
-          if (!NONCE.test(nonce)) throw Error('Owner pairing unavailable');
+          if (!NONCE.test(nonce) || !(await hasMidasStaff(endpoint,session)) || signal.aborted) throw Error('Owner pairing unavailable');
           const r=await post(endpoint+'/crewward-pairing',{nonce},{authorization:'Bearer '+session},signal);
           rejectDefiniteAccess(r);
           if (r.status !== 204 || r.redirected) throw Error('Owner pairing unavailable');
@@ -76,8 +74,17 @@ export function buildOwnerMailboxAdapters({enabled,origin,send=globalThis.fetch,
         },
       });
       if (!pair) throw Error('Owner pairing unavailable');
-      return pair({bearer,signal});
+      const receipt = await pair({bearer,signal});
+      if (!(await rememberMidasProof(endpoint,bearer,receipt)) || signal?.aborted) throw Error('Owner pairing unavailable');
+      return receipt;
     },
-    connectMailbox:(endpoint,bearer,ownerProof)=>createMailboxSession(endpoint,bearer,ownerProof,send),
+    connectMailbox:(endpoint,bearer,ownerProof)=>createMailboxSession(endpoint,bearer,ownerProof,
+      async (url,options)=>{
+        if (url !== endpoint+'/crewward-mailbox' ||
+            !(await hasMidasProof(endpoint,bearer,ownerProof)) || options.signal.aborted) {
+          return new Response(null,{status:403});
+        }
+        return send(url,options);
+      }),
   };
 }
