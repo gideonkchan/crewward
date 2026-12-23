@@ -83,3 +83,13 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 .cw-meeting-progress button {margin:0;max-width:100%;min-inline-size:0;overflow-wrap:anywhere;justify-self:start}
 
 .cw-meeting-progress .cw-linked-task-title {font-weight:700;overflow-wrap:anywhere;min-inline-size:0}
+
+/* Reviewable manual packet: spacing exceeds the seven-pixel focus ring. */
+.cw-desk .cw-handoff-packet {padding:8px;margin-block:8px;min-inline-size:0;overflow-wrap:anywhere}
+.cw-handoff-packet-body {display:grid;gap:16px;min-inline-size:0;padding:8px;margin-top:8px}
+.cw-handoff-packet-body :is(p,button) {margin:0}
+.cw-desk .cw-handoff-packet-body label:not([hidden]) {display:grid;gap:12px;min-inline-size:0}
+.cw-desk .cw-handoff-packet-body label:has(input):not([hidden]) {display:flex;gap:12px;align-items:center}
+.cw-desk .cw-handoff-packet-body input {flex-shrink:0}
+.cw-handoff-packet-body textarea {width:100%;min-inline-size:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.cw-handoff-packet-body button {justify-self:start}

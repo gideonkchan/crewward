@@ -10,6 +10,7 @@ import {clearRenderedMeetingText,registerMeetingOverview} from './private-meetin
 import {mountWorkStatusNow,replaceStatusText,reportLifetimeMs,summarizeWorkStatus,workStateLabel} from './work-status-now.mjs';
 import {createWorkInbox} from './work-inbox.mjs';
 import {createHandoffDrafts} from './handoff-drafts.mjs';
+import {mountHandoffPacket} from './handoff-packet.mjs';
 import {mountPrivateMeetings} from './private-meetings.mjs';
 import {mountTaskBackup} from './task-backup-view.mjs';
 import {mountMeetingAgenda} from './meeting-agenda.mjs';
@@ -30,6 +31,8 @@ export function mountPrivateDesk(root, doc) {
   const closureDrafts=new Map();
   const closureViews=[];
   const clearClosureViews=()=>{for(const view of closureViews.splice(0))view.dispose();};
+  const packetViews=[];
+  const clearPacketViews=()=>{for(const view of packetViews.splice(0))view.dispose();};
   let disposed=false;
   let latestRecordedMeeting;
   const node=(tag,text)=>{const el=doc.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
@@ -289,7 +292,7 @@ export function mountPrivateDesk(root, doc) {
     else if (!snapshot.tasks.some(task=>task.status!=='done')) ownerSummary.textContent='No unfinished tasks in this session.';
     showMeeting(snapshot?.meeting);
     taskHeadings=new Map();clearActivityRows();
-    clearClosureViews();clearManagerDraftViews();
+    clearClosureViews();clearManagerDraftViews();clearPacketViews();
     rows.replaceChildren();
     const shown=list.filter(x=>filter.value==='all'||(filter.value==='handoff'?x.handoff:
       filter.value==='completion-no-evidence'?completedWithoutEvidence(x):x.status===filter.value));
@@ -356,6 +359,7 @@ export function mountPrivateDesk(root, doc) {
       if(task.handoff){
         card.append(node('p',`Handoff proposed to ${task.handoff.to}. ${task.owner} remains responsible until accepted.`));
         if(task.handoff.note)card.append(node('p',task.handoff.note));
+        const packetView=mountHandoffPacket(task,{node,button});packetViews.push(packetView);card.append(packetView.details);
         const gate=field('Type the recipient name to record their decision','recipient',{maxLength:80});
         const decisionFeedback=node('div');
         // Include the desk's 3px outline and 4px outline offset in the reveal.
@@ -473,7 +477,7 @@ export function mountPrivateDesk(root, doc) {
     try { closeRoleRoster(); } finally {
       try { waitingDigestView.dispose(); } finally { usageView.dispose(); }
     }
-    managerDrafts.clear();clearManagerDraftViews();closeBackup();
+    managerDrafts.clear();clearManagerDraftViews();clearPacketViews();closeBackup();
     doc.removeEventListener?.('visibilitychange',onVisible);
     clearClosureViews();closureDrafts.clear();
     clearTimeout(activityTimer);clearActivityRows();activityReports.clear();workStatusView.dispose();

@@ -161,3 +161,16 @@ The owner overview shows up to five unfinished items, placing waiting work and p
 Use non-sensitive entries. In **Work inbox → Back up unfinished tasks**, review and download a JSON planning copy before signing out, then restore it after signing into a new, empty desk. Restore never overwrites existing work. The file excludes completed tasks, evidence URLs, handoffs, meeting notes, message drafts, and activity reports. It contains your task text and is not encrypted. Keep it private. Nothing is uploaded or automatically stored.
 
 Live pilot records are kept in memory only: signing out, session expiry, closing this page, or reloading removes them. Nothing is saved to guest data, the browser’s persistent storage, or a server. No Codex or Claude connections are made. A task can prepare a question locally for you to review and paste into your existing Codex Manager conversation. It does not automatically send, copy, or add evidence. The public demo remains separate from the signed-in desk.
+
+### Prepare a handoff packet (signed-in pilot)
+
+Propose a handoff in the Work inbox, then open **Prepare handoff packet**.
+The packet includes the recorded current owner, proposed recipient, done
+condition, next step, note and due date (date only, not an inferred UTC
+deadline). Nothing is sent. Review before copying into the named
+recipient's existing authorized conversation. Evidence links are omitted
+by default; optional links must be HTTPS without credentials, query or
+fragment and remain unverified. Any inbox re-render clears prepared
+packets, including changes to the handoff or work state. Ending the
+session clears retained packet controls. The existing manual acceptance
+and return controls are unchanged; acceptance is not completion.
