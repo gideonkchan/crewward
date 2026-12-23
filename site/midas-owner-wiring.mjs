@@ -57,7 +57,7 @@ export function buildOwnerMailboxAdapters({enabled,origin,send=globalThis.fetch,
     signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
   });
   return {
-    async pairOwner({endpoint,bearer,signal,deadline}={}) {
+    async pairOwner({endpoint,bearer,signal,deadline,onRequestCode}={}) {
       if (!staffSessionUrl(endpoint) || typeof bearer !== 'string' || !TOKEN.test(bearer))
         throw Error('Owner pairing unavailable');
       const pair = prototypePairOwner({
@@ -74,7 +74,7 @@ export function buildOwnerMailboxAdapters({enabled,origin,send=globalThis.fetch,
         },
       });
       if (!pair) throw Error('Owner pairing unavailable');
-      const receipt = await pair({bearer,signal});
+      const receipt = await pair({bearer,signal,onRequestCode});
       if (!(await rememberMidasProof(endpoint,bearer,receipt)) || signal?.aborted) throw Error('Owner pairing unavailable');
       return receipt;
     },
