@@ -5,6 +5,7 @@ import {PROVIDERS,MAX_ROLES,CAPABILITIES,AVAILABILITY,cleanRole,cleanImportedRol
 import {mountRoleImport} from './role-import.mjs';
 import {mountRoleBackup} from './role-backup-view.mjs';
 import {validateRosterSnapshot} from './role-backup.mjs';
+import {projectRoleFinder} from './role-find.mjs';
 const emptyDetails=()=>({team:'',managerId:null,backupId:null,capability:'unknown',availability:'unknown'});
 // These are locally recorded relationships and categories, never authenticated
 // identity, upstream permissions, provider health or verified reporting lines.
@@ -66,6 +67,26 @@ export function mountRoleRoster(root,doc){
  const status=node('p');status.setAttribute('role','status');
  const count=node('p');count.setAttribute('aria-live','polite');
  const rows=node('ul');rows.className='cw-role-lines';
+ const finder=node('section');finder.className='cw-role-review';finder.setAttribute('aria-label','Find recorded roles');
+ finder.append(node('h4','Find recorded roles'),node('p','Find role/team labels and review recorded session setup gaps. Filters never connect or verify a provider.'));
+ const query=node('input');query.type='search';query.name='roster-find';query.maxLength=80;query.autocomplete='off';
+ const findLabel=node('label','Find by role or team label');findLabel.append(query);finder.append(findLabel);
+ const filter=(name,label,values)=>{const wrap=node('label',label),control=node('select');control.name=name;control.autocomplete='off';
+  const all=node('option','All');all.value='';control.append(all);
+  for(const [value,caption] of values){const item=node('option',caption);item.value=value;control.append(item);}
+  wrap.append(control);finder.append(wrap);return control;};
+ const findProvider=filter('roster-find-provider','Provider',PROVIDERS.map(p=>[p,p]));
+ const findCapability=filter('roster-find-capability','Capability',Object.entries({unknown:'Unknown',build:'Build / code',review:'Review / QA',research:'Research',coordination:'Coordination',content:'Content',other:'Other'}));
+ const findAvailability=filter('roster-find-availability','Recorded availability',Object.entries({unknown:'Unknown','manual-available':'Available','setup-needed':'Setup needed',unavailable:'Unavailable'}));
+ const resetFinder=node('button','Clear role filters');resetFinder.type='button';finder.append(resetFinder);
+ const matchCount=node('p');matchCount.setAttribute('role','status');finder.append(matchCount);
+ const availabilityCount=node('p');finder.append(availabilityCount);
+ const filters=[query,findProvider,findCapability,findAvailability,resetFinder];
+ function clearFilters(){for(const control of filters.slice(0,4))control.value='';}
+ function refreshFinder(){if(!disposed)renderRows();}
+ query.addEventListener('input',refreshFinder);
+ for(const control of filters.slice(1,4))control.addEventListener('change',refreshFinder);
+ resetFinder.addEventListener('click',()=>{if(disposed)return;clearFilters();renderRows();query.focus();});
  const editor=node('section');editor.className='cw-role-review';editor.hidden=true;
  const editorHeading=node('h4','Edit recorded role details');
  const editorNote=node('p','Record optional non-sensitive team labels, exact recorded role relationships, a capability category and your understanding of provider session availability. Unknown is the default. These do not verify identity, connection, activity or permissions, change any task owner, or send a message.');
@@ -128,8 +149,8 @@ export function mountRoleRoster(root,doc){
    return true;
   },
  });
- section.append(status,count,rows,editor,review);root.append(section);
- for(const control of [name,provider,add,team,manager,backup,capability,availability,save,cancelEdit,output,selectText,clearGuide])keepMeetingFocusVisible(control,()=>disposed);
+ section.append(status,count,finder,rows,editor,review);root.append(section);
+ for(const control of [name,provider,add,team,manager,backup,capability,availability,save,cancelEdit,output,selectText,clearGuide,...filters])keepMeetingFocusVisible(control,()=>disposed);
  function referenceOptions(control,previous){
   scrubChoices(control);
   const none=node('option','Not recorded / unknown');none.value='';control.append(none);
@@ -163,12 +184,12 @@ export function mountRoleRoster(root,doc){
     'manager-cycle':'That reporting line would create a cycle. Choose a different manager role.','invalid-category':'Choose a recorded category or unknown.'})[result.code]??'Check the recorded role details.';
    return;
   }
-  roles.set(id,{...roles.get(id),...result.details});clearEditor();render();roleHeadings.get(id)?.focus();
+  roles.set(id,{...roles.get(id),...result.details});clearEditor();render();(roleHeadings.get(id)??query).focus();
   status.textContent='Role details recorded for this session. No connection or permission was verified.';
  }
  function cancelDetails(){
   if(disposed||editingId===null)return;
-  const id=editingId;clearEditor();roleHeadings.get(id)?.focus();status.textContent='Unsaved role details cleared.';
+  const id=editingId;clearEditor();(roleHeadings.get(id)??query).focus();status.textContent='Unsaved role details cleared.';
  }
  edit.addEventListener('submit',saveDetails);cancelEdit.addEventListener('click',cancelDetails);
  function clearDraft(){preparedId=null;output.value='';review.hidden=true;}
@@ -179,9 +200,16 @@ export function mountRoleRoster(root,doc){
  }
  function render(){
   bulk.invalidate();rosterBackup.invalidate();
+  renderRows();
+  setText(count,roles.size+' of '+MAX_ROLES+' manual roles recorded.');
+  refreshReferences();
+  add.disabled=roles.size>=MAX_ROLES;
+ }
+ function renderRows(){
+  const view=projectRoleFinder(roles,{query:query.value,provider:findProvider.value,capability:findCapability.value,availability:findAvailability.value});
   scrubRows();
   const version=generation;
-  for(const [id,role] of roles){
+  for(const [id,role] of view.rows){
    const row=node('li');row.className='cw-role-row';
    const heading=node('h4',role.name);heading.id='cw-roster-role-'+id;heading.dir='auto';heading.tabIndex=-1;roleHeadings.set(id,heading);
    const label=node('p',role.provider+' — Manual only / not connected');
@@ -214,9 +242,8 @@ export function mountRoleRoster(root,doc){
    const actions=node('div');actions.className='cw-role-actions';actions.append(modify,prepare,remove);
    row.append(heading,label,...details,actions);rows.append(row);
   }
-  setText(count,roles.size+' of '+MAX_ROLES+' manual roles recorded.');
-  refreshReferences();
-  add.disabled=roles.size>=MAX_ROLES;
+  setText(matchCount,'Showing '+view.rows.length+' of '+roles.size+' recorded roles.'+(roles.size&&!view.rows.length?' No matches. Clear or change filters.':''));
+  const t=view.totals;setText(availabilityCount,'Entire roster (operator-recorded, not live): '+t['manual-available']+' session available; '+t['setup-needed']+' setup needed; '+t.unavailable+' unavailable; '+t.unknown+' unknown.');
  }
  function submit(event){
   event.preventDefault();
@@ -233,6 +260,7 @@ export function mountRoleRoster(root,doc){
   try { rosterBackup.dispose(); } finally {
   try { bulk.dispose(); } finally { roles.clear();clearEditor();clearDraft();scrubRows();name.value='';provider.value='';name.disabled=provider.disabled=add.disabled=selectText.disabled=clearGuide.disabled=true;
   for(const control of [team,manager,backup,capability,availability,save,cancelEdit])control.disabled=true;
+  clearFilters();for(const control of filters)control.disabled=true;query.removeEventListener('input',refreshFinder);for(const control of filters.slice(1,4))control.removeEventListener('change',refreshFinder);setText(matchCount,'');setText(availabilityCount,'');
   setText(count,'');setText(status,'');form.removeEventListener('submit',submit);edit.removeEventListener('submit',saveDetails);cancelEdit.removeEventListener('click',cancelDetails);
   }
   }
