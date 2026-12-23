@@ -459,14 +459,15 @@ export function mountPrivateDesk(root, doc) {
   return ()=>{try { closeMeetings?.(); } finally {
     disposed=true;
     // Clear both private owner tools even if one cleanup throws.
-    try { waitingDigestView.dispose(); } finally { usageView.dispose(); }
+    try { closeRoleRoster(); } finally {
+      try { waitingDigestView.dispose(); } finally { usageView.dispose(); }
+    }
     managerDrafts.clear();clearManagerDraftViews();closeBackup();
     doc.removeEventListener?.('visibilitychange',onVisible);
     clearClosureViews();closureDrafts.clear();
     clearTimeout(activityTimer);clearActivityRows();activityReports.clear();workStatusView.dispose();
     handoffDrafts.dispose();
     ownerWorkloadView.dispose();
-    closeRoleRoster();
     latestRecordedMeeting=undefined;overviewSession.end();inbox.dispose();root.replaceChildren();
   }};
 }
