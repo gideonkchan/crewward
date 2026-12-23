@@ -32,9 +32,9 @@ function role(q,label){
 }
 test('manual provider labels and exact role guidance only after explicit choice',()=>{
  const q=fixture();
- assert.equal(q.out.value,'');assert.ok(control(q.root,'0 of 40 manual roles recorded.'));
+ assert.equal(q.out.value,'');assert.ok(control(q.root,'0 of 100 manual roles recorded.'));
  add(q,'[Lab] Codex Manager','Codex');add(q,'[Lab] CA','Claude');add(q,'Muse','Other');
- assert.ok(control(q.root,'3 of 40 manual roles recorded.'));
+ assert.ok(control(q.root,'3 of 100 manual roles recorded.'));
  assert.equal(q.name.value,'');assert.equal(q.provider.value,'');assert.equal(q.out.value,'');
  for(const [label,provider] of [['[Lab] Codex Manager','Codex'],['[Lab] CA','Claude'],['Muse','Other']]){
   const row=role(q,label),btn=control(row,'Prepare manual guidance');
@@ -53,14 +53,17 @@ test('duplicate labels are refused, invalid providers/addresses/URLs/token-like 
  add(q,'[Lab] Codex Manager');
  for(const v of ['[lab] codex manager','  [Lab]  Codex Manager  ','https://evil.test','example.com','user@example.test','ghp_123abc','sk-abc','www.site.test','<script>'])add(q,v);
  add(q,'Different','External URL');
- assert.ok(control(q.root,'1 of 40 manual roles recorded.'));
+ assert.ok(control(q.root,'1 of 100 manual roles recorded.'));
  assert.equal(q.out.value,'');
  add(q,'顧問','Other');assert.ok(role(q,'顧問'));
+ add(q,'Research/Exploration','Codex');assert.ok(role(q,'Research/Exploration'));
+ add(q,'QA.Review','Claude');assert.ok(role(q,'QA.Review'));
+ for(const invalid of ['//example.test','Research//Exploration','/Research','Research/','../role','example.foo/path']){add(q,invalid);assert.equal(role(q,invalid),undefined);}
 });
 test('limit, remove invalidates only relevant guide, stale row handlers and retained fields are scrubbed',()=>{
  const q=fixture();
- for(let i=1;i<=40;i++)add(q,'Role '+i);
- add(q,'Role 41');assert.ok(control(q.root,'40 of 40 manual roles recorded.'));assert.equal(role(q,'Role 41'),undefined);
+ for(let i=1;i<=100;i++)add(q,'Role '+i);
+ add(q,'Role 101');assert.ok(control(q.root,'100 of 100 manual roles recorded.'));assert.equal(role(q,'Role 101'),undefined);
  const old=role(q,'Role 2'),oldButton=control(old,'Prepare manual guidance'),oldHeading=control(old,'Role 2');
  control(role(q,'Role 1'),'Prepare manual guidance').dispatch('click');const draft=q.out.value;
  control(role(q,'Role 3'),'Remove role').dispatch('click');
