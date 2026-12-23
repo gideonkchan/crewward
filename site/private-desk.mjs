@@ -6,18 +6,18 @@ import {makeManagerQuestion} from './manager-question.mjs';
 import {prioritizeOwnerActions} from './owner-overview.mjs';
 import {mountOwnerWorkload} from './owner-workload.mjs';
 import {clearRenderedMeetingText,registerMeetingOverview} from './private-meetings.mjs';
-import {classifyOccurrence} from './occurrence-status.mjs';
+import {mountWorkStatusNow,replaceStatusText,reportLifetimeMs,summarizeWorkStatus,workStateLabel} from './work-status-now.mjs';
 import {createWorkInbox} from './work-inbox.mjs';
 import {createHandoffDrafts} from './handoff-drafts.mjs';
 import {mountPrivateMeetings} from './private-meetings.mjs';
 import {mountTaskBackup} from './task-backup-view.mjs';
 import {mountMeetingAgenda} from './meeting-agenda.mjs';
+import {mountUsageOverheadView} from './usage-overhead-view.mjs';
 
 const completedWithoutEvidence=task=>task.status==='done'&&!task.evidenceUrl;
 const stateNames = {open:'Open tasks',blocked:'Waiting',done:'Done'};
-const reportLifetimeMs = 5 * 60 * 1000;
 const failures = {'task-done':'Reopen completed work before changing it.','handoff-pending':'Resolve the handoff before changing this task.','stale-version':'This task changed. Reopen it before trying again.','invalid-task':'Check the required fields and try again.','not-found':'This task is no longer available.','recipient-mismatch':'Enter the named recipient exactly as shown.','invalid-evidence-url':'Enter an HTTPS evidence link without embedded credentials.','invalid-due-date':'Enter a valid due date.'};
-const categories = [['overview','Owner overview'],['work','Work inbox'],['meetings','Agents’ Meeting'],['connections','Connections']];
+const categories = [['overview','Owner overview'],['work','Work inbox'],['meetings','Agents’ Meeting'],['connections','Connections'],['usage','Usage measurement']];
 export function mountPrivateDesk(root, doc) {
   const inbox=createWorkInbox();
   const overviewSession=createSessionOverview();
@@ -39,8 +39,8 @@ export function mountPrivateDesk(root, doc) {
   const nav=node('nav');nav.setAttribute('aria-label','Workspace sections');
   const status=node('p');status.setAttribute('role','status');
   const onboarding=node('div');
-  const overview=node('section'), work=node('section'), meetings=node('section'), connections=node('section');
-  const sections={overview,work,meetings,connections};
+  const overview=node('section'), work=node('section'), meetings=node('section'), connections=node('section'), usage=node('section');
+  const sections={overview,work,meetings,connections,usage};
   registerMeetingFollowUp(meetings,prepareMeetingFollowUp,()=>{meetingAgenda.dispose();setTaskSource();meetingSources.clear();});
   const navBtns=new Map();
   const handoffDrafts=createHandoffDrafts();
@@ -50,6 +50,7 @@ export function mountPrivateDesk(root, doc) {
       section.hidden=id!==name;
       navBtns.get(id).setAttribute('aria-pressed',String(id===name));
     }
+    refreshActivity();
   }
   for(const [id,label] of categories){
     const b=button(label,()=>show(id));navBtns.set(id,b);nav.append(b);
@@ -113,7 +114,9 @@ export function mountPrivateDesk(root, doc) {
     openSection('work');
   });
   const ownerSummary=node('p');
-  overview.append(node('h3','Owner overview'), node('p','Session records only. Status and handoffs are recorded by the operator, not verified agent activity.'), ownerSummary, ownerRows, moreActions, latestMeeting);
+  overview.append(node('h3','Owner overview'), node('p','Session records only. Status and handoffs are recorded by the operator, not verified agent activity.'));
+  const workStatusView=mountWorkStatusNow(overview,doc);
+  overview.append(ownerSummary, ownerRows, moreActions, latestMeeting);
   const ownerWorkloadView=mountOwnerWorkload(overview,doc);
   function openSection(name, focus) {
     show(name);
@@ -134,26 +137,28 @@ export function mountPrivateDesk(root, doc) {
   let taskHeadings=new Map();
   let activityRows=[], activityTimer;
   const activityReports=new Map();
+  // Browser performance.now is monotonic; if unavailable, activity remains unknown.
+  function monotonicNow(){
+    try{return doc.defaultView?.performance?.now();}catch{return undefined;}
+  }
+  function clearActivityRows(){
+    for(const {line} of activityRows) replaceStatusText(line,'');
+    activityRows=[];
+  }
   function refreshActivity(){
     clearTimeout(activityTimer);
+    if(disposed)return;
     const now=Date.now();
-    let nextExpiry=Infinity;
-    for(const {task,line} of activityRows){
-      const report=activityReports.get(task.id);
-      let label=task.status==='done'?'Done · operator recorded':
-        task.status==='blocked'?'Waiting · operator recorded':'Ready · work not reported in progress';
-      if(task.status==='open'&&report?.owner===task.owner){
-        const result=classifyOccurrence({workId:task.id,occurrenceId:task.id,now,maxAgeMs:reportLifetimeMs,
-          observations:[report.observation]});
-        if(result.state==='running'){
-          label='In progress · operator reported, not live verified';
-          nextExpiry=Math.min(nextExpiry,result.observedAt+reportLifetimeMs);
-        }else label='Activity unknown · operator report no longer current';
-      }
-      const nextText=label+' · Owner: '+task.owner;
-      if(line.textContent!==nextText)line.textContent=nextText;
+    // Classify the full inbox, not only the currently filtered/rendered task cards.
+    const {counts,states,nextExpiry}=summarizeWorkStatus(inbox.list(),activityReports,now,monotonicNow());
+    for(const [id,state] of states){
+      if(state==='unknown'&&activityReports.has(id))
+        activityReports.get(id).retired=true; // A later clock adjustment cannot revive a stale report.
     }
-    if(Number.isFinite(nextExpiry)) activityTimer=setTimeout(refreshActivity, Math.max(1,nextExpiry-now));
+    workStatusView.render(counts);
+    for(const {task,line} of activityRows)
+      replaceStatusText(line,workStateLabel(states.get(task.id))+' · Owner: '+task.owner);
+    if(nextExpiry!==null) activityTimer=setTimeout(refreshActivity,Math.max(1,nextExpiry-now));
   }
   function recordWorkStatus(task,value){
     if(!['ready','waiting','in-progress'].includes(value)) return;
@@ -161,7 +166,7 @@ export function mountPrivateDesk(root, doc) {
     if(r.ok){
       if(value==='in-progress'){
         const time=Date.now();
-        activityReports.set(task.id,{owner:task.owner,observation:{
+        activityReports.set(task.id,{owner:task.owner,monotonicAt:monotonicNow(),observation:{
           workId:task.id,occurrenceId:task.id,kind:'operator-report',result:'running',startedAt:time,observedAt:time,
         }});
       }else activityReports.delete(task.id);
@@ -270,7 +275,7 @@ export function mountPrivateDesk(root, doc) {
     if (!snapshot) ownerSummary.textContent='Owner overview unavailable. Open the work inbox for current records.';
     else if (!snapshot.tasks.some(task=>task.status!=='done')) ownerSummary.textContent='No unfinished tasks in this session.';
     showMeeting(snapshot?.meeting);
-    taskHeadings=new Map();activityRows=[];
+    taskHeadings=new Map();clearActivityRows();
     clearClosureViews();clearManagerDraftViews();
     rows.replaceChildren();
     const shown=list.filter(x=>filter.value==='all'||(filter.value==='handoff'?x.handoff:
@@ -437,21 +442,22 @@ export function mountPrivateDesk(root, doc) {
   onboarding.append(node('p','Get started'),button('Bring your team',()=>choose(true)),button('Start from scratch',()=>choose(false)));
   connections.append(node('h3','Agent connections'),node('p','Codex Manager: not connected here yet.'),node('p','You can prepare a question from a task, then paste it into your existing Codex Manager conversation.'),node('p','Claude: not connected.'),node('p','Evidence links are unverified and may be out of date. CrewWard does not contact linked services.'));
   const closeRoleRoster=mountRoleRoster(connections,doc);
+  const usageView=mountUsageOverheadView(usage,doc);
   const closeMeetings=mountPrivateMeetings(meetings,doc,meeting=>{
     if(disposed) return;
     latestRecordedMeeting=meeting;
     const snapshot=overviewSession.replace(overviewSession.read(),{tasks:inbox.list(),meeting});
     showMeeting(snapshot?.meeting);
   });
-  root.replaceChildren(heading,note,onboarding,nav,status,overview,work,meetings,connections);
+  root.replaceChildren(heading,note,onboarding,nav,status,overview,work,meetings,connections,usage);
   show('overview');render();heading.focus();
   doc.addEventListener?.('visibilitychange',onVisible);
   function onVisible(){if(!doc.hidden) refreshActivity();}
   return ()=>{try { closeMeetings?.(); } finally {
-    disposed=true;managerDrafts.clear();clearManagerDraftViews();closeBackup();
+    disposed=true;usageView.dispose();managerDrafts.clear();clearManagerDraftViews();closeBackup();
     doc.removeEventListener?.('visibilitychange',onVisible);
     clearClosureViews();closureDrafts.clear();
-    clearTimeout(activityTimer);activityRows=[];activityReports.clear();
+    clearTimeout(activityTimer);clearActivityRows();activityReports.clear();workStatusView.dispose();
     handoffDrafts.dispose();
     ownerWorkloadView.dispose();
     closeRoleRoster();

@@ -1,0 +1,9 @@
+/* Scope only the private manual comparison. No shared desk styling changes. */
+.cw-desk .cw-usage-overhead {min-inline-size:0;overflow-wrap:anywhere}
+.cw-desk .cw-usage-overhead fieldset {min-inline-size:0;border:1px solid #7599b5;border-radius:.75rem;padding:1rem;margin:.9rem 0}
+.cw-desk .cw-usage-overhead legend {font-weight:700;max-inline-size:100%;padding-inline:.25rem}
+.cw-desk .cw-usage-overhead label {margin:.75rem 0;min-inline-size:0}
+.cw-desk .cw-usage-overhead select {display:block;width:100%;margin-block:.25rem;min-inline-size:0}
+.cw-desk .cw-usage-overhead input[type=number] {min-inline-size:0}
+.cw-desk .cw-usage-overhead input[type=checkbox] {margin-inline:.4rem;min-height:1.125rem}
+.cw-desk .cw-usage-overhead :is(input,select,button):focus-visible {outline:3px solid #8cf4e1;outline-offset:2px;scroll-margin-block:12px}

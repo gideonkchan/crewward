@@ -24,7 +24,7 @@ function fixture(verify){
  const desk=new Node('section');desk.hidden=true;
  const host=new Node('main');host.classList=new Set();host.classList.remove=host.classList.delete;
  host.querySelector=s=>s==='[data-private-desk]'?desk:nodes[s.match(/data-admin-(\w+)/)?.[1]];
- const doc=new Node('document');doc.defaultView=new Node('window');doc.createElement=t=>new Node(t);
+ const doc=new Node('document');doc.defaultView=new Node('window');doc.defaultView.performance={now:()=>Date.now()};doc.createElement=t=>new Node(t);
  doc.getElementById=()=>null;doc.querySelector=()=>host;
  doc.querySelectorAll=()=>[{getAttribute:()=> 'https://www.midasapp.ai/api/site-data/key_1234'}];
  mountAdminEntry(doc,new URL('https://fixture.midaslab.app/admin'),verify);
@@ -293,5 +293,122 @@ test('signed-in desk backs up only non-secret task fields and restores in a fres
  await picker.dispatch('change');
  assert.ok(button('Restore needs an empty work inbox. No tasks were changed.'));
  assert.equal(restore.disabled,true);
+ nodes.end.dispatch('click');
+});
+
+test('owner work status partitions the full inbox and expires reports behind hidden sections/filters',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:600000});
+ const {nodes,desk,doc,signIn}=fixture(async()=>({kind:'accepted',expiresInSeconds:1000}));
+ await signIn();
+ const field=name=>find(desk,'name',name);
+ const button=(text,area=desk)=>walk(area).find(n=>n.tag==='button'&&n.textContent===text);
+ const status=()=>find(desk,'id','cw-work-status-now-heading').parent;
+ const counts=(...expected)=>{
+   const summary=status();
+   for(const text of expected)assert.ok(find(summary,'textContent',text),text);
+ };
+ const add=name=>{
+   field('title').value=name;field('owner').value='Synthetic owner';field('doneWhen').value='Proof';
+   field('title').parent.parent.dispatch('submit');
+ };
+ const card=name=>find(desk,'textContent',name).parent;
+ const change=(name,value)=>{
+   const area=card(name);find(area,'name','work-status').value=value;
+   button('Record status',area).dispatch('click');
+ };
+ counts('Total session tasks: 0','In progress (operator-reported): 0','Waiting: 0','Ready / not reported in progress: 0','Stale / activity unknown: 0','Done: 0','Pending handoffs: 0 (separate from status counts; not evidence of activity).');
+ button('Start from scratch').dispatch('click');
+ for(const name of ['Fixture A','Fixture B','Fixture C','Fixture D','Fixture E']) add(name);
+ change('Fixture A','in-progress');change('Fixture B','waiting');button('Mark done',card('Fixture D')).dispatch('click');
+ t.mock.timers.tick(1000);change('Fixture E','in-progress');
+ // Pending handoff does not create activity or transfer the report.
+ find(card('Fixture A'),'name','next').value='Receiver';
+ button('Propose handoff',card('Fixture A')).dispatch('click');
+ counts('Total session tasks: 5','In progress (operator-reported): 2','Waiting: 1','Ready / not reported in progress: 1','Stale / activity unknown: 0','Done: 1','Pending handoffs: 1 (separate from status counts; not evidence of activity).');
+ const select=find(desk,'tag','select');select.value='done';select.dispatch('change');
+ assert.equal(find(desk,'textContent','Fixture A'),undefined);
+ button('Agents’ Meeting').dispatch('click');
+ assert.equal(status().parent.hidden,true);
+ t.mock.timers.tick(298999);
+ counts('In progress (operator-reported): 2','Stale / activity unknown: 0');
+ t.mock.timers.tick(1); // A expires even though hidden by both tab and filter.
+ counts('In progress (operator-reported): 1','Stale / activity unknown: 1');
+ t.mock.timers.tick(1000);
+ counts('In progress (operator-reported): 0','Stale / activity unknown: 2');
+ // A backwards clock correction cannot turn an already expired report into active work.
+ t.mock.timers.setTime(601001);doc.hidden=false;doc.dispatch('visibilitychange');
+ counts('In progress (operator-reported): 0','Stale / activity unknown: 2');
+ button('Work inbox').dispatch('click');select.value='all';select.dispatch('change');
+ assert.ok(find(card('Fixture A'),'textContent','Activity unknown · operator report no longer current · Owner: Synthetic owner'));
+ // Explicit acceptance invalidates old-owner report; not an inferred active run.
+ find(card('Fixture A'),'name','recipient').value='Receiver';
+ button('Record acceptance',card('Fixture A')).dispatch('click');
+ counts('Ready / not reported in progress: 2','Stale / activity unknown: 1','Pending handoffs: 0 (separate from status counts; not evidence of activity).');
+ change('Fixture E','in-progress');
+ counts('In progress (operator-reported): 1','Stale / activity unknown: 0');
+ const retained=walk(status()).filter(n=>n.tag==='li'||n.textContent?.startsWith('Total session tasks:')||n.textContent?.startsWith('Pending handoffs:'));
+ const cardLine=find(card('Fixture E'),'textContent','In progress · operator reported, not live verified · Owner: Synthetic owner');
+ nodes.end.dispatch('click');
+ assert.equal(desk.children.length,0);
+ assert.ok(retained.length>=7);
+ for(const item of retained)assert.equal(item.textContent,'');
+ assert.equal(cardLine.textContent,'');
+ t.mock.timers.tick(300000);assert.equal(desk.children.length,0);
+ for(const item of retained)assert.equal(item.textContent,'');
+ await signIn();counts('Total session tasks: 0','In progress (operator-reported): 0');
+ nodes.end.dispatch('click');
+});
+
+test('work status summary and retained private activity line scrub on pagehide and administrator expiry',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:600000});
+ for(const pagehide of [true,false]){
+   const {nodes,desk,doc,signIn}=fixture(async()=>({kind:'accepted',expiresInSeconds:30}));
+   await signIn();
+   const button=text=>walk(desk).find(n=>n.tag==='button'&&n.textContent===text);
+   const field=name=>find(desk,'name',name);
+   button('Start from scratch').dispatch('click');
+   field('title').value='Synthetic job';field('owner').value='Synthetic owner';field('doneWhen').value='Proof';
+   field('title').parent.parent.dispatch('submit');
+   field('work-status').value='in-progress';button('Record status').dispatch('click');
+   const line=find(desk,'textContent','In progress (operator-reported): 1');
+   const cardLine=find(desk,'textContent','In progress · operator reported, not live verified · Owner: Synthetic owner');
+   assert.ok(line&&cardLine);
+   if(pagehide)doc.defaultView.dispatch('pagehide');else t.mock.timers.tick(30000);
+   assert.equal(line.textContent,'');assert.equal(cardLine.textContent,'');assert.equal(desk.children.length,0);
+   t.mock.timers.tick(300000);
+   assert.equal(desk.children.length,0);assert.equal(line.textContent,'');assert.equal(cardLine.textContent,'');
+ }
+});
+
+test('wall rollback before report expiry cannot extend the real elapsed five-minute bound',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:600000});
+ const {nodes,desk,doc,signIn}=fixture(async()=>({kind:'accepted',expiresInSeconds:1000}));
+ let elapsed=0;
+ doc.defaultView.performance={now:()=>elapsed};
+ await signIn();
+ const field=name=>find(desk,'name',name),button=text=>walk(desk).find(n=>n.tag==='button'&&n.textContent===text);
+ const summary=()=>find(desk,'id','cw-work-status-now-heading').parent;
+ const has=s=>assert.ok(find(summary(),'textContent',s),s);
+ button('Start from scratch').dispatch('click');
+ field('title').value='Clock fixture';field('owner').value='Owner';field('doneWhen').value='Proof';
+ field('title').parent.parent.dispatch('submit');
+ field('work-status').value='in-progress';button('Record status').dispatch('click');
+ has('In progress (operator-reported): 1');
+ elapsed=200000;t.mock.timers.tick(200000);
+ t.mock.timers.setTime(650000); // Clock moves back 150s but still later than the recorded timestamp.
+ doc.hidden=false;doc.dispatch('visibilitychange');
+ has('In progress (operator-reported): 1');
+ elapsed=299999;t.mock.timers.tick(99999);
+ has('In progress (operator-reported): 1');
+ elapsed=300000;t.mock.timers.tick(1);
+ has('In progress (operator-reported): 0');has('Stale / activity unknown: 1');
+ // A tab suspended without callbacks reclassifies immediately on resume.
+ field('work-status').value='in-progress';button('Record status').dispatch('click');has('In progress (operator-reported): 1');
+ elapsed=600000;doc.hidden=false;doc.dispatch('visibilitychange');
+ has('In progress (operator-reported): 0');has('Stale / activity unknown: 1');
+ // Missing monotonic clock never implies current work.
+ delete doc.defaultView.performance;
+ field('work-status').value='in-progress';button('Record status').dispatch('click');
+ has('In progress (operator-reported): 0');has('Stale / activity unknown: 1');
  nodes.end.dispatch('click');
 });
