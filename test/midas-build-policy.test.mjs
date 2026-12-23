@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {registerHooks} from 'node:module';
 
 const STAGE='https://staging.midasapp.ai', PROD='https://www.midasapp.ai';
-const pageOrigin='https://synthetic-qa-fixture.midaslab.app', stageKey='synthetic_stage_key';
+const pageOrigin='https://synthetic-qa-fixture.midaslab-staging.app', stageKey='synthetic_stage_key';
 const meta=STAGE+'/api/site-data/'+stageKey;
 const fakeBearer='synthetic-stage-staff', fakeProof='synthetic-stage-proof', foreignBearer='synthetic-prod-staff', foreignProof='synthetic-prod-proof';
 const hash=x=>createHash('sha256').update(x).digest('hex');
@@ -36,17 +36,49 @@ test('build policy requires a fixed issuer, explicitly ON, approved exact manage
   assert.equal(policy.midasBuild.stageEndpoint,meta);
   for(const bad of [
     {enabled:undefined},{enabled:'false'},{issuer:STAGE+'/'},{issuer:'https://evil.invalid'},
-    {stageSite:undefined},{stageSite:pageOrigin+'/'},{pageOrigin:pageOrigin+'/path'},{pageOrigin:'https://different.midaslab.app'},
-    {stageSite:'https://crewward-c4ba92.midaslab.app',pageOrigin:'https://crewward-c4ba92.midaslab.app'},
+    {stageSite:undefined},{stageSite:pageOrigin+'/'},{pageOrigin:pageOrigin+'/path'},{pageOrigin:'https://different.midaslab-staging.app'},
+    {pageOrigin:'https://synthetic-qa-fixture.midaslab.app'},
+    {stageSite:'https://synthetic-qa-fixture.midaslab.app',pageOrigin:'https://synthetic-qa-fixture.midaslab.app'},
     {stageSite:'https://arbitrary.invalid',pageOrigin:'https://arbitrary.invalid'},
     {stageSite:'http://localhost:3000',pageOrigin:'http://localhost:3000'},
-    {stageKey:undefined},{stageKey:'key/../../x'},{stageKey:'__?query=bad'},
+    {stageKey:undefined},{stageKey:'key/../../x'},{stageKey:'__?query=bad'},{stageKey:stageKey+'\n'},
     {issuer:PROD},
   ])assert.equal(policy.selectMidasBuild({...build,...bad}),undefined);
   for(const bad of [meta+'/',meta+'?x=1',meta.replace(STAGE,PROD),STAGE+'/api/site-data/other_stage_key',meta.replace('https://','http://')]){
     assert.equal(policy.trustedStaffSessionUrl(bad),null);
   }
   assert.equal(policy.trustedStaffSessionUrl(meta),meta+'/session');
+});
+
+test('stage accepts exactly one canonical staging DNS slug and no production hostname or normalized variant',()=>{
+  const stage={enabled:'true',issuer:STAGE,stageKey};
+  const select=origin=>policy.selectMidasBuild({...stage,stageSite:origin,pageOrigin:origin});
+  for(const slug of ['a','0','a-b','a'.repeat(63)]){
+    assert.deepEqual(select('https://'+slug+'.midaslab-staging.app'),{origin:STAGE,stageEndpoint:meta});
+  }
+  for(const origin of [
+    'https://a.midaslab.app','https://synthetic-qa-fixture.midaslab.app',
+    'https://midaslab-staging.app','https://nested.a.midaslab-staging.app',
+    'https://a.midaslab-staging.app.evil.invalid','https://a.midaslab-staging.app.',
+    'https://a.midaslab-staging.app:443','https://a.midaslab-staging.app:8443',
+    'https://a.midaslab-staging.app/','https://a.midaslab-staging.app/path',
+    'https://a.midaslab-staging.app?x=1','https://a.midaslab-staging.app#frag',
+    'https://user@a.midaslab-staging.app','https://a.midaslab-staging.app@evil.invalid',
+    'http://a.midaslab-staging.app','HTTPS://a.midaslab-staging.app',
+    'https://A.midaslab-staging.app','https://a.MIDASLAB-STAGING.APP',
+    'https://-a.midaslab-staging.app','https://a-.midaslab-staging.app',
+    'https://a_b.midaslab-staging.app','https://%61.midaslab-staging.app',
+    'https://'+ 'a'.repeat(64)+'.midaslab-staging.app',
+    'https://a.midaslab-staging.app\n',' https://a.midaslab-staging.app',
+  ])assert.equal(select(origin),undefined,origin);
+  // A staged build refuses a transplanted production page even when key and
+  // intended hostname are correct; no fallback to production occurs.
+  assert.equal(policy.selectMidasBuild({...stage,stageSite:pageOrigin,pageOrigin:'https://synthetic-qa-fixture.midaslab.app'}),undefined);
+  assert.equal(policy.selectMidasBuild({...stage,stageSite:pageOrigin,pageOrigin:'https://different.midaslab-staging.app'}),undefined);
+  assert.equal(policy.selectMidasBuild({...stage,stageSite:pageOrigin,pageOrigin,stageKey:stageKey+'\r\n'}),undefined);
+  assert.deepEqual(policy.selectMidasBuild({issuer:PROD,pageOrigin:'https://synthetic-qa-fixture.midaslab.app'}),{origin:PROD});
+  assert.deepEqual(policy.selectMidasBuild({pageOrigin:'https://synthetic-qa-fixture.midaslab.app'}),{origin:PROD});
+  assert.equal(policy.selectMidasBuild({...stage,issuer:PROD,stageSite:pageOrigin,pageOrigin}),undefined);
 });
 
 test('actual staged sign-in, pairing and real mailbox transport never forward foreign endpoint, bearer or proof; two distinct receipts',async()=>{
