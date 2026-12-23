@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createHash,webcrypto} from 'node:crypto';
 import {mountAdminEntry} from '../site/admin-route.mjs';
+import {checkAdminCode} from '../site/midas-admin.mjs';
 import {buildOwnerMailboxAdapters} from '../site/midas-owner-wiring.mjs';
 
 const ORIGIN='https://www.midasapp.ai';
@@ -38,7 +39,8 @@ function fixture({beginStatus=204,redeem=()=>J(),mailbox=()=>json({enabled:true,
     assert.fail('Unexpected endpoint');
   };
   const adapters=buildOwnerMailboxAdapters({enabled:'true',origin:ORIGIN,view,send,crypto:webcrypto,now:()=>NOW});
-  const defaultPair=(config={})=>adapters.pairOwner({endpoint:META,bearer:BEARER,deadline:NOW+180_000,...config});
+  const login=(receive=()=>{})=>checkAdminCode(META,'synthetic-password',async(url)=>{assert.equal(url,META+'/session');return json({role:'admin',token:BEARER,expiresInSeconds:300});},receive);
+  const defaultPair=async(config={})=>{assert.equal((await login()).kind,'accepted');return adapters.pairOwner({endpoint:META,bearer:BEARER,deadline:NOW+180_000,...config});};
   const deliver=async ({repeat=false}={})=>{
     const href=await ready, c=href.searchParams.get('c');
     const ch=channels.get('midas-crewward-pairing-v1:'+c);
@@ -47,7 +49,7 @@ function fixture({beginStatus=204,redeem=()=>J(),mailbox=()=>json({enabled:true,
     if(repeat)ch.onmessage({data:{code:CODE,c}});
     return href;
   };
-  return {adapters,calls,transitions,channels,ready,deliver,defaultPair,get popupClosed(){return popupClosed;},get opens(){return opens;}};
+  return {adapters,calls,transitions,channels,ready,deliver,defaultPair,login,get popupClosed(){return popupClosed;},get opens(){return opens;}};
 }
 function postOptions(o) {
   const {method,credentials,cache,redirect,referrerPolicy,headers,signal}=o;
@@ -134,16 +136,18 @@ test('cancelled pairing ignores an in-flight late response without mailbox calls
 
 test('protected server can deny a locally accepted receipt; 400 ask returns no success and never resends on its own',async()=>{
   const deny=fixture({mailbox:()=>json({},403)});
+  const begun=deny.defaultPair();await deny.deliver();await begun;
   const rejected=deny.adapters.connectMailbox(META,BEARER,PROOF);
   assert.deepEqual(await rejected.read(),{kind:'denied'});
   assert.deepEqual(await rejected.read(),{kind:'disabled'});
-  assert.equal(deny.calls.length,1);
+  assert.equal(deny.calls.length,3);
   const clock=fixture({mailbox:()=>json({},400)});
+  const obtained=clock.defaultPair();await clock.deliver();await obtained;
   const mail=clock.adapters.connectMailbox(META,BEARER,PROOF);
   const id='12345678-1234-4aaa-8aaa-123456789abc', requestedAt=NOW+5000;
   assert.deepEqual(await mail.ask('Synthetic future clock',id,requestedAt),{kind:'unavailable'});
-  assert.equal(clock.calls.length,1);
-  assert.deepEqual(JSON.parse(clock.calls[0].options.body),{action:'ask',question:'Synthetic future clock',idempotencyKey:id,requestedAt});
+  assert.equal(clock.calls.length,3);
+  assert.deepEqual(JSON.parse(clock.calls[2].options.body),{action:'ask',question:'Synthetic future clock',idempotencyKey:id,requestedAt});
   mail.end();
 });
 
@@ -156,7 +160,7 @@ function controller(f) {
   const doc={hidden:true,getElementById:()=>null,querySelector:()=>panel,querySelectorAll:()=>[{getAttribute:()=>META}]};
   let logins=0;
   mountAdminEntry(doc,new URL('https://fixture.invalid/admin'),async (_m,_p,_s,receive)=>{
-    logins++;receive(BEARER);return {kind:'accepted',expiresInSeconds:300};
+    logins++;return f.login(receive);
   },f.adapters);
   return {admin,ui,area,signIn:async()=>{admin.code.value='synthetic-password';await admin.form.handlers.submit({preventDefault(){}});},logins:()=>logins};
 }
@@ -204,4 +208,15 @@ test('late denial after explicit cancel or sign-out cannot overwrite the current
     assert.equal(x.area.hidden,true);
     if(cancel==='pair-cancel')x.admin.end.handlers.click();
   }
+});
+
+test('production adapter refuses three transplanted bearer/proof combinations before mailbox transport',async()=>{
+  const f=fixture(), started=f.defaultPair();
+  await f.deliver();await started;
+  for(const [bearer,proof] of [['foreign-stage-bearer',PROOF],[BEARER,'foreign-stage-proof'],['foreign-stage-bearer','foreign-stage-proof']]){
+    assert.deepEqual(await f.adapters.connectMailbox(META,bearer,proof).read(),{kind:'denied'});
+  }
+  assert.equal(f.calls.length,2);
+  assert.deepEqual(await f.adapters.connectMailbox(META,BEARER,PROOF).read(),{kind:'ready',data:{state:'empty'}});
+  assert.equal(f.calls.length,3);
 });
