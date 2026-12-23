@@ -1,3 +1,5 @@
+@import './usage-overhead-view.css';
+
 /* Mailbox content and composer must not determine the workspace width. */
 [data-mailbox], [data-mailbox-exchange], [data-mailbox-form] {min-inline-size:0}
 [data-mailbox] .mailbox-message {overflow-wrap:anywhere;white-space:pre-wrap}
