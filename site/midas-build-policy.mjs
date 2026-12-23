@@ -1,16 +1,16 @@
 const PRODUCTION = 'https://www.midasapp.ai';
 const STAGING = 'https://staging.midasapp.ai';
-const LIVE_CREWWARD_SITE = 'https://crewward-c4ba92.midaslab.app';
 const SITE_KEY = /^[A-Za-z0-9_-]{8,64}$/;
-const MANAGED_SITE = /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.midaslab\.app$/;
+const MANAGED_STAGING_SITE = /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.midaslab-staging\.app$/;
 const EXACT_SITE_DATA = /^\/api\/site-data\/[A-Za-z0-9_-]{8,64}$/;
 
 export function selectMidasBuild({enabled, issuer, stageSite, stageKey, pageOrigin} = {}) {
   if (issuer === STAGING) {
-    // This build must not fall back to production, even for password-only sign-in.
-    if (enabled !== 'true' || typeof stageSite !== 'string' || !MANAGED_SITE.test(stageSite) ||
-        stageSite === LIVE_CREWWARD_SITE || stageSite !== pageOrigin ||
-        typeof stageKey !== 'string' || !SITE_KEY.test(stageKey)) return undefined;
+    // Published staging sites have their own managed DNS suffix. Never accept a
+    // production hostname or fall back to production, even for password-only sign-in.
+    if (enabled !== 'true' || typeof stageSite !== 'string' || stageSite.trim() !== stageSite ||
+        !MANAGED_STAGING_SITE.test(stageSite) || stageSite !== pageOrigin ||
+        typeof stageKey !== 'string' || stageKey.trim() !== stageKey || !SITE_KEY.test(stageKey)) return undefined;
     return Object.freeze({origin:STAGING, stageEndpoint:STAGING+'/api/site-data/'+stageKey});
   }
   if ((issuer === undefined || issuer === PRODUCTION) && stageSite === undefined && stageKey === undefined)
