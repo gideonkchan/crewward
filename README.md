@@ -185,3 +185,5 @@ unverified operator observations: a merge is not a release; a receipt cannot
 complete a task, accept its handoff or change ownership. Receipts stay on
 that task after a separate recorded decision, but are not copied into handoff
 packets, task backups or meeting summaries. They are removed at session end.
+
+**Import existing task plans:** On the signed-in desk choose Import task list, then paste a tab-separated spreadsheet with seven columns: Task ID, Task, Owner, Done when, Due date (YYYY-MM-DD or blank), Status (open/waiting), Next action (required when waiting). Review before confirming the entire list. Duplicates by normalized ID or title/owner, invalid rows, stale review, and excess capacity fail closed; no existing task is overwritten. These are session-only task plans; no evidence, handoff, agent activity or completion is imported. The existing unfinished-task backup remains a planning copy without original task IDs or handoffs. Do not paste sensitive information.

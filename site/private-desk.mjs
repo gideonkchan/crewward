@@ -14,6 +14,7 @@ import {mountHandoffPacket} from './handoff-packet.mjs';
 import {mountOutcomeReceipts} from './outcome-receipts.mjs';
 import {mountPrivateMeetings} from './private-meetings.mjs';
 import {mountTaskBackup} from './task-backup-view.mjs';
+import {mountTaskImport} from './task-import.mjs';
 import {mountMeetingAgenda} from './meeting-agenda.mjs';
 import {mountMeetingProgress} from './meeting-progress.mjs';
 import {mountUsageOverheadView} from './usage-overhead-view.mjs';
@@ -117,7 +118,9 @@ export function mountPrivateDesk(root, doc) {
   filter.value='all';
   filterLabel.append(filter);toolbar.append(evidenceCount,filterLabel);
   const rows=node('div');rows.className='cw-desk-rows';
-  work.append(node('h3','Work inbox'),count,toolbar,rows,addHeading,form);
+  work.append(node('h3','Work inbox'),count,toolbar);
+  const taskImport=mountTaskImport(work,doc,inbox,()=>{filter.value='all';render();});
+  work.append(rows,addHeading,form);
   const closeBackup=mountTaskBackup(work,doc,inbox,()=>{filter.value='all';render();});
   const ownerRows=node('ol');
   const latestMeeting=node('div');
@@ -261,6 +264,7 @@ export function mountPrivateDesk(root, doc) {
     return details;
   }
   function render(){
+    taskImport.invalidate();
     const now=new Date();
     const today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
     const overdue=task=>task.status!=='done'&&task.dueDate&&task.dueDate<today;
@@ -471,7 +475,7 @@ export function mountPrivateDesk(root, doc) {
     addHeading.textContent=existing?'Record a task from your team':'Add your first task';
     show('work');title.input.focus();
   };
-  onboarding.append(node('p','Get started'),button('Bring your team',()=>choose(true)),button('Start from scratch',()=>choose(false)));
+  onboarding.append(node('p','Get started'),button('Bring your team',()=>choose(true)),button('Start from scratch',()=>choose(false)),button('Import task list',()=>{show('work');taskImport.open();}));
   connections.append(node('h3','Agent connections'),node('p','Codex Manager: not connected here yet.'),node('p','You can prepare a question from a task, then paste it into your existing Codex Manager conversation.'),node('p','Claude: not connected.'),node('p','Evidence links are unverified and may be out of date. CrewWard does not contact linked services.'));
   const closeRoleRoster=mountRoleRoster(connections,doc);
   const usageView=mountUsageOverheadView(usage,doc);
@@ -492,7 +496,7 @@ export function mountPrivateDesk(root, doc) {
     try { closeRoleRoster(); } finally {
       try { waitingDigestView.dispose(); } finally { usageView.dispose(); }
     }
-    managerDrafts.clear();clearManagerDraftViews();clearPacketViews();clearReceiptViews();openReceiptTask=undefined;closeBackup();
+    managerDrafts.clear();clearManagerDraftViews();clearPacketViews();clearReceiptViews();openReceiptTask=undefined;closeBackup();taskImport.dispose();
     doc.removeEventListener?.('visibilitychange',onVisible);
     clearClosureViews();closureDrafts.clear();
     clearTimeout(activityTimer);clearActivityRows();activityReports.clear();workStatusView.dispose();
