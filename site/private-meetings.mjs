@@ -1,13 +1,14 @@
 import {disposeMeetingFollowUp,findMeetingFollowUp,keepMeetingFocusVisible} from './meeting-followup.mjs';
+import {mountMeetingPortability,MAX_MEETING_BACKUP_RECORDS,MEETING_LIMITS} from './meeting-portability.mjs';
 
 const FIELDS = [
-  {key:'title', label:'Meeting title', limit:120, required:true},
-  {key:'summary', label:'Executive summary', limit:1600, required:true, rows:3},
-  {key:'decisions', label:'Decisions and next actions (optional)', limit:2200, rows:3},
-  {key:'recap', label:'Detailed recap (optional)', limit:6500, rows:4},
-  {key:'transcript', label:'Transcript (optional)', limit:24000, rows:5},
+  {key:'title', label:'Meeting title', limit:MEETING_LIMITS.title, required:true},
+  {key:'summary', label:'Executive summary', limit:MEETING_LIMITS.summary, required:true, rows:3},
+  {key:'decisions', label:'Decisions and next actions (optional)', limit:MEETING_LIMITS.decisions, rows:3},
+  {key:'recap', label:'Detailed recap (optional)', limit:MEETING_LIMITS.recap, rows:4},
+  {key:'transcript', label:'Transcript (optional)', limit:MEETING_LIMITS.transcript, rows:5},
 ];
-const MAX_RECORDS = 20;
+const MAX_RECORDS = MAX_MEETING_BACKUP_RECORDS;
 
 function element(doc, tag, text) {
   const node = doc.createElement(tag);
@@ -28,7 +29,7 @@ export function mountPrivateMeetings(root, doc, onRecorded, attachProgress) {
   const section = element(doc, 'section');
   section.setAttribute('aria-label', 'Agents’ Meeting');
   const title = element(doc, 'h2', 'Agents’ Meeting');
-  const notice = element(doc, 'p', 'Meeting notes are kept in this tab for this session only. Signing out, reloading, or closing this page clears them. Nothing is sent to other agents.');
+  const notice = element(doc, 'p', 'Meeting notes are kept in this tab for this session only. Signing out, reloading, or closing this page clears them. You can manually copy a reviewed local backup. Nothing is sent to other agents.');
   const entry = element(doc, 'details');
   const entryTitle = element(doc, 'summary', 'Record a meeting');
   const form = element(doc, 'form');
@@ -57,15 +58,16 @@ export function mountPrivateMeetings(root, doc, onRecorded, attachProgress) {
   status.setAttribute('role','status');
   const empty = element(doc,'p','No meetings recorded in this session.');
   const records = element(doc,'div');
-  section.append(title, notice, entry, status, empty, records);
+  const portabilityRoot = element(doc,'div');
+  section.append(title, notice, entry, status, portabilityRoot, empty, records);
   root.append(section);
 
   let disposed = false, nextNumber = 0;
-  const followUpListeners = [];
+  const followUpListeners = [], storedRecords = [];
   function submit(event) {
     event.preventDefault();
     if (disposed) return;
-    if (records.childElementCount >= MAX_RECORDS) {
+    if (storedRecords.length >= MAX_RECORDS) {
       status.textContent = 'This session already has 20 meetings. No new meeting was saved.';
       return;
     }
@@ -81,6 +83,21 @@ export function mountPrivateMeetings(root, doc, onRecorded, attachProgress) {
       data[key] = value;
     }
 
+    const latest=appendRecord(data,false);
+    onRecorded?.(latest);
+    empty.hidden = true;
+    form.reset();
+    entry.open = false;
+    const atLimit = storedRecords.length >= MAX_RECORDS;
+    save.disabled = atLimit;
+    status.textContent = atLimit
+      ? 'Meeting saved. This session has reached its 20-meeting limit.'
+      : 'Meeting saved for this session.';
+    portability.refresh();
+    entryTitle.focus();
+  }
+  function appendRecord(data,restored) {
+    storedRecords.push(data);
     const article = element(doc, 'article');
     const heading = element(doc, 'h3', data.title);
     heading.tabIndex = -1;
@@ -88,6 +105,7 @@ export function mountPrivateMeetings(root, doc, onRecorded, attachProgress) {
     heading.dir = 'auto';
     article.append(heading, element(doc, 'h4', 'Executive summary'), textBlock(doc, data.summary));
     const meetingNumber = ++nextNumber;
+    if(restored) article.append(element(doc,'p','Restored notes · source unverified.'));
     if (data.decisions) {
       article.append(element(doc,'h4','Decisions and next actions'), textBlock(doc,data.decisions));
       if (findMeetingFollowUp(root)) {
@@ -113,22 +131,28 @@ export function mountPrivateMeetings(root, doc, onRecorded, attachProgress) {
     }
 
     records.prepend(article);
-    onRecorded?.({title:data.title, summary:data.summary, heading});
-    empty.hidden = true;
-    form.reset();
-    entry.open = false;
-    const atLimit = records.childElementCount >= MAX_RECORDS;
-    save.disabled = atLimit;
-    status.textContent = atLimit
-      ? 'Meeting saved. This session has reached its 20-meeting limit.'
-      : 'Meeting saved for this session.';
-    entryTitle.focus();
+    return {title:data.title,summary:data.summary,heading};
   }
+  const hasDraft=()=>[...controls.values()].some(control=>control.value!=='');
+  const portability=mountMeetingPortability(portabilityRoot,doc,{
+    readRecords:()=>storedRecords,hasDraft,scrub:clearRenderedMeetingText,
+    onRestore(notes){
+      if(disposed||storedRecords.length||hasDraft()||!notes.length||notes.length>MAX_RECORDS)return false;
+      let latest;
+      for(const record of notes){
+        const data={title:record.title,summary:record.summary,decisions:record.decisions,recap:record.recap??'',transcript:record.transcript??''};
+        latest=appendRecord(data,true);
+      }
+      onRecorded?.(latest);empty.hidden=true;save.disabled=storedRecords.length>=MAX_RECORDS;
+      portability.refresh();return true;
+    }
+  });
   form.addEventListener('submit',submit);
 
   return function cleanup() {
     if (disposed) return;
     disposed = true;
+    portability.dispose();storedRecords.length=0;
     disposeMeetingFollowUp(root);
     form.removeEventListener('submit',submit);
     for (const [control,open] of followUpListeners.splice(0)) control.removeEventListener('click',open);
@@ -140,7 +164,7 @@ export function mountPrivateMeetings(root, doc, onRecorded, attachProgress) {
     if (overview) clearRenderedMeetingText(overview);
     clearRenderedMeetingText(records);
     records.replaceChildren();
-    status.textContent = '';
+    clearRenderedMeetingText(status);status.textContent = '';
     section.remove();
   };
 }
