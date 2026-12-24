@@ -11,6 +11,7 @@ import {mountWorkStatusNow,replaceStatusText,reportLifetimeMs,summarizeWorkStatu
 import {createWorkInbox} from './work-inbox.mjs';
 import {createHandoffDrafts} from './handoff-drafts.mjs';
 import {mountHandoffPacket} from './handoff-packet.mjs';
+import {mountOutcomeReceipts} from './outcome-receipts.mjs';
 import {mountPrivateMeetings} from './private-meetings.mjs';
 import {mountTaskBackup} from './task-backup-view.mjs';
 import {mountMeetingAgenda} from './meeting-agenda.mjs';
@@ -33,6 +34,9 @@ export function mountPrivateDesk(root, doc) {
   const clearClosureViews=()=>{for(const view of closureViews.splice(0))view.dispose();};
   const packetViews=[];
   const clearPacketViews=()=>{for(const view of packetViews.splice(0))view.dispose();};
+  const receiptViews=[];
+  const clearReceiptViews=()=>{for(const view of receiptViews.splice(0))view.dispose();};
+  let openReceiptTask;
   let disposed=false;
   let latestRecordedMeeting;
   const node=(tag,text)=>{const el=doc.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
@@ -292,7 +296,7 @@ export function mountPrivateDesk(root, doc) {
     else if (!snapshot.tasks.some(task=>task.status!=='done')) ownerSummary.textContent='No unfinished tasks in this session.';
     showMeeting(snapshot?.meeting);
     taskHeadings=new Map();clearActivityRows();
-    clearClosureViews();clearManagerDraftViews();clearPacketViews();
+    clearClosureViews();clearManagerDraftViews();clearPacketViews();clearReceiptViews();
     rows.replaceChildren();
     const shown=list.filter(x=>filter.value==='all'||(filter.value==='handoff'?x.handoff:
       filter.value==='completion-no-evidence'?completedWithoutEvidence(x):x.status===filter.value));
@@ -404,6 +408,17 @@ export function mountPrivateDesk(root, doc) {
         }));
         card.append(details);
       }
+      if(task.handoff||task.outcomeReceipts.length){
+        const receipts=mountOutcomeReceipts(task,doc,{node,button,open:openReceiptTask===task.id,record(input){
+          if(disposed)return {ok:false,code:'disposed'};
+          const r=inbox.recordOutcome(task.id,task.version,input);
+          if(r.ok){openReceiptTask=task.id;feedback(r,'Outcome receipt recorded; status, ownership and handoff are unchanged.');
+            for(const view of receiptViews)if(view.details.open){view.summary.focus();break;}}
+          return r;
+        }});
+        receiptViews.push(receipts);card.append(receipts.details);
+        if(openReceiptTask===task.id)openReceiptTask=undefined;
+      }
       if(task.status!=='done'&&!task.handoff){
         const editor=node('details');editor.append(node('summary','Edit task details'));
         const edit=node('form');edit.autocomplete='off';
@@ -477,7 +492,7 @@ export function mountPrivateDesk(root, doc) {
     try { closeRoleRoster(); } finally {
       try { waitingDigestView.dispose(); } finally { usageView.dispose(); }
     }
-    managerDrafts.clear();clearManagerDraftViews();clearPacketViews();closeBackup();
+    managerDrafts.clear();clearManagerDraftViews();clearPacketViews();clearReceiptViews();openReceiptTask=undefined;closeBackup();
     doc.removeEventListener?.('visibilitychange',onVisible);
     clearClosureViews();closureDrafts.clear();
     clearTimeout(activityTimer);clearActivityRows();activityReports.clear();workStatusView.dispose();

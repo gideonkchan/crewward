@@ -93,3 +93,14 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 .cw-desk .cw-handoff-packet-body input {flex-shrink:0}
 .cw-handoff-packet-body textarea {width:100%;min-inline-size:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .cw-handoff-packet-body button {justify-self:start}
+
+/* Session-only outcome receipts: separate controls with full keyboard outline. */
+.cw-desk .cw-outcome-receipts {padding:8px;margin-block:8px;min-inline-size:0;overflow-wrap:anywhere}
+.cw-outcome-receipts-body {display:grid;gap:16px;min-inline-size:0;padding:8px;margin-top:8px}
+.cw-outcome-receipts-body :is(p,ul,form,button) {margin:0}
+.cw-outcome-receipts-body ul {display:grid;gap:16px;padding-inline-start:0;list-style:none}
+.cw-outcome-receipts-body li {display:grid;gap:12px;padding:8px;min-inline-size:0;border:1px solid #405572;border-radius:.5rem}
+.cw-desk .cw-outcome-receipts-body form,.cw-desk .cw-outcome-receipts-body label {display:grid;gap:12px;min-inline-size:0}
+.cw-desk .cw-outcome-receipts-body :is(select,input,textarea) {width:100%;min-inline-size:0;margin:0;max-width:none}
+.cw-outcome-receipts-body a {overflow-wrap:anywhere;min-inline-size:0}
+.cw-outcome-receipts-body button {justify-self:start}

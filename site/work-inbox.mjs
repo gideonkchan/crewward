@@ -1,5 +1,7 @@
 // Session-only domain state. No persistence, network, or identity claims.
 const statuses = new Set(['open', 'blocked', 'done']);
+export const outcomeKinds=Object.freeze(['review','merge','release']);
+export const maxOutcomeReceipts=12;
 const control = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u;
 const multilineControl = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u;
 function field(value, max, {optional = false, multiline = false} = {}) {
@@ -33,7 +35,8 @@ export function createWorkInbox() {
   let sequence = 0;
   let disposed = false;
   const fail = (code) => ({ok: false, code});
-  const clone = (task) => ({...task, handoff: task.handoff ? {...task.handoff} : null, history: task.history.map((event) => ({...event}))});
+  const clone = (task) => ({...task, handoff: task.handoff ? {...task.handoff} : null, history: task.history.map((event) => ({...event})),
+    outcomeReceipts:task.outcomeReceipts.map(receipt=>({...receipt}))});
   const activeDuplicate = (task) => task.status !== 'done' && [...tasks.values()].some(other =>
     other.id !== task.id && other.status !== 'done' && other.key === task.key);
   const result = (task) => ({
@@ -67,7 +70,7 @@ export function createWorkInbox() {
     if (taskDue === null) return fail('invalid-due-date');
     if (evidenceUrl === null) return fail('invalid-evidence-url');
     const task = {id: 'task-' + (++sequence), version: 1, title, owner, doneWhen, dueDate: taskDue,
-      evidenceUrl, key: keyFor(explicitKey || title), nextAction: '', status: 'open', handoff: null, history: []};
+      evidenceUrl, key: keyFor(explicitKey || title), nextAction: '', status: 'open', handoff: null, history: [], outcomeReceipts:[]};
     tasks.set(task.id, task);
     return result(task);
   }
@@ -112,6 +115,22 @@ export function createWorkInbox() {
       record(task, {kind: accepted ? 'accepted' : 'returned', from, to, by, note});
     });
   }
+  // Receipt is a local observation, not completion evidence or a decision by either owner.
+  // It is intentionally available during a pending handoff, while normal task edits remain locked.
+  function recordOutcome(id, version, input) {
+    return change(id, version, task => {
+      if(task.status==='done'||!task.handoff)return 'no-pending-handoff';
+      if(task.outcomeReceipts.length>=maxOutcomeReceipts)return 'outcome-limit';
+      const kind=input?.kind,raw=input?.url;
+      if(!outcomeKinds.includes(kind))return 'invalid-outcome-kind';
+      const url=typeof raw==='string'&&!/[\s\\?#]/u.test(raw)?evidence(raw):null;
+      if(!url)return 'invalid-outcome-link';
+      const note=field(input?.note,300,{optional:true,multiline:true});
+      if(note===null)return 'invalid-outcome-note';
+      if(task.outcomeReceipts.some(receipt=>receipt.kind===kind&&receipt.url===url))return 'duplicate-outcome';
+      task.outcomeReceipts.push({kind,url,note,source:'operator-recorded'});
+    });
+  }
   function restorePlans(plans) {
     if (disposed) return fail('disposed');
     if (tasks.size) return fail('nonempty-inbox');
@@ -134,7 +153,7 @@ export function createWorkInbox() {
   }
   return {
     list: () => [...tasks.values()].map(clone),
-    add, propose, revise, restorePlans,
+    add, propose, revise, recordOutcome, restorePlans,
     accept: (id, version, input) => settle(id, version, input, true),
     returnHandoff: (id, version, input) => settle(id, version, input, false),
     updateStatus: (id, version, status) => change(id, version, (task) => {

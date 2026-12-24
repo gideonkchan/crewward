@@ -174,3 +174,14 @@ fragment and remain unverified. Any inbox re-render clears prepared
 packets, including changes to the handoff or work state. Ending the
 session clears retained packet controls. The existing manual acceptance
 and return controls are unchanged; acceptance is not completion.
+
+### Record an observed outcome during a pending handoff
+
+In a pending-handoff task, open **Outcome receipts** to record a review,
+merge or release reference explicitly. Use a plain HTTPS link (no credentials,
+query or fragment) and an optional non-sensitive note. The session can retain
+up to 12 distinct type/link pairs per task. Outcome receipts are separate,
+unverified operator observations: a merge is not a release; a receipt cannot
+complete a task, accept its handoff or change ownership. Receipts stay on
+that task after a separate recorded decision, but are not copied into handoff
+packets, task backups or meeting summaries. They are removed at session end.
