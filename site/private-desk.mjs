@@ -9,6 +9,7 @@ import {mountWaitingDigest} from './waiting-digest.mjs';
 import {clearRenderedMeetingText,registerMeetingOverview} from './private-meetings.mjs';
 import {mountWorkStatusNow,replaceStatusText,reportLifetimeMs,summarizeWorkStatus,workStateLabel} from './work-status-now.mjs';
 import {createWorkInbox} from './work-inbox.mjs';
+import {mountTaskDependencies} from './task-dependencies.mjs';
 import {createHandoffDrafts} from './handoff-drafts.mjs';
 import {mountHandoffPacket} from './handoff-packet.mjs';
 import {mountOutcomeReceipts} from './outcome-receipts.mjs';
@@ -123,6 +124,7 @@ export function mountPrivateDesk(root, doc) {
   const taskFinder=mountTaskFinder(work,doc,resetStatus=>{if(resetStatus)filter.value='all';render();});
   function clearWorkFilters(){filter.value='all';taskFinder.reset();}
   const taskImport=mountTaskImport(work,doc,inbox,()=>{clearWorkFilters();render();});
+  const dependencyView=mountTaskDependencies(work,doc,{readTasks:()=>inbox.list()});
   work.append(rows,addHeading,form);
   const closeBackup=mountTaskBackup(work,doc,inbox,()=>{clearWorkFilters();render();});
   const ownerRows=node('ol');
@@ -279,6 +281,7 @@ export function mountPrivateDesk(root, doc) {
     const completionCount=list.filter(completedWithoutEvidence).length+' completed without an evidence link';
     if(evidenceCount.textContent!==completionCount) evidenceCount.textContent=completionCount;
     ownerSummary.textContent=count.textContent;
+    dependencyView.render();
     handoffDrafts.beforeReplace(list);
     ownerRows.replaceChildren();
     const snapshot=overviewSession.replace(overviewSession.read(),{tasks:list,meeting:latestRecordedMeeting});
@@ -497,7 +500,7 @@ export function mountPrivateDesk(root, doc) {
   return ()=>{try { closeMeetings?.(); } finally {
     disposed=true;
     // Clear both private owner tools even if one cleanup throws.
-    try { closeRoleRoster(); } finally {
+    try { try { dependencyView.dispose(); } finally { closeRoleRoster(); } } finally {
       try { waitingDigestView.dispose(); } finally { usageView.dispose(); }
     }
     managerDrafts.clear();clearManagerDraftViews();clearPacketViews();clearReceiptViews();openReceiptTask=undefined;closeBackup();taskImport.dispose();taskFinder.dispose();
