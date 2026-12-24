@@ -15,6 +15,7 @@ import {mountOutcomeReceipts} from './outcome-receipts.mjs';
 import {mountPrivateMeetings} from './private-meetings.mjs';
 import {mountTaskBackup} from './task-backup-view.mjs';
 import {mountTaskImport} from './task-import.mjs';
+import {mountTaskFinder} from './task-finder.mjs';
 import {mountMeetingAgenda} from './meeting-agenda.mjs';
 import {mountMeetingProgress} from './meeting-progress.mjs';
 import {mountUsageOverheadView} from './usage-overhead-view.mjs';
@@ -119,13 +120,15 @@ export function mountPrivateDesk(root, doc) {
   filterLabel.append(filter);toolbar.append(evidenceCount,filterLabel);
   const rows=node('div');rows.className='cw-desk-rows';
   work.append(node('h3','Work inbox'),count,toolbar);
-  const taskImport=mountTaskImport(work,doc,inbox,()=>{filter.value='all';render();});
+  const taskFinder=mountTaskFinder(work,doc,resetStatus=>{if(resetStatus)filter.value='all';render();});
+  function clearWorkFilters(){filter.value='all';taskFinder.reset();}
+  const taskImport=mountTaskImport(work,doc,inbox,()=>{clearWorkFilters();render();});
   work.append(rows,addHeading,form);
-  const closeBackup=mountTaskBackup(work,doc,inbox,()=>{filter.value='all';render();});
+  const closeBackup=mountTaskBackup(work,doc,inbox,()=>{clearWorkFilters();render();});
   const ownerRows=node('ol');
   const latestMeeting=node('div');
   const moreActions=button('Open full work inbox',()=>{
-    if(filter.value!=='all'){filter.value='all';render();}
+    clearWorkFilters();render();
     openSection('work');
   });
   const ownerSummary=node('p');
@@ -141,7 +144,7 @@ export function mountPrivateDesk(root, doc) {
   function openLinkedTask(id,number){
     const source=meetingSources.get(id);
     if(disposed||source?.number!==number||source.heading.isConnected===false||!inbox.list().some(task=>task.id===id))return;
-    filter.value='all';render();openSection('work',()=>taskHeadings.get(id));
+    clearWorkFilters();render();openSection('work',()=>taskHeadings.get(id));
   }
   function showMeeting(meeting) {
     registerMeetingOverview(meetings,latestMeeting);
@@ -288,7 +291,7 @@ export function mountPrivateDesk(root, doc) {
         node('p','Owner: '+task.owner+(task.dueDate?' · Due: '+task.dueDate:'')),
         node('p',task.handoff?'Awaiting decision from: '+task.handoff.to:task.nextAction?'Next action: '+task.nextAction:'Done when: '+task.doneWhen),
         button('Open task: '+task.title,()=>{
-          filter.value='all';
+          clearWorkFilters();
           render();
           openSection('work',()=>taskHeadings.get(task.id));
         }));
@@ -302,9 +305,10 @@ export function mountPrivateDesk(root, doc) {
     taskHeadings=new Map();clearActivityRows();
     clearClosureViews();clearManagerDraftViews();clearPacketViews();clearReceiptViews();
     rows.replaceChildren();
-    const shown=list.filter(x=>filter.value==='all'||(filter.value==='handoff'?x.handoff:
-      filter.value==='completion-no-evidence'?completedWithoutEvidence(x):x.status===filter.value));
-    if(!shown.length) rows.append(node('p',filter.value==='completion-no-evidence'?'No completed tasks are missing an evidence link.':
+    const shown=list.filter(x=>(filter.value==='all'||(filter.value==='handoff'?x.handoff:
+      filter.value==='completion-no-evidence'?completedWithoutEvidence(x):x.status===filter.value))&&taskFinder.matches(x,today));
+    taskFinder.count(shown.length,list.length);
+    if(!shown.length) rows.append(node('p',taskFinder.isActive()?'No tasks match the current filters. Change or reset the filters.':filter.value==='completion-no-evidence'?'No completed tasks are missing an evidence link.':
       list.length?'No tasks match this filter.':'No tasks yet. Add one with an owner and a clear done condition.'));
     for(const task of shown){
       const card=node('article');card.className='cw-desk-card';
@@ -455,7 +459,7 @@ export function mountPrivateDesk(root, doc) {
       latestAddedId=r.task.id;
       if(taskSource&&taskSource.heading.isConnected!==false) meetingSources.set(r.task.id,taskSource);
       setTaskSource();
-      if(filter.value!=='all'&&filter.value!=='open')filter.value='all';
+      clearWorkFilters();
       form.reset();
     }
     feedback(r,'Task added.');
@@ -496,7 +500,7 @@ export function mountPrivateDesk(root, doc) {
     try { closeRoleRoster(); } finally {
       try { waitingDigestView.dispose(); } finally { usageView.dispose(); }
     }
-    managerDrafts.clear();clearManagerDraftViews();clearPacketViews();clearReceiptViews();openReceiptTask=undefined;closeBackup();taskImport.dispose();
+    managerDrafts.clear();clearManagerDraftViews();clearPacketViews();clearReceiptViews();openReceiptTask=undefined;closeBackup();taskImport.dispose();taskFinder.dispose();
     doc.removeEventListener?.('visibilitychange',onVisible);
     clearClosureViews();closureDrafts.clear();
     clearTimeout(activityTimer);clearActivityRows();activityReports.clear();workStatusView.dispose();
