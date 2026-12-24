@@ -104,3 +104,9 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 .cw-desk .cw-outcome-receipts-body :is(select,input,textarea) {width:100%;min-inline-size:0;margin:0;max-width:none}
 .cw-outcome-receipts-body a {overflow-wrap:anywhere;min-inline-size:0}
 .cw-outcome-receipts-body button {justify-self:start}
+
+.cw-task-import{padding:8px;min-inline-size:0;margin-block:8px;overflow-wrap:anywhere;}
+.cw-task-import summary{margin-block-end:12px;}
+.cw-task-import-actions{display:grid;gap:16px;margin-block:12px;}
+.cw-task-import-row{padding:8px;margin-block:8px;border:1px solid #40556d;border-radius:8px;min-inline-size:0;}
+.cw-task-import-row p{margin-block:6px;}

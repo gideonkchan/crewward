@@ -131,6 +131,50 @@ export function createWorkInbox() {
       task.outcomeReceipts.push({kind,url,note,source:'operator-recorded'});
     });
   }
+  // Import only new, operator-recorded plans. Stage the entire batch first;
+  // a duplicate, malformed row or capacity problem cannot change the live inbox.
+  function previewImport(plans) {
+    if (disposed) return fail('disposed');
+    if (!Array.isArray(plans)||!plans.length||plans.length>200) return fail('invalid-import-size');
+    const remaining=200-tasks.size;
+    const keys=new Set([...tasks.values()].map(t=>t.key));
+    const pair=t=>JSON.stringify([keyFor(t.title),keyFor(t.owner)]);
+    const pairs=new Set([...tasks.values()].map(pair));
+    const staged=createWorkInbox(), rows=[], issues=[];
+    for(const [index,input] of plans.entries()){
+      const row=index+1;
+      if(!input||typeof input.key!=='string'||!/^#?[A-Za-z0-9][A-Za-z0-9._/#-]{0,79}$/u.test(input.key)||
+        input.key.includes('//')||input.key.endsWith('/')||
+        !['open','blocked'].includes(input.status)){
+        issues.push({row,code:'invalid-import-row'});continue;
+      }
+      const added=staged.add({key:input.key,title:input.title,owner:input.owner,doneWhen:input.doneWhen,dueDate:input.dueDate});
+      if(!added.ok){issues.push({row,code:added.code});continue;}
+      const edited=staged.revise(added.task.id,added.task.version,{doneWhen:input.doneWhen,dueDate:input.dueDate,nextAction:input.nextAction});
+      if(!edited.ok){issues.push({row,code:edited.code});continue;}
+      if(input.status==='blocked'&&!edited.task.nextAction){issues.push({row,code:'waiting-needs-action'});continue;}
+      const task=input.status==='blocked'?staged.updateStatus(edited.task.id,edited.task.version,'blocked').task:edited.task;
+      if(keys.has(task.key)||pairs.has(pair(task))){issues.push({row,code:'duplicate-import'});continue;}
+      keys.add(task.key);pairs.add(pair(task));
+      rows.push({row,key:task.key,title:task.title,owner:task.owner,doneWhen:task.doneWhen,dueDate:task.dueDate,nextAction:task.nextAction,status:task.status});
+    }
+    staged.dispose();
+    return {ok:true,ready:!issues.length&&plans.length<=remaining,remaining,rows,issues,overflow:Math.max(0,plans.length-remaining)};
+  }
+  function importPlans(plans,snapshot) {
+    if(disposed)return fail('disposed');
+    if(snapshot!==importSnapshot())return fail('stale-import');
+    const checked=previewImport(plans);
+    if(!checked.ok||!checked.ready)return fail('invalid-import');
+    // Every row is normalized and checked as a whole; allocate IDs only after
+    // successful validation. Existing task identities, versions and state remain intact.
+    for(const {row,...plan} of checked.rows){
+      const task={...plan,id:'task-'+(++sequence),version:1,evidenceUrl:'',handoff:null,history:[],outcomeReceipts:[]};
+      tasks.set(task.id,task);
+    }
+    return {ok:true,count:checked.rows.length};
+  }
+  const importSnapshot=()=>JSON.stringify([...tasks.values()].map(t=>[t.id,t.version]));
   function restorePlans(plans) {
     if (disposed) return fail('disposed');
     if (tasks.size) return fail('nonempty-inbox');
@@ -153,7 +197,7 @@ export function createWorkInbox() {
   }
   return {
     list: () => [...tasks.values()].map(clone),
-    add, propose, revise, recordOutcome, restorePlans,
+    add, propose, revise, recordOutcome, restorePlans, previewImport, importPlans, importSnapshot,
     accept: (id, version, input) => settle(id, version, input, true),
     returnHandoff: (id, version, input) => settle(id, version, input, false),
     updateStatus: (id, version, status) => change(id, version, (task) => {
