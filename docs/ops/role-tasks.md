@@ -29,8 +29,11 @@ environment and integration SHA, current AGENTS.md, docs/ops/team-rules.md,
 and your card in docs/ops/role-tasks.md. Read your current role journal in the
 assigned state branch and determine the exact live claim.
 If active, missing or uncertain, do not start or retry. No duplicate writer.
-Read the accepted assignment, open due actions and current PM instructions.
-Take the highest-ranked unclaimed in-lane work. Follow Rules 1–14.
+Read the PM's current single-writer register, your preassigned accepted
+assignment and revision, open due actions and current PM instructions.
+Take only the highest-ranked eligible job explicitly preassigned to you.
+Do not self-claim unassigned work; report no eligible assignment instead.
+Follow Rules 1–14.
 Use synthetic tests by default. No new credentials, spend, live calls,
 publication, deployment, outreach, changes to account or schedule, draft PR,
 approval or merge. Record actual result, exact evidence, blocker and next step.
@@ -47,7 +50,7 @@ Run: <idle | in progress | finished> <UTC>
 Run ID: <exact trusted runtime ID or Unknown>
 Prior turn: <exact ID + known terminal result or Unknown>
 Rules at: <full authorized base SHA>
-Claim: <job ID, run ID, branch, conditional journal revision>
+Claim: <job ID, PM assignment revision, run ID, branch, conditional journal revision>
 Paused: <no | new work paused, named reason | hard hold, named reason>
 Schedule: <verified cadence, on-demand, or Unknown>
 Cursor: <last verified UTC / issue reference>
@@ -72,4 +75,5 @@ The runtime's actual terminal state and the journal's conditional claim must agr
 - Confirm the project repo and base route, saved Cloud environment and its access, and the role's permissions. No credentials copied into prompts.
 - Name one accountable PM, each accepted writer and independent reviewer; seed their role-specific journal without changing unrelated roles.
 - Pick a measured cadence appropriate to allowance and queue, not copied blindly from Claude's hourly schedule. Start with one on-demand run per lane and verify exact first terminal receipts and journal writes. Only the owner may approve the actual recurring task/schedule.
-- Set initial ranked jobs and prove nonoverlap on the same files. Verify each stage and keep recovery safe. Leave provider connections disabled until the separately authorized real proof gates in the rulebook are met.
+- Seed and verify the PM-owned shared assignment register with one owner per issue and explicitly authorized path set. Reconcile issue fields with the register. Verify that each first admitted role reports its exact rules SHA and one relevant rule from each of `AGENTS.md`, `team-rules.md` and `role-tasks.md` before coding.
+- Run an isolated synthetic competing-claim test before permitting two concurrent writing roles: two roles target the same fixture issue/path; exactly one assignment succeeds, the rejected role makes zero job writes, and a stale/ambiguous register revision stops rather than admitting a writer. Also verify a disjoint pair can proceed, and reassignment requires trusted old terminal receipt plus reconciled prior handoff. Record actual evidence; a proposed procedure is not proven mutual exclusion. Verify each stage and keep recovery safe. Leave provider connections disabled until separately authorized real proof gates in the rulebook are met.

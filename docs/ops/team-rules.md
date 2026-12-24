@@ -1,6 +1,6 @@
 # CrewWard team operating rulebook
 
-Version 1.0 — proposed repository baseline for owner review, December 24, 2026 (UTC).
+Version 1.1 — proposed repository baseline for owner review, December 24, 2026 (UTC).
 Scope: CrewWard development and project operations in `gideonkchan/crewward`. The current product is hosted initially through MidasSpark; the owner has designated CrewWard as a future Midas Lab project. That designation is not a decision about moving its source, making it public or enabling live connections.
 
 ## 1. Mission and values
@@ -45,7 +45,7 @@ In every recurring run, before writing or coding:
 
 1. Fetch the live integration SHA, read `AGENTS.md`, this rulebook, the current card and the journal. Record `Rules at: <full commit SHA>`. On stale or missing rules, journal or claim evidence, stop before new work and report the concrete blocker. Do not treat a previously loaded rule as current.
 2. Verify the actual prior task/thread is terminal with a trusted exact attempt/time receipt. The first run of a newly authorized role needs an independently verified new role/empty claim and no prior unresolved admission. Otherwise, if the prior attempt is active, missing or uncertain, skip the dispatch/start; never retry an uncertain send. A journal timestamp is useful evidence of a claimed job, not proof that a writer is absent.
-3. Acquire the role's unique run claim by conditional write against the fresh expected journal revision, with run ID, UTC start, scope and agreed branch. A rejected or ambiguous write stops the run until readback resolves it. Check accepted job ownership and exact prior branch/PR/issue claims before starting each item. Use the existing authorized task environment; no personal computer fallback without owner direction.
+3. Acquire the role's unique run claim by conditional write against the fresh expected journal revision, with run ID, UTC start, scope and agreed branch. A rejected or ambiguous write stops the run until readback resolves it. The per-role journal protects overlap within that role only; it is not a cross-role job lock. Before starting each item, verify the PM's current single-writer assignment record under Rule 5, including the exact named role, issue ID, job scope, claimed paths and prior branch/PR/issue claims. Use the existing authorized task environment; no personal computer fallback without owner direction.
 4. Read due action items, blocked items, outstanding PR comments and the PM's newest queue and role handoffs since the last verified cursor. Distinguish new/ready work from awaiting review, external waits and completed work.
 
 No starting work while a hard hold is in force. A new-work pause, when authorized, stops new assignments only; finish already-started authorized checks and handoffs unless the hold explicitly stops all work. Never assume a paused schedule still runs, or treat a synthetic run as a real provider result.
@@ -62,6 +62,8 @@ Suggested issue fields:
 - Status: ready, claimed, in progress, waiting, ready for review, handed off, done, or cancelled.
 - Blocked by: named dependency plus link and next check. `Unknown` never masquerades as unblocked.
 - Proof: exact branch/head/PR/test or outcome receipt when available.
+
+The PM is the sole writer of the shared assignment register (initially one PM-owned GitHub state-branch file, seeded only after approval). Before admitting any writer, the PM records the exact issue ID, assigned role, permitted paths, base and branch, status, and unique assignment revision, and verifies no overlap with another active assignment. Update the register by conditional write against its fresh revision; on a stale or ambiguous write, read back and stop until resolved. Issue labels or individual role journals merely reflect that record; they do not independently confer a claim. A worker may accept only its own explicitly preassigned entry, record the matching revision in its journal, and re-read the register before writing; no self-assignment, taking unclaimed work, or acquiring a second live claim. The PM may transfer or release an assignment only after verifying the old writer's exact terminal receipt and resolved branch/handoff; no timeout alone authorizes a replacement. Until the shared assignment register is actually configured and verified, do not activate multiple writing lanes.
 
 The PM and doer keep the top of their scope ranked, with at least one independent item when possible. Work in parallel only on disjoint lanes or separate isolated worktrees; start the next useful task while an earlier PR awaits review when safe. One task must not be claimed by two writers. For same-file or dependent work, coordinate ownership and sequence; private stacked development is fine when the parent scope is clear, but do not open a misleading ready PR on an unverified base. Do not pad a run with idle activity, unnecessary refactors, duplicate reviews or meaningless monitoring. The user values results over PR count.
 
