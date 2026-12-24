@@ -110,3 +110,8 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 .cw-task-import-actions{display:grid;gap:16px;margin-block:12px;}
 .cw-task-import-row{padding:8px;margin-block:8px;border:1px solid #40556d;border-radius:8px;min-inline-size:0;}
 .cw-task-import-row p{margin-block:6px;}
+
+.cw-task-finder{display:grid;gap:12px;padding:8px;min-inline-size:0;}
+.cw-task-finder label{display:grid;gap:6px;min-inline-size:0;}
+.cw-task-finder :is(input,select){width:100%;min-inline-size:0;max-width:38rem;}
+.cw-task-finder-actions{display:flex;flex-wrap:wrap;gap:12px;}
