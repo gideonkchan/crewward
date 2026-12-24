@@ -43,7 +43,7 @@ test('entry renders accessible labels, updates result from actual form, reset/di
  const form=root.all('form')[0],selects=root.all('select'),inputs=root.all('input'),buttons=root.all('button');
  const live=root.all('p').find(n=>n.attrs.role==='status');
  assert.equal(live.attrs['aria-live'],'polite');assert.equal(root.all('legend').length,2);
- assert.equal(root.all('label').length,selects.length+inputs.length);
+ assert.equal(root.all('label').length,selects.length+inputs.length+root.all('textarea').length);
  selects.forEach((s,i)=>s.value=i===0?'tokens':i===1?'1':'A');
  let ix=0;for(const arm of [d,c]){
    for(const k of ['start','end','before','after','sent','matched','resends'])inputs[ix++].value=String(arm[k]);

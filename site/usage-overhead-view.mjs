@@ -1,5 +1,6 @@
 // Local, manually attested experiment; no provider metering or stored state.
 import {aliases,measureUsagePair,describeUsagePair,inspectUsagePair,usageSeriesCohort,analyzeUsageSeries,describeUsageSeries,MAX_USAGE_SERIES_PAIRS} from './usage-measurement.mjs';
+import {mountUsageLedgerPortability} from './usage-ledger-portability.mjs';
 export {measureUsagePair,describeUsagePair,analyzeUsageSeries,describeUsageSeries};
 export function mountUsageOverheadView(root,doc=root.ownerDocument){
   const make=(tag,txt)=>{const n=doc.createElement(tag);if(txt!==undefined)n.textContent=txt;return n;};
@@ -7,7 +8,7 @@ export function mountUsageOverheadView(root,doc=root.ownerDocument){
   section.className='cw-usage-overhead';
   section.setAttribute('aria-label','Manual usage comparison');
   const instructions=make('p','Compare the same harmless scenario on the same model/settings, meter and reset cycle. Run direct and CrewWard separately. Use the same private aliases A–C for matching items; enter readings and counts only, never questions, names, passwords or account details.');
-  const note=make('p','Manual entries only. No live provider metering, spend estimate, request-count conversion or confidence interval. The target is 5% or less extra usage, not a promise. Everything stays in this sign-in session; nothing is saved after signing out or reloading.');
+  const note=make('p','Manual entries only. No live provider metering, spend estimate, request-count conversion or confidence interval. The target is 5% or less extra usage, not a promise. CrewWard saves nothing after signing out or reloading. You can manually copy a reviewed local backup below.');
   const form=make('form'),controls=[],handlers=[];
   form.autocomplete='off';
   const button=(label,type)=>{const b=make('button',label);b.type=type;return b;};
@@ -54,6 +55,7 @@ export function mountUsageOverheadView(root,doc=root.ownerDocument){
   section.append(heading,note,instructions,form,ledger);root.append(section);
   let disposed=false,pending=null;
   const recorded=[];
+  let portability;
   const listen=(el,event,handler)=>{el.addEventListener(event,handler);handlers.push([el,event,handler]);};
   const setText=(node,message)=>{if(node.firstChild?.nodeType===3)node.firstChild.data='';node.textContent=message;};
   const setResult=message=>setText(result,message);
@@ -77,6 +79,7 @@ export function mountUsageOverheadView(root,doc=root.ownerDocument){
     setText(ledgerRows,report.rows.map(row=>'Pair '+row.pair+' · '+row.order+' · '+
       (row.eligible?'Eligible': 'Excluded: '+row.exclusions.join(' '))).join('\n'));
     clearLedger.disabled=recorded.length===0;nextPair.disabled=recorded.length===0||recorded.length>=MAX_USAGE_SERIES_PAIRS;
+    portability?.invalidate();
   }
   listen(form,'input',invalidate);listen(form,'change',invalidate);
   listen(form,'submit',event=>{
@@ -124,8 +127,13 @@ export function mountUsageOverheadView(root,doc=root.ownerDocument){
     recorded.length=0;discardPending();renderLedger();
     setText(ledgerNotice,'Recorded pairs cleared. Compare the current measurements again before recording.');
   });
+  portability=mountUsageLedgerPortability(section,doc,{readPairs:()=>recorded,onRestore(pairs){
+    if(disposed||recorded.length)return false;
+    discardPending();recorded.push(...pairs);renderLedger();setText(ledgerNotice,'Restored from a private local backup. Manual observations only.');return true;
+  }});
   return {dispose(){
     if(disposed)return;
+    portability.dispose();
     reset('');disposed=true;recorded.length=0;
     setText(ledgerStatus,'');setText(ledgerRows,'');setText(ledgerNotice,'');
     clearLedger.disabled=true;nextPair.disabled=true;
