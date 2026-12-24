@@ -1,4 +1,5 @@
 import {closurePlanView} from './closure-plan-view.mjs';
+import {mountTaskReconcile} from './task-reconcile.mjs';
 import {mountRoleRoster} from './role-roster.mjs';
 import {createSessionOverview} from './session-overview.mjs';
 import {registerMeetingFollowUp,keepMeetingFocusVisible} from './meeting-followup.mjs';
@@ -117,6 +118,10 @@ export function mountPrivateDesk(root, doc) {
   }
   filter.value='all';
   filterLabel.append(filter);toolbar.append(evidenceCount,filterLabel);
+  const taskReconcile=mountTaskReconcile(toolbar,doc,inbox,ids=>{
+    for(const id of ids)activityReports.delete(id);
+    render();
+  });
   const rows=node('div');rows.className='cw-desk-rows';
   work.append(node('h3','Work inbox'),count,toolbar);
   const taskImport=mountTaskImport(work,doc,inbox,()=>{filter.value='all';render();});
@@ -264,7 +269,7 @@ export function mountPrivateDesk(root, doc) {
     return details;
   }
   function render(){
-    taskImport.invalidate();
+    taskImport.invalidate();taskReconcile.invalidate();
     const now=new Date();
     const today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
     const overdue=task=>task.status!=='done'&&task.dueDate&&task.dueDate<today;
@@ -498,6 +503,7 @@ export function mountPrivateDesk(root, doc) {
     }
     managerDrafts.clear();clearManagerDraftViews();clearPacketViews();clearReceiptViews();openReceiptTask=undefined;closeBackup();taskImport.dispose();
     doc.removeEventListener?.('visibilitychange',onVisible);
+    taskReconcile.dispose();
     clearClosureViews();closureDrafts.clear();
     clearTimeout(activityTimer);clearActivityRows();activityReports.clear();workStatusView.dispose();
     handoffDrafts.dispose();

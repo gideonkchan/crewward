@@ -175,6 +175,64 @@ export function createWorkInbox() {
     return {ok:true,count:checked.rows.length};
   }
   const importSnapshot=()=>JSON.stringify([...tasks.values()].map(t=>[t.id,t.version]));
+  // Reconcile *only* existing uniquely identified plans. Keys alone are not
+  // provenance or identity: require exact current title, owner and done condition
+  // from the same session. Do not infer work activity or import closure/handoffs.
+  function previewReconciliation(plans) {
+    if (disposed) return fail('disposed');
+    if (!Array.isArray(plans)||!plans.length||plans.length>200) return fail('invalid-reconciliation-size');
+    const byKey=new Map();
+    for(const task of tasks.values()){
+      const group=byKey.get(task.key)??[];
+      group.push(task);byKey.set(task.key,group);
+    }
+    const seen=new Set(),rows=[],issues=[];
+    for(const [index,input] of plans.entries()){
+      const row=index+1;
+      const reject=code=>issues.push({row,code});
+      if(!input||typeof input.key!=='string'||!/^#?[A-Za-z0-9][A-Za-z0-9._/#-]{0,79}$/u.test(input.key)||
+        input.key.includes('//')||input.key.endsWith('/')||!['open','blocked'].includes(input.status)||
+        typeof input.dueDate!=='string'||typeof input.nextAction!=='string'){
+        reject('invalid-reconciliation-row');continue;
+      }
+      if(seen.has(input.key)){reject('duplicate-reconciliation-row');continue;}
+      seen.add(input.key);
+      const matches=byKey.get(input.key)??[];
+      if(!matches.length){reject('reconciliation-not-found');continue;}
+      if(matches.length!==1){reject('reconciliation-ambiguous');continue;}
+      const task=matches[0];
+      if(input.title!==task.title||input.owner!==task.owner||input.doneWhen!==task.doneWhen){
+        reject('reconciliation-identity-mismatch');continue;
+      }
+      if(task.status==='done'){reject('task-done');continue;}
+      if(task.handoff){reject('handoff-pending');continue;}
+      const dueDate=due(input.dueDate),nextAction=field(input.nextAction,300,{optional:true});
+      if(dueDate===null){reject('invalid-due-date');continue;}
+      if(nextAction===null){reject('invalid-next-action');continue;}
+      if(input.status==='blocked'&&!nextAction){reject('waiting-needs-action');continue;}
+      const before={dueDate:task.dueDate,status:task.status,nextAction:task.nextAction};
+      const after={dueDate,status:input.status,nextAction};
+      const changed=Object.keys(before).some(key=>before[key]!==after[key]);
+      rows.push({row,id:task.id,key:task.key,title:task.title,owner:task.owner,doneWhen:task.doneWhen,before,after,changed});
+    }
+    return {ok:true,ready:!issues.length&&rows.some(row=>row.changed),rows,issues};
+  }
+  function reconcilePlans(plans,snapshot) {
+    if(disposed)return fail('disposed');
+    if(snapshot!==importSnapshot())return fail('stale-reconciliation');
+    const checked=previewReconciliation(plans);
+    if(!checked.ok||!checked.ready)return fail('invalid-reconciliation');
+    const ids=[];
+    // Full validation precedes the first write. Never create or remove tasks;
+    // unchanged rows do not bump versions or clear operator activity reports.
+    for(const row of checked.rows){
+      if(!row.changed)continue;
+      const task=tasks.get(row.id);
+      tasks.set(row.id,{...task,...row.after,version:task.version+1});
+      ids.push(row.id);
+    }
+    return {ok:true,count:ids.length,ids};
+  }
   function restorePlans(plans) {
     if (disposed) return fail('disposed');
     if (tasks.size) return fail('nonempty-inbox');
@@ -197,7 +255,7 @@ export function createWorkInbox() {
   }
   return {
     list: () => [...tasks.values()].map(clone),
-    add, propose, revise, recordOutcome, restorePlans, previewImport, importPlans, importSnapshot,
+    add, propose, revise, recordOutcome, restorePlans, previewImport, importPlans, importSnapshot, previewReconciliation, reconcilePlans,
     accept: (id, version, input) => settle(id, version, input, true),
     returnHandoff: (id, version, input) => settle(id, version, input, false),
     updateStatus: (id, version, status) => change(id, version, (task) => {
