@@ -94,6 +94,11 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 .cw-handoff-packet-body textarea {width:100%;min-inline-size:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .cw-handoff-packet-body button {justify-self:start}
 
+.cw-task-plan-export{padding:8px;min-inline-size:0;margin-block:8px;overflow-wrap:anywhere;}
+.cw-task-plan-export summary{margin-block-end:12px;}
+.cw-task-plan-export-actions{display:grid;gap:16px;margin-block:12px;}
+.cw-task-plan-export textarea{width:100%;min-inline-size:0;}
+
 /* Session-only outcome receipts: separate controls with full keyboard outline. */
 .cw-desk .cw-outcome-receipts {padding:8px;margin-block:8px;min-inline-size:0;overflow-wrap:anywhere}
 .cw-outcome-receipts-body {display:grid;gap:16px;min-inline-size:0;padding:8px;margin-top:8px}
