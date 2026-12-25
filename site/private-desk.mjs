@@ -8,6 +8,7 @@ import {prioritizeOwnerActions} from './owner-overview.mjs';
 import {mountOwnerWorkload} from './owner-workload.mjs';
 import {mountProjectPortfolio} from './project-portfolio.mjs';
 import {mountWaitingDigest} from './waiting-digest.mjs';
+import {mountDecisionQueue} from './decision-queue.mjs';
 import {clearRenderedMeetingText,registerMeetingOverview} from './private-meetings.mjs';
 import {mountWorkStatusNow,replaceStatusText,reportLifetimeMs,summarizeWorkStatus,workStateLabel} from './work-status-now.mjs';
 import {createWorkInbox} from './work-inbox.mjs';
@@ -59,6 +60,7 @@ export function mountPrivateDesk(root, doc) {
     meetingAgenda.dispose();meetingProgress.dispose();setTaskSource();meetingSources.clear();
   });
   const navBtns=new Map();
+  const decisions=node('section');sections.decisions=decisions;
   const handoffDrafts=createHandoffDrafts();
   const meetingAgenda=mountMeetingAgenda(meetings,doc);
   const meetingProgress=mountMeetingProgress(doc,openLinkedTask,clearRenderedMeetingText);
@@ -66,12 +68,13 @@ export function mountPrivateDesk(root, doc) {
     if(name!=='work')taskPlanExport.hide();
     for(const [id,section] of Object.entries(sections)){
       section.hidden=id!==name;
+      if(id==='decisions'){if(section.hidden)decisionQueue.hide();else decisionQueue.render();}
       navBtns.get(id).setAttribute('aria-pressed',String(id===name));
     }
     if(name==='projects')projectPortfolio.render();else projectPortfolio.hide();
     refreshActivity();
   }
-  for(const [id,label] of categories){
+  for(const [id,label] of [...categories,['decisions','Decisions']]){
     const b=button(label,()=>show(id));navBtns.set(id,b);nav.append(b);
   }
   function field(label,name,attrs={}){
@@ -296,6 +299,7 @@ export function mountPrivateDesk(root, doc) {
     meetingAgenda.render(list);
     meetingProgress.render(list,meetingSources);
     count.textContent=`${list.filter(x=>x.status!=='done').length} unfinished · ${list.filter(x=>x.handoff).length} awaiting handoff · ${list.filter(overdue).length} overdue`;
+    if(!decisions.hidden)decisionQueue.render();
     const completionCount=list.filter(completedWithoutEvidence).length+' completed without an evidence link';
     if(evidenceCount.textContent!==completionCount) evidenceCount.textContent=completionCount;
     ownerSummary.textContent=count.textContent;
@@ -502,6 +506,14 @@ export function mountPrivateDesk(root, doc) {
   };
   onboarding.append(node('p','Get started'),button('Bring your team',()=>choose(true)),button('Start from scratch',()=>choose(false)),button('Import task list',()=>{show('work');taskImport.open();}));
   connections.append(node('h3','Agent connections'),node('p','Codex Manager: not connected here yet.'),node('p','You can prepare a question from a task, then paste it into your existing Codex Manager conversation.'),node('p','Claude: not connected.'),node('p','Evidence links are unverified and may be out of date. CrewWard does not contact linked services.'));
+  const decisionQueue=mountDecisionQueue(decisions,doc,{readTasks:()=>inbox.list(),openTask:openDecisionTask});
+  function openDecisionTask(id){
+    if(disposed||!inbox.list().some(task=>task.id===id))return false;
+    // The same full-inbox action also resets any installed task finder.
+    moreActions.click();
+    const target=taskHeadings.get(id);
+    if(!target)return false;target.focus();return true;
+  }
   const closeRoleRoster=mountRoleRoster(connections,doc);
   const usageView=mountUsageOverheadView(usage,doc);
   const taskPlanExport=mountTaskPlanExport(toolbar,doc,inbox);
@@ -514,9 +526,10 @@ export function mountPrivateDesk(root, doc) {
   },meetingProgress.attach);
   root.replaceChildren(heading,note,onboarding,nav,status,overview,work,projects,meetings,connections,usage);
   show('overview');render();heading.focus();
+  root.append(decisions);
   doc.addEventListener?.('visibilitychange',onVisible);
   function onVisible(){if(!doc.hidden) refreshActivity();}
-  return ()=>{try { closeMeetings?.(); } finally {
+  return ()=>{try { try { decisionQueue.dispose(); } finally { closeMeetings?.(); } } finally {
     disposed=true;
     projectPortfolio.dispose();
     // Clear both private owner tools even if one cleanup throws.

@@ -30,6 +30,17 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 .cw-desk nav {display:flex;flex-wrap:wrap;gap:.5rem}
 .cw-desk button {margin:.15rem .2rem .15rem 0;max-width:100%;white-space:normal}
 .cw-desk nav button[aria-pressed="false"] {background:#233855;color:#f6faff}
+.cw-decision-queue {display:grid;gap:16px;padding:8px;min-inline-size:0;overflow-wrap:anywhere}
+.cw-decision-queue :is(h3,h4,p,form,details) {margin-block:0}
+.cw-desk .cw-decision-queue label {display:grid;gap:12px;min-inline-size:0}
+.cw-decision-queue :is(input,textarea,select) {width:100%;min-inline-size:0;margin:0}
+.cw-desk .cw-decision-queue button {margin:0;justify-self:start}
+.cw-decision-queue form,.cw-decision-rows {display:grid;gap:16px;min-inline-size:0}
+.cw-decision-card {display:grid;gap:12px;padding:12px;border:1px solid #405572;border-radius:.75rem;background:#101e32;min-inline-size:0;white-space:pre-wrap}
+.cw-decision-actions {display:flex;flex-wrap:wrap;gap:16px;min-inline-size:0}
+.cw-decision-card details {min-inline-size:0}
+.cw-decision-card details form {padding:8px 0;gap:16px}
+
 .cw-desk-note {border-left:3px solid #8cf4e1;padding-inline-start:.65rem;color:#d2e4f4}
 
 .cw-project-portfolio {display:grid;gap:16px;min-inline-size:0;padding:8px;overflow-wrap:anywhere}
