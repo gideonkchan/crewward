@@ -6,6 +6,7 @@ import {registerMeetingFollowUp,keepMeetingFocusVisible} from './meeting-followu
 import {makeManagerQuestion} from './manager-question.mjs';
 import {prioritizeOwnerActions} from './owner-overview.mjs';
 import {mountOwnerWorkload} from './owner-workload.mjs';
+import {mountProjectPortfolio} from './project-portfolio.mjs';
 import {mountWaitingDigest} from './waiting-digest.mjs';
 import {clearRenderedMeetingText,registerMeetingOverview} from './private-meetings.mjs';
 import {mountWorkStatusNow,replaceStatusText,reportLifetimeMs,summarizeWorkStatus,workStateLabel} from './work-status-now.mjs';
@@ -25,7 +26,7 @@ import {mountTaskPlanExport} from './task-plan-export.mjs';
 const completedWithoutEvidence=task=>task.status==='done'&&!task.evidenceUrl;
 const stateNames = {open:'Open tasks',blocked:'Waiting',done:'Done'};
 const failures = {'task-done':'Reopen completed work before changing it.','handoff-pending':'Resolve the handoff before changing this task.','stale-version':'This task changed. Reopen it before trying again.','invalid-task':'Check the required fields and try again.','not-found':'This task is no longer available.','recipient-mismatch':'Enter the named recipient exactly as shown.','invalid-evidence-url':'Enter an HTTPS evidence link without embedded credentials.','invalid-due-date':'Enter a valid due date.'};
-const categories = [['overview','Owner overview'],['work','Work inbox'],['meetings','Agents’ Meeting'],['connections','Connections'],['usage','Usage measurement']];
+const categories = [['overview','Owner overview'],['work','Work inbox'],['projects','Projects'],['meetings','Agents’ Meeting'],['connections','Connections'],['usage','Usage measurement']];
 export function mountPrivateDesk(root, doc) {
   const inbox=createWorkInbox();
   const overviewSession=createSessionOverview();
@@ -52,8 +53,8 @@ export function mountPrivateDesk(root, doc) {
   const nav=node('nav');nav.setAttribute('aria-label','Workspace sections');
   const status=node('p');status.setAttribute('role','status');
   const onboarding=node('div');
-  const overview=node('section'), work=node('section'), meetings=node('section'), connections=node('section'), usage=node('section');
-  const sections={overview,work,meetings,connections,usage};
+  const overview=node('section'), work=node('section'), meetings=node('section'), connections=node('section'), usage=node('section'), projects=node('section');
+  const sections={overview,work,projects,meetings,connections,usage};
   registerMeetingFollowUp(meetings,prepareMeetingFollowUp,()=>{
     meetingAgenda.dispose();meetingProgress.dispose();setTaskSource();meetingSources.clear();
   });
@@ -67,6 +68,7 @@ export function mountPrivateDesk(root, doc) {
       section.hidden=id!==name;
       navBtns.get(id).setAttribute('aria-pressed',String(id===name));
     }
+    if(name==='projects')projectPortfolio.render();else projectPortfolio.hide();
     refreshActivity();
   }
   for(const [id,label] of categories){
@@ -144,6 +146,16 @@ export function mountPrivateDesk(root, doc) {
   overview.append(ownerSummary, ownerRows, moreActions, latestMeeting);
   const ownerWorkloadView=mountOwnerWorkload(overview,doc);
   const waitingDigestView=mountWaitingDigest(overview,doc);
+  const projectPortfolio=mountProjectPortfolio(projects,doc,{readTasks:()=>inbox.list(),openTask:openPortfolioTask});
+  function openPortfolioTask(id){
+    if(disposed||!inbox.list().some(task=>task.id===id))return false;
+    // Reuse full-inbox navigation so existing filters (including any task finder)
+    // are reset before focusing this exact session record.
+    moreActions.click();
+    const target=taskHeadings.get(id);
+    if(!target)return false;
+    target.focus();return true;
+  }
   function openSection(name, focus) {
     show(name);
     (focus?.()??navBtns.get(name)).focus();
@@ -293,6 +305,7 @@ export function mountPrivateDesk(root, doc) {
     const ownerActions=prioritizeOwnerActions(snapshot?.tasks??[],today);
     ownerWorkloadView.render(snapshot?.tasks??null,today);
     waitingDigestView.render(list);
+    if(!projects.hidden)projectPortfolio.render();
     for (const {task,reason} of ownerActions.slice(0,5)) {
       const li=node('li');
       li.append(node('p',reason+' · '+task.title),
@@ -499,12 +512,13 @@ export function mountPrivateDesk(root, doc) {
     showMeeting(snapshot?.meeting);
     meetingProgress.render(inbox.list(),meetingSources);
   },meetingProgress.attach);
-  root.replaceChildren(heading,note,onboarding,nav,status,overview,work,meetings,connections,usage);
+  root.replaceChildren(heading,note,onboarding,nav,status,overview,work,projects,meetings,connections,usage);
   show('overview');render();heading.focus();
   doc.addEventListener?.('visibilitychange',onVisible);
   function onVisible(){if(!doc.hidden) refreshActivity();}
   return ()=>{try { closeMeetings?.(); } finally {
     disposed=true;
+    projectPortfolio.dispose();
     // Clear both private owner tools even if one cleanup throws.
     try { closeRoleRoster(); } finally {
       try { waitingDigestView.dispose(); } finally { usageView.dispose(); }
