@@ -14,3 +14,12 @@
 .cw-desk .cw-usage-series-actions {display:flex;flex-wrap:wrap;gap:16px;min-inline-size:0}
 .cw-desk .cw-usage-series-actions button {margin:0;max-width:100%;min-inline-size:0}
 .cw-desk .cw-usage-series-rows {white-space:pre-line}
+
+.cw-desk .cw-usage-portability {min-inline-size:0;overflow-wrap:anywhere;padding:8px;margin-block:16px;border:1px solid #7599b5;border-radius:.75rem}
+.cw-desk .cw-usage-portability summary {cursor:pointer;font-weight:700;scroll-margin:12px}
+.cw-desk .cw-usage-portability :is(p,h5,label) {margin:.75rem 0}
+.cw-desk .cw-usage-portability-actions {display:flex;flex-wrap:wrap;gap:16px;min-inline-size:0}
+.cw-desk .cw-usage-portability-actions button {margin:0;max-width:100%;min-inline-size:0}
+.cw-desk .cw-usage-portability textarea {display:block;box-sizing:border-box;width:100%;min-inline-size:0;max-inline-size:100%;resize:vertical;white-space:pre-wrap;overflow-wrap:anywhere}
+.cw-desk .cw-usage-portability :is(textarea,summary):focus-visible {outline:3px solid #8cf4e1;outline-offset:2px;scroll-margin:12px}
+.cw-desk .cw-usage-backup-report {white-space:pre-line}
