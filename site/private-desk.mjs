@@ -20,6 +20,7 @@ import {mountTaskFinder} from './task-finder.mjs';
 import {mountMeetingAgenda} from './meeting-agenda.mjs';
 import {mountMeetingProgress} from './meeting-progress.mjs';
 import {mountUsageOverheadView} from './usage-overhead-view.mjs';
+import {mountTaskPlanExport} from './task-plan-export.mjs';
 
 const completedWithoutEvidence=task=>task.status==='done'&&!task.evidenceUrl;
 const stateNames = {open:'Open tasks',blocked:'Waiting',done:'Done'};
@@ -61,6 +62,7 @@ export function mountPrivateDesk(root, doc) {
   const meetingAgenda=mountMeetingAgenda(meetings,doc);
   const meetingProgress=mountMeetingProgress(doc,openLinkedTask,clearRenderedMeetingText);
   function show(name){
+    if(name!=='work')taskPlanExport.hide();
     for(const [id,section] of Object.entries(sections)){
       section.hidden=id!==name;
       navBtns.get(id).setAttribute('aria-pressed',String(id===name));
@@ -278,6 +280,7 @@ export function mountPrivateDesk(root, doc) {
     const overdue=task=>task.status!=='done'&&task.dueDate&&task.dueDate<today;
     const list=inbox.list().sort((a,b)=>Number(Boolean(overdue(b)))-Number(Boolean(overdue(a)))||
       (a.dueDate||'9999-99-99').localeCompare(b.dueDate||'9999-99-99'));
+    taskPlanExport.invalidate();
     meetingAgenda.render(list);
     meetingProgress.render(list,meetingSources);
     count.textContent=`${list.filter(x=>x.status!=='done').length} unfinished · ${list.filter(x=>x.handoff).length} awaiting handoff · ${list.filter(overdue).length} overdue`;
@@ -488,6 +491,7 @@ export function mountPrivateDesk(root, doc) {
   connections.append(node('h3','Agent connections'),node('p','Codex Manager: not connected here yet.'),node('p','You can prepare a question from a task, then paste it into your existing Codex Manager conversation.'),node('p','Claude: not connected.'),node('p','Evidence links are unverified and may be out of date. CrewWard does not contact linked services.'));
   const closeRoleRoster=mountRoleRoster(connections,doc);
   const usageView=mountUsageOverheadView(usage,doc);
+  const taskPlanExport=mountTaskPlanExport(toolbar,doc,inbox);
   const closeMeetings=mountPrivateMeetings(meetings,doc,meeting=>{
     if(disposed) return;
     latestRecordedMeeting=meeting;
@@ -512,6 +516,7 @@ export function mountPrivateDesk(root, doc) {
     clearTimeout(activityTimer);clearActivityRows();activityReports.clear();workStatusView.dispose();
     handoffDrafts.dispose();
     ownerWorkloadView.dispose();
+    taskPlanExport.dispose();
     latestRecordedMeeting=undefined;overviewSession.end();inbox.dispose();root.replaceChildren();
   }};
 }
