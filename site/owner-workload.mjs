@@ -1,3 +1,4 @@
+import {mountWorkloadBaseline} from './workload-baseline.mjs';
 // Operator-recorded workload only. No provider connection, network, or inferred activity.
 export function ownerWorkload(tasks, today) {
   const groups = new Map();
@@ -145,6 +146,7 @@ export function mountOwnerWorkload(section, doc) {
   queue.append(queueHeading,queueNote,targetLabel,queueSummary,exclusion,coverage,completedOnly);
   details.append(summary,note,queue,date,empty,rows);
   section.append(details);
+  const baselineView=mountWorkloadBaseline(section,doc);
   let disposed=false;
   const cancelFocus=keepWorkloadDisclosureFocusVisible(summary,()=>disposed);
   const cancelTargetFocus=keepWorkloadDisclosureFocusVisible(target,()=>disposed);
@@ -172,6 +174,7 @@ export function mountOwnerWorkload(section, doc) {
   return {
     render(tasks,today){
       if(disposed)return;
+      baselineView.render(tasks);
       clearRows();
       if(tasks==null){
         target.disabled=true;targetSummary();
@@ -206,6 +209,6 @@ export function mountOwnerWorkload(section, doc) {
         rows.append(li);
       }
     },
-    dispose(){if(disposed)return;disposed=true;cancelFocus();cancelTargetFocus();clearRows();target.value='';target.disabled=true;details.open=false;},
+    dispose(){if(disposed)return;disposed=true;baselineView.dispose();cancelFocus();cancelTargetFocus();clearRows();target.value='';target.disabled=true;details.open=false;},
   };
 }

@@ -11,7 +11,7 @@ function taskView(t) {
       !date(t.dueDate) || !statuses.has(t.status) || (t.handoff!==null &&
       (!t.handoff || t.status==='done' || t.handoff.from!==t.owner || !text(t.handoff.to,80) || !t.handoff.to))) return null;
   return Object.freeze({id:t.id,title:t.title,owner:t.owner,doneWhen:t.doneWhen,nextAction:t.nextAction,
-    dueDate:t.dueDate,status:t.status,handoff:t.handoff ? Object.freeze({to:t.handoff.to}) : null});
+    dueDate:t.dueDate,status:t.status,hasEvidenceLink:typeof t.evidenceUrl==='string'&&t.evidenceUrl.length>0,handoff:t.handoff ? Object.freeze({to:t.handoff.to}) : null});
 }
 
 function meetingView(m) {
