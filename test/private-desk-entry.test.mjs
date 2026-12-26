@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mountAdminEntry} from '../site/admin-route.mjs';
-import {mountDemoEntry,isDemoPath} from '../site/demo-entry.mjs';
 import {mountTaskDependencies} from '../site/task-dependencies.mjs';
 
 class Node {
@@ -565,31 +564,4 @@ test('completed evidence link refuses click/auxclick/context after elapsed deadl
  t.mock.timers.setTime(645000);for(const cb of callbacks)cb({preventDefault(){prevented++;}});
  assert.equal(prevented,3);assert.equal(link.href,'');assert.equal(link.textContent,'');assert.equal(link.hidden,true);
  nodes.end.dispatch('click');callbacks[0]({preventDefault(){prevented++;}});assert.equal(prevented,4);assert.equal(link.href,'');
-});
-
-test('public demo opens directly, resets records, and scrubs on navigation without credentials',()=>{
-  for(const route of ['/admin','/admin/','/sign-in','/nested/site/admin'])assert.equal(isDemoPath(route),true);
-  for(const route of ['/','/admin/extra','/workspace'])assert.equal(isDemoPath(route),false);
-  const desk=new Node('section'),reset=new Node('button'),status=new Node('p'),back=new Node('a');
-  const panel=new Node('main');panel.querySelector=selector=>({'[data-demo-desk]':desk,'[data-demo-reset]':reset,'[data-demo-status]':status,'[data-demo-back]':back})[selector];
-  const doc=new Node('document');doc.defaultView=new Node('window');doc.defaultView.performance={now:()=>Date.now()};doc.createElement=t=>new Node(t);doc.querySelector=()=>panel;doc.getElementById=()=>null;
-  doc.querySelectorAll=()=>{throw new Error('Public demo must not read auth metadata');};
-  assert.equal(mountDemoEntry(doc,new URL('https://fixture.test/nested/site/admin')),true);
-  assert.equal(back.href,'https://fixture.test/nested/site/');
-  const button=label=>walk(desk).find(n=>n.tag==='button'&&n.textContent===label);
-  const field=name=>find(desk,'name',name);
-  assert.ok(button('Owner overview'));
-  button('Start from scratch').dispatch('click');
-  field('title').value='Fictional task';field('owner').value='Demo owner';field('doneWhen').value='Sample proof';
-  field('title').parent.parent.dispatch('submit');
-  assert.ok(find(desk,'textContent','Fictional task'));
-  reset.dispatch('click');
-  assert.equal(find(desk,'textContent','Fictional task'),undefined);
-  assert.ok(button('Owner overview'));
-  doc.defaultView.dispatch('pagehide');
-  assert.equal(desk.children.length,0);
-  doc.defaultView.events.pageshow({persisted:true});
-  assert.ok(button('Owner overview'));
-  assert.equal(find(desk,'textContent','Fictional task'),undefined);
-  doc.defaultView.dispatch('pagehide');
 });

@@ -3,18 +3,18 @@ import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import {renderPreview} from '../site/build.mjs';
 
-test('public preview keeps its sample labels and links to a password-free demo',()=>{
+test('public preview keeps its sample labels and links to a separately signed-in pilot',()=>{
   const html=renderPreview();
   assert.match(html,/Sample data only/);
   assert.match(html,/This preview replays fictional workflows/);
   const pilot=html.match(/<section id="private-pilot"[^>]*>([\s\S]*?)<\/section>/)?.[1];
-  assert.ok(pilot,'demo entry is present');
-  assert.match(pilot,/<a href="\.\/admin">Open the demo workspace<\/a>/);
-  assert.match(pilot,/No account or live connection is required/);
+  assert.ok(pilot,'private-workspace entry is present');
+  assert.match(pilot,/<a href="\.\/admin">Open the private pilot<\/a>/);
+  assert.match(pilot,/Only people with this site’s Midas administrator password can sign in/);
   assert.doesNotMatch(pilot,/<(?:form|input|script|iframe)\b|https?:\/\//);
 });
 
-test('pilot instructions reflect manual onboarding, operator-led decisions, and local question preparation only',()=>{
+test('pilot instructions reflect manual onboarding, operator-led decisions, and conditional mailbox only',()=>{
   const pilot=renderPreview().match(/<section id="private-pilot"[^>]*>([\s\S]*?)<\/section>/)?.[1];
   assert.ok(pilot);
   assert.match(pilot,/<details>\s*<summary>Try your first workflow<\/summary>/);
@@ -23,9 +23,9 @@ test('pilot instructions reflect manual onboarding, operator-led decisions, and 
   assert.match(pilot,/Bring your team/);
   assert.match(pilot,/Neither option imports or connects agents/);
   assert.match(pilot,/record the recipient’s decision\. CrewWard doesn’t notify them/);
-  assert.match(pilot,/Prepare a question for Codex Manager locally/);
-  assert.match(pilot,/no message is sent and no live inbox is connected/);
-  assert.match(pilot,/Task and meeting records last only in this demo tab/);
+  assert.match(pilot,/If Ask Codex Manager is available after owner confirmation/);
+  assert.match(pilot,/check that its reply matches/);
+  assert.match(pilot,/Task and meeting records last only in this signed-in tab/);
   assert.match(pilot,/Don’t put passwords, keys, or sensitive client details/);
 });
 

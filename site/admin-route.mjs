@@ -256,8 +256,20 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {pairOwner, c
   return true;
 }
 
+// Deliberately enable the existing, server-authorized mailbox only on the
+// owner's exact published pilot hostname. Staging remains opt-in under the
+// existing exact-origin and site-key build policy. This is not server approval.
+export function ownerMailboxBuildSettings(pageOrigin, env = {}) {
+  if (env.VITE_CREWWARD_MIDAS_ORIGIN === 'https://staging.midasapp.ai')
+    return {enabled:env.VITE_CREWWARD_OWNER_MAILBOX,origin:env.VITE_CREWWARD_MIDAS_ORIGIN};
+  if (pageOrigin !== 'https://crewward-c4ba92.midaslab.app') return {};
+  if (env.VITE_CREWWARD_OWNER_MAILBOX === 'false' || (env.VITE_CREWWARD_MIDAS_ORIGIN && env.VITE_CREWWARD_MIDAS_ORIGIN !== 'https://www.midasapp.ai')) return {};
+  return pageOrigin === 'https://crewward-c4ba92.midaslab.app'
+    ? {enabled:'true',origin:'https://www.midasapp.ai'} : {};
+}
+
 if (typeof document !== 'undefined') mountAdminEntry(document, location, checkAdminCode,
-  buildOwnerMailboxAdapters({
-    enabled: import.meta.env?.VITE_CREWWARD_OWNER_MAILBOX,
-    origin: import.meta.env?.VITE_CREWWARD_MIDAS_ORIGIN,
-  }));
+  buildOwnerMailboxAdapters(ownerMailboxBuildSettings(location.origin, {
+    VITE_CREWWARD_OWNER_MAILBOX: import.meta.env?.VITE_CREWWARD_OWNER_MAILBOX,
+    VITE_CREWWARD_MIDAS_ORIGIN: import.meta.env?.VITE_CREWWARD_MIDAS_ORIGIN,
+  })));

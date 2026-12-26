@@ -51,7 +51,7 @@ export function mountUsageLedgerPortability(root,doc,{readPairs,onRestore}){
   const btn=text=>{const b=node('button',text);b.type='button';return b;};
   const box=node('details');box.className='cw-usage-portability';
   const summary=node('summary','Local usage ledger backup');
-  const help=node('p','Review and manually copy a backup of your recorded comparisons, then paste it into an empty ledger in another workspace session. It contains only aliases, readings, times, counts and attestations. These readings may still be private: keep the backup private. It is not saved or sent by CrewWard.');
+  const help=node('p','Review and manually copy a backup of your recorded comparisons, then paste it into an empty ledger in another sign-in session. It contains only aliases, readings, times, counts and attestations. These readings may still be private: keep the backup private. It is not saved or sent by CrewWard.');
   const prepare=btn('Review usage backup'),clearExport=btn('Clear backup preview');
   const exportActions=node('div');exportActions.className='cw-usage-portability-actions';exportActions.append(prepare,clearExport);
   const exportStatus=node('p');exportStatus.setAttribute('role','status');
