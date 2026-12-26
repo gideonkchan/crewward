@@ -30,7 +30,7 @@ const completedWithoutEvidence=task=>task.status==='done'&&!task.evidenceUrl;
 const stateNames = {open:'Open tasks',blocked:'Waiting',done:'Done'};
 const failures = {'task-done':'Reopen completed work before changing it.','handoff-pending':'Resolve the handoff before changing this task.','stale-version':'This task changed. Reopen it before trying again.','invalid-task':'Check the required fields and try again.','not-found':'This task is no longer available.','recipient-mismatch':'Enter the named recipient exactly as shown.','invalid-evidence-url':'Enter an HTTPS evidence link without embedded credentials.','invalid-due-date':'Enter a valid due date.','not-completed':'Only a completed task can fill a missing completion link.','evidence-already-recorded':'A completion link is already recorded.'};
 const categories = [['overview','Owner overview'],['work','Work inbox'],['projects','Projects'],['meetings','Agents’ Meeting'],['connections','Connections'],['usage','Usage measurement']];
-export function mountPrivateDesk(root, doc,{canUseSession=()=>true}={}) {
+export function mountPrivateDesk(root, doc,{canUseSession=()=>true,demo=false}={}) {
   const inbox=createWorkInbox();
   const overviewSession=createSessionOverview();
   // At most one short draft per task in the bounded, signed-in inbox.
@@ -55,7 +55,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true}={}) {
   const button=(label,fn)=>{const b=node('button',label);b.type='button';b.addEventListener('click',fn);return b;};
   const heading=node('h2','Operations desk');
   heading.tabIndex=-1;
-  const note=node('p','Pilot: changes last only until your sign-in expires, you sign out, or you close or reload this page. Use non-sensitive entries only.');
+  const note=node('p',demo?'Public demo: changes last only in this tab until reset, navigation or reload. Use fictional entries only; no live connections.':'Pilot: changes last only until your sign-in expires, you sign out, or you close or reload this page. Use non-sensitive entries only.');
   note.className='cw-desk-note';
   const nav=node('nav');nav.setAttribute('aria-label','Workspace sections');
   const status=node('p');status.setAttribute('role','status');
