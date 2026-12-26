@@ -1,3 +1,4 @@
+import {runRelayDemo} from './whatsapp-relay/mock.mjs';
 import {renderSignIn, signInStyles, recoverSignIn} from './sign-in.mjs';
 import {renderStarter, applyStarterAction, StarterInputError} from './starter.mjs';
 import {renderBringTeam, validateBringTeam} from './bring-team.mjs';
@@ -43,7 +44,7 @@ const githubShape = (value) => {
 };
 const native = [{provider:'codex_cloud', state:'not_connected'}, {provider:'claude_code',state:'not_connected'}];
 
-function dashboard(github) {
+function dashboard(github, relayDemoEnabled) {
   const status = github.state === 'connected' ? 'Connected. These are observed workflow results, not native agent sessions.'
     : github.state === 'partial' ? 'Partial coverage. A lane with no verified result is not idle or failed.'
     : github.state === 'not_configured' ? 'Not configured on this server.' : 'Unavailable. No current results can be verified.';
@@ -54,12 +55,15 @@ function dashboard(github) {
     + (github.lanes.length ? '<ul>' + github.lanes.map(l => '<li>'+esc(l.label)+': '+esc(({observed:'Observed',missing:'No run verified for this revision',unavailable:'Source unavailable'})[l.state])+'</li>').join('')+'</ul>' : '')
     + (github.rows.length ? '<ul>' + github.rows.map((r) => '<li><a rel="noreferrer" href="' + esc(r.url) + '">'
       + esc(r.label) + '</a>: ' + esc(r.status) + (r.updatedAt ? ' · ' + esc(r.updatedAt) : '') + '</li>').join('') + '</ul>' : '')
-    + '</section><section><h2>Native agent sessions</h2><ul><li>Codex Cloud: not connected</li>'
+    + '</section>'
+    + (relayDemoEnabled ? '<section><h2>WhatsApp relay</h2><p>Sample only. No WhatsApp account is connected.</p>'
+      + '<p><a href="/workspace/whatsapp-relay">Open relay demo</a></p></section>' : '')
+    + '<section><h2>Native agent sessions</h2><ul><li>Codex Cloud: not connected</li>'
     + '<li>Claude Code: not connected</li></ul></section><p><a href="/workspace">Refresh</a></p>'
     + '<form method="post" action="/auth/logout"><button type="submit">Sign out</button></form>');
 }
 
-export function createWorkspaceApp({origin, auth, readEvidence, store, members = async () => [], now = Date.now, cacheMs = 30_000}) {
+export function createWorkspaceApp({origin, auth, readEvidence, store, members = async () => [], now = Date.now, cacheMs = 30_000, whatsappRelayDemo = false}) {
   const base = new URL(origin);
   if (base.protocol !== 'https:' || base.origin !== origin) throw new Error('Set one canonical HTTPS origin');
   const available = Boolean(auth && typeof auth.authenticate === 'function');
@@ -77,6 +81,7 @@ export function createWorkspaceApp({origin, auth, readEvidence, store, members =
   async function route(request) {
     const url = new URL(request.url);
     if (url.origin !== origin) return page('Not found', '', 404);
+    const relayDemoEnabled = whatsappRelayDemo === true;
     const method = request.method;
     const path = url.pathname;
     if (path === '/auth/logout') {
@@ -92,10 +97,21 @@ export function createWorkspaceApp({origin, auth, readEvidence, store, members =
     if (path === '/sign-in') return signIn(available, url.searchParams.get('notice'));
     if (path === '/auth/github/start') return available ? recoverSignIn(await auth.start(request)) : signIn(false);
     if (path === '/auth/github/callback') return available ? recoverSignIn(await auth.callback(request)) : signIn(false);
-    if (!onboarding && path !== '/workspace' && path !== '/api/connections') return page('Not found','',404);
+    const relayPage = relayDemoEnabled && path === '/workspace/whatsapp-relay';
+    if (!onboarding && !relayPage && path !== '/workspace' && path !== '/api/connections') return page('Not found','',404);
     const deny = () => path === '/api/connections' ? json({error:'Sign-in required'},401) : redirect('/sign-in');
     const member = available ? await auth.authenticate(request) : null;
     if (!member || member.id == null) return deny(); // Never expose data to an anonymous caller.
+    if (relayPage) {
+      const counts = await runRelayDemo();
+      const again = await auth.authenticate(request);
+      if (again?.id == null || String(again.id) !== String(member.id)) return deny();
+      return page('WhatsApp relay demo', '<p>Local simulation. No WhatsApp account is connected and no message was sent.</p>'
+        + '<ul><li>Sample owner messages accepted: ' + esc(counts.inbound) + '</li>'
+        + '<li>Sample replies accepted: ' + esc(counts.outbound) + '</li>'
+        + '<li>Sample duplicates ignored: ' + esc(counts.duplicates) + '</li></ul>'
+        + '<p><a href="/workspace">Back to workspace</a></p>');
+    }
     if (onboarding) {
       const actorId = String(member.id);
       if (!/^[1-9]\d{0,19}$/.test(actorId)) return deny();
@@ -150,7 +166,7 @@ export function createWorkspaceApp({origin, auth, readEvidence, store, members =
     const github = await read();
     const stillMember = await auth.authenticate(request);
     if (String(stillMember?.id) !== String(member.id) || !stillMember || member.id == null) return deny();
-    return path === '/api/connections' ? json({github,native}) : dashboard(github);
+    return path === '/api/connections' ? json({github,native}) : dashboard(github, relayDemoEnabled);
   }
   return async (request) => {
     let response;

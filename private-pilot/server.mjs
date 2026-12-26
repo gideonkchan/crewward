@@ -37,7 +37,8 @@ async function members() {
 const isMember = async id => (await members()).some(member => member.id === String(id));
 const auth = createGithubAuth({origin,clientId,clientSecret,isMember});
 const store = stateFile ? createPilotStore(stateFile) : null;
-const app = createWorkspaceApp({origin,auth,readEvidence:createGithubEvidenceSource({token}),store,members});
+const app = createWorkspaceApp({origin,auth,readEvidence:createGithubEvidenceSource({token}),store,members,
+  whatsappRelayDemo: process.env.CREWWARD_WHATSAPP_RELAY_DEMO === '1'});
 const server = createServer({requestTimeout:15000,headersTimeout:5000,maxHeaderSize:8192}, async (req,res) => {
   try {
     if (typeof req.url !== 'string' || !req.url.startsWith('/') || req.url.startsWith('//') || !['GET','POST'].includes(req.method)) {

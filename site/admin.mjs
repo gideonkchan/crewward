@@ -1,30 +1,42 @@
-import {renderSignIn, signInStyles} from '../private-pilot/sign-in.mjs';
-
-export function privateSignInUrl(value = '') {
-  if (!value) return null;
-  if (typeof value !== 'string' || !/^https:\/\/[^/?#]+\/?$/.test(value) || /[\\\s]/.test(value)) throw new Error('Expected an HTTPS origin for CREWWARD_PUBLIC_WORKSPACE_ORIGIN');
-  const url = new URL(value);
-  if (url.username || url.password || url.protocol !== 'https:') throw new Error('Expected an HTTPS origin for CREWWARD_PUBLIC_WORKSPACE_ORIGIN');
-  return new URL('/sign-in', url).href;
-}
-
-export function adminContent(url, home) {
-  const form = renderSignIn({available: Boolean(url)})
-    .replace('href="/auth/github/start"', 'href="' + (url ?? '').replaceAll('&', '&amp;').replaceAll('"', '&quot;') + '" rel="noreferrer"');
-  return `<main class="cw-admin"><p class="cw-admin-kicker">CrewWard · Private workspace</p><h1>Sign in to CrewWard</h1>${form}<p><a data-admin-back href="${home}">Back to the public preview</a></p></main>`;
-}
-
-export const adminStyles = signInStyles + `
-html.cw-admin-page {color-scheme:dark}
-html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5 system-ui,sans-serif}
-.cw-admin {box-sizing:border-box;width:min(calc(100% - 2rem),34rem);padding:clamp(1rem,5vw,2rem);margin:clamp(1rem,8vh,4rem) auto;border:1px solid #405572;border-radius:1rem;background:#15243b}
-.cw-admin h1 {font-size:clamp(1.65rem,6vw,2.5rem);line-height:1.1}
-.cw-admin .cw-admin-kicker {color:#8cf4e1;font-weight:700;letter-spacing:.06em}
-.cw-admin a {color:#9af7e8}
-.cw-admin a:focus-visible {outline:3px solid #f6d895;outline-offset:4px}
-.cw-admin a.cta {color:#0d1727;background:#9af7e8;border-radius:.5rem;padding:.75rem;font-weight:700}
-`;
-
-export function adminDocument(url) {
-  return `<!doctype html><html lang="en" class="cw-admin-page"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>CrewWard | Sign in</title><style>${adminStyles}</style></head><body>${adminContent(url,'../')}</body></html>`;
+export function adminContent(home) {
+  return `<main class="cw-admin" data-admin-panel><p class="cw-admin-kicker">CrewWard · Private pilot</p><h1>Sign in to CrewWard</h1>
+  <p data-admin-help>Enter the administrator password set for this site in Midas.</p>
+  <form data-admin-form>
+    <label for="cw-admin-code">Administrator password</label>
+    <input id="cw-admin-code" data-admin-code type="password" autocomplete="current-password" required disabled>
+    <button data-admin-submit type="submit" disabled>Sign in</button>
+  </form>
+  <p data-admin-status role="status" aria-live="polite">Sign-in is not available. The site owner must configure it in Midas on the published site.</p>
+  <button type="button" data-admin-end hidden>End this session</button>
+  <section class="cw-desk" data-private-desk hidden aria-label="CrewWard operations desk"></section>
+  <div class="cw-owner-pair-actions"><button type="button" data-admin-pair hidden>Connect Codex Manager</button>
+  <button type="button" data-admin-pair-cancel hidden>Cancel owner confirmation</button></div>
+  <p data-admin-request-code role="status" aria-live="polite" hidden></p>
+  <section data-mailbox aria-labelledby="cw-mailbox" hidden>
+    <h2 id="cw-mailbox">Ask Codex Manager</h2>
+    <p data-mailbox-status role="status" aria-live="polite"></p>
+    <div data-mailbox-exchange hidden>
+      <h3>Your question</h3>
+      <time data-mailbox-sent></time>
+      <p data-mailbox-question class="mailbox-message"></p>
+      <h3>Reply</h3>
+      <time data-mailbox-replied></time>
+      <p data-mailbox-answer class="mailbox-message" hidden></p>
+    </div>
+    <form data-mailbox-form hidden>
+      <label for="cw-mailbox-input">Your question</label>
+      <textarea id="cw-mailbox-input" data-mailbox-input required maxlength="600" rows="4" aria-describedby="cw-mailbox-count cw-mailbox-privacy"></textarea>
+      <p id="cw-mailbox-count" data-mailbox-count>0 of 600 characters used</p>
+      <p id="cw-mailbox-privacy">Do not include passwords, keys, or sensitive client details.</p>
+      <button type="submit" data-mailbox-send>Send question</button>
+    </form>
+    <button type="button" data-mailbox-refresh>Check for a reply</button>
+    <button type="button" data-mailbox-clear hidden>Clear this exchange</button>
+    <form data-mailbox-confirm hidden>
+      <p>Clear the current question and reply? This cannot be undone.</p>
+      <button type="submit">Confirm clear</button>
+      <button type="button" data-mailbox-cancel>Cancel</button>
+    </form>
+  </section>
+  <p><a data-admin-back href="${home}">Back to the public preview</a></p></main>`;
 }
