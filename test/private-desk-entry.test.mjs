@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mountAdminEntry} from '../site/admin-route.mjs';
+import {mountTaskDependencies} from '../site/task-dependencies.mjs';
 
 class Node {
  constructor(tag){this.tag=tag;this.children=[];this.events={};this.style={};this.value='';this.hidden=false;}
@@ -11,7 +12,8 @@ class Node {
  setAttribute(k,v){this[k]=v;}
  addEventListener(k,f){this.events[k]=f;}
  removeEventListener(k){delete this.events[k];}
- focus(){this.focused=true;}
+ focus(options){this.focused=true;this.focusOptions=options;}
+ scrollIntoView(options){this.scrollOptions=options;}
  reset(){walk(this).forEach(n=>{if(n.tag==='input'||n.tag==='textarea')n.value='';});}
  set innerHTML(_){throw new Error('Only text and nodes are allowed');}
  dispatch(k){return this.events[k]?.({preventDefault(){}});}
@@ -411,4 +413,155 @@ test('wall rollback before report expiry cannot extend the real elapsed five-min
  field('work-status').value='in-progress';button('Record status').dispatch('click');
  has('In progress (operator-reported): 0');has('Stale / activity unknown: 1');
  nodes.end.dispatch('click');
+});
+
+test('counts-only brief refreshes reports and clears retained preview on change, navigation and sign-out',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:600000});
+ const {nodes,desk,signIn}=fixture(async()=>({kind:'accepted',expiresInSeconds:1000}));await signIn();
+ const field=n=>find(desk,'name',n),btn=n=>find(desk,'textContent',n);
+ btn('Work inbox').dispatch('click');field('title').value='private project';field('owner').value='secret owner';field('doneWhen').value='internal evidence';field('title').parent.parent.dispatch('submit');
+ field('work-status').value='in-progress';btn('Record status').dispatch('click');
+ btn('Owner overview').dispatch('click');const prepare=btn('Prepare counts-only status brief');prepare.dispatch('click');
+ const preview=field('status-brief');assert.equal(preview.scrollTop,0);assert.match(preview.value,/In progress \(operator-reported\): 1/);assert.doesNotMatch(preview.value,/private project|secret owner|internal evidence/);
+ t.mock.timers.setTime(900000); // move time without firing scheduled timeout first
+ preview.scrollTop=200;preview.setSelectionRange=(start,end)=>{preview.selection=[start,end];};
+ prepare.dispatch('click');assert.equal(preview.scrollTop,0);assert.deepEqual(preview.selection,[0,0]);assert.match(preview.value,/Stale \/ activity unknown: 1/);assert.match(preview.value,/In progress \(operator-reported\): 0/);
+ btn('Clear status brief').dispatch('click');assert.equal(preview.value,'');prepare.dispatch('click');assert.ok(preview.value);
+ btn('Work inbox').dispatch('click');assert.equal(preview.value,'');prepare.dispatch('click');assert.equal(preview.value,'');
+ btn('Owner overview').dispatch('click');prepare.dispatch('click');assert.ok(preview.value);const stale=prepare.events.click;
+ nodes.end.dispatch('click');assert.equal(preview.value,'');assert.equal(prepare.disabled,true);stale({preventDefault(){}});assert.equal(preview.value,'');
+});
+
+test('counts-only brief refuses an elapsed administrator deadline before a delayed expiry timer',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:600000});
+ const {desk,nodes,signIn}=fixture(async()=>({kind:'accepted',expiresInSeconds:45}));await signIn();
+ const prepare=find(desk,'textContent','Prepare counts-only status brief');prepare.dispatch('click');
+ const preview=find(desk,'name','status-brief');assert.ok(preview.value);
+ t.mock.timers.setTime(645000);prepare.dispatch('click');assert.equal(preview.value,'');
+ nodes.end.dispatch('click');
+});
+
+test('handoff readiness reads only exact current roster categories and is scrubbed on navigation or retirement',async()=>{
+ const {desk,nodes,signIn}=fixture(async()=>({kind:'accepted',expiresInSeconds:45}));await signIn();
+ const field=n=>find(desk,'name',n),btn=n=>find(desk,'textContent',n);
+ btn('Connections').dispatch('click');field('roster-name').value='Role Reviewer';field('roster-provider').value='Claude';field('roster-name').parent.parent.dispatch('submit');
+ btn('Edit recorded details').dispatch('click');field('roster-availability').value='manual-available';btn('Save recorded role details').parent.parent.dispatch('submit');
+ btn('Work inbox').dispatch('click');field('title').value='Synthetic handoff';field('owner').value='Synthetic owner';field('doneWhen').value='Proof';field('title').parent.parent.dispatch('submit');
+ field('next').value='Role Reviewer';btn('Propose handoff').parent.children.find(n=>n.tag==='button').dispatch('click');
+ const check=btn('Check recorded recipient readiness');const line=check.parent.children[1];check.dispatch('click');
+ assert.match(line.textContent,/Recorded provider: Claude/);assert.doesNotMatch(line.textContent,/Role Reviewer/);assert.match(line.textContent,/Not live verified/);
+ assert.ok(btn('Handoff proposed to Role Reviewer. Synthetic owner remains responsible until accepted.'));
+ btn('Connections').dispatch('click');assert.equal(line.textContent,'');check.dispatch('click');assert.equal(line.textContent,'');
+ btn('Edit recorded details').dispatch('click');field('roster-availability').value='unavailable';btn('Save recorded role details').parent.parent.dispatch('submit');
+ btn('Work inbox').dispatch('click');check.dispatch('click');assert.match(line.textContent,/Operator says unavailable/);
+ const stale=check.events.click;field('recipient').value='Role Reviewer';btn('Record acceptance').dispatch('click');assert.equal(line.textContent,'');assert.equal(check.disabled,true);stale({preventDefault(){}});assert.equal(line.textContent,'');
+ nodes.end.dispatch('click');assert.equal(desk.children.length,0);
+});
+
+for(const termination of ['elapsed-before-timer','pagehide','expiry'])test('handoff readiness scrubs previously shown category on '+termination,async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:600000});
+ const {desk,doc,nodes,signIn}=fixture(async()=>({kind:'accepted',expiresInSeconds:45}));await signIn();
+ const field=n=>find(desk,'name',n),btn=n=>find(desk,'textContent',n);
+ btn('Connections').dispatch('click');field('roster-name').value='Reviewer';field('roster-provider').value='Codex';field('roster-name').parent.parent.dispatch('submit');
+ btn('Work inbox').dispatch('click');field('title').value='Fixture task';field('owner').value='Owner';field('doneWhen').value='Proof';field('title').parent.parent.dispatch('submit');
+ field('next').value='Reviewer';btn('Propose handoff').parent.children.find(n=>n.tag==='button').dispatch('click');
+ const check=btn('Check recorded recipient readiness');const line=check.parent.children[1],callback=check.events.click;check.dispatch('click');assert.match(line.textContent,/Recorded provider: Codex/);
+ if(termination==='elapsed-before-timer'){t.mock.timers.setTime(645000);callback({preventDefault(){}});assert.equal(line.textContent,'');nodes.end.dispatch('click');}
+ else if(termination==='pagehide')doc.defaultView.dispatch('pagehide');else t.mock.timers.tick(45000);
+ assert.equal(line.textContent,'');callback({preventDefault(){}});assert.equal(line.textContent,'');assert.equal(desk.children.length,0);
+});
+
+test('dependency impact and exact task navigation count distinct records, reset filters, scrub retired options',async()=>{
+ const {nodes,desk,signIn}=fixture(async()=>({kind:'accepted',expiresInSeconds:45}));await signIn();
+ const field=n=>find(desk,'name',n),btn=n=>find(desk,'textContent',n);
+ btn('Work inbox').dispatch('click');
+ for(let k=1;k<=3;k++){field('title').value='Dependency fixture '+k;field('owner').value='Synthetic owner';field('doneWhen').value='Synthetic proof';field('title').parent.parent.dispatch('submit');}
+ const panel=btn('Task dependencies (recorded)').parent;panel.open=true;panel.dispatch('toggle');
+ function connect(from,to){field('dependency-task').value='task-'+from;field('dependency-task').dispatch('change');field('dependency-predecessor').value='task-'+to;field('dependency-predecessor').dispatch('change');btn('Record dependency').dispatch('click');}
+ connect(2,1);connect(3,2);
+ const impact=find(desk,'className','cw-dependency-impact');assert.ok(find(impact,'textContent','2 distinct unfinished downstream task(s)'));
+ btn('Inspect prerequisite #1').dispatch('click');assert.equal(field('dependency-task').value,'task-1');
+ const selected=btn('Open selected task #1');selected.dispatch('click');assert.ok(btn('Dependency fixture 1').focused);
+ btn('Open downstream task #2').dispatch('click');assert.ok(btn('Dependency fixture 2').focused);
+ const c1=btn('Dependency fixture 1').parent;find(c1,'textContent','Mark done').dispatch('click');assert.equal(btn('Inspect prerequisite #1'),undefined);
+ field('dependency-task').value='task-3';field('dependency-task').dispatch('change');
+ const filter=find(desk,'aria-describedby','cw-desk-completion-evidence-count');filter.value='open';filter.dispatch('change');
+ assert.equal(btn('Dependency fixture 1'),undefined);
+ const query=field('task-finder-query'),due=field('task-finder-due');query.value='fixture 3';due.value='undated';query.parent.parent.dispatch('submit');
+ assert.equal(btn('Dependency fixture 2'),undefined);
+ const indirect=btn('Open predecessor task #1'),stale=indirect.events.click;indirect.dispatch('click');
+ assert.equal(filter.value,'all');assert.equal(query.value,'');assert.equal(due.value,'any');
+ const heading=btn('Dependency fixture 1');assert.ok(heading.focused);assert.deepEqual(heading.focusOptions,{preventScroll:true});assert.deepEqual(heading.scrollOptions,{block:'start',inline:'nearest',behavior:'instant'});assert.ok(find(heading.parent,'textContent','Reopen work'));
+ assert.ok(btn('2 direct dependency link(s) recorded.'));stale({preventDefault(){}});assert.ok(btn('2 direct dependency link(s) recorded.'));
+ const retained=field('dependency-task').children.slice(),closed=btn('Open predecessor task #1'),closedCallback=closed.events.click;
+ panel.open=false;panel.dispatch('toggle');assert.equal(field('dependency-task').children.length,0);assert.ok(retained.every(n=>!n.textContent&&!n.value));assert.equal(closed.textContent,'');closedCallback({preventDefault(){}});
+ panel.open=true;panel.dispatch('toggle');assert.equal(field('dependency-task').value,'task-3');assert.ok(btn('2 direct dependency link(s) recorded.'));
+ const hidden=btn('Open predecessor task #2'),hiddenCallback=hidden.events.click;btn('Owner overview').dispatch('click');assert.equal(field('dependency-task').children.length,0);assert.equal(hidden.textContent,'');hiddenCallback({preventDefault(){}});
+ btn('Work inbox').dispatch('click');assert.equal(field('dependency-task').value,'task-3');const ended=btn('Open predecessor task #2'),endedCallback=ended.events.click;nodes.end.dispatch('click');assert.equal(ended.textContent,'');assert.equal(ended.disabled,true);endedCallback({preventDefault(){}});assert.equal(desk.children.length,0);
+});
+
+test('dependency inspect and navigation refuse changed records and restore focus only from a retired focused control',()=>{
+ const root=new Node('div'),doc={createElement:tag=>{const n=new Node(tag);n.focus=()=>{doc.activeElement=n;};return n;}};
+ const rows=[1,2,3].map(n=>({id:'task-'+n,version:1,title:'Task '+n,owner:'Owner',status:'open',evidenceUrl:''}));
+ let actions=[];const view=mountTaskDependencies(root,doc,{readTasks:()=>rows,openTask:(id,version)=>{actions.push([id,version]);return false;}});
+ const field=n=>find(root,'name',n),btn=n=>find(root,'textContent',n);btn('Task dependencies (recorded)').parent.open=true;view.setVisible(true);
+ function connect(a,b){field('dependency-task').value='task-'+a;field('dependency-task').dispatch('change');field('dependency-predecessor').value='task-'+b;field('dependency-predecessor').dispatch('change');btn('Record dependency').dispatch('click');}
+ connect(2,1);connect(3,2);
+ let inspect=btn('Inspect prerequisite #1');inspect.focus();rows[2].status='done';rows[2].version=2;inspect.dispatch('click');assert.equal(field('dependency-task').value,'task-3');assert.equal(doc.activeElement,field('dependency-task'));
+ inspect=btn('Inspect prerequisite #1');inspect.dispatch('click');assert.equal(field('dependency-task').value,'task-1');
+ let open=btn('Open downstream task #2');open.focus();rows[1].version=2;open.dispatch('click');assert.deepEqual(actions,[]);assert.equal(doc.activeElement,field('dependency-task'));
+ open=btn('Open downstream task #2');open.focus();open.dispatch('click');assert.deepEqual(actions,[['task-2',2]]);assert.equal(doc.activeElement,field('dependency-task'));
+ open=btn('Open downstream task #2');field('dependency-predecessor').focus();open.dispatch('click');assert.equal(doc.activeElement,field('dependency-predecessor'));
+ view.dispose();
+});
+
+for(const endKind of ['elapsed-before-timer','pagehide','expiry'])test('dependency private options and ranked details retire on '+endKind,async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:600000});const {desk,doc,nodes,signIn}=fixture(async()=>({kind:'accepted',expiresInSeconds:45}));await signIn();
+ const field=n=>find(desk,'name',n),btn=n=>find(desk,'textContent',n);btn('Work inbox').dispatch('click');
+ for(let k=1;k<=2;k++){field('title').value='Dependency '+k;field('owner').value='Owner';field('doneWhen').value='Proof';field('title').parent.parent.dispatch('submit');}
+ const panel=btn('Task dependencies (recorded)').parent;panel.open=true;panel.dispatch('toggle');
+ field('dependency-task').value='task-2';field('dependency-task').dispatch('change');field('dependency-predecessor').value='task-1';field('dependency-predecessor').dispatch('change');btn('Record dependency').dispatch('click');
+ const options=field('dependency-task').children.slice(),inspect=btn('Inspect prerequisite #1'),remove=btn('Remove predecessor link #1'),staleRemove=remove.events.click;
+ if(endKind==='elapsed-before-timer'){t.mock.timers.setTime(645000);staleRemove({preventDefault(){}});assert.equal(inspect.textContent,'');assert.equal(field('dependency-task').children.length,0);nodes.end.dispatch('click');}
+ else if(endKind==='pagehide')doc.defaultView.dispatch('pagehide');else t.mock.timers.tick(45000);
+ assert.ok(options.every(n=>!n.textContent&&!n.value));assert.equal(inspect.textContent,'');assert.equal(remove.textContent,'');staleRemove({preventDefault(){}});assert.equal(desk.children.length,0);
+});
+
+test('fill missing completed link without reopen, invalid draft retained for correction, scrub link on hiding/retirement',async()=>{
+ const {desk,nodes,signIn}=fixture(async()=>({kind:'accepted',expiresInSeconds:45}));await signIn();
+ const field=n=>find(desk,'name',n),btn=n=>find(desk,'textContent',n);btn('Work inbox').dispatch('click');
+ field('title').value='Completed fixture';field('owner').value='Synthetic owner';field('doneWhen').value='Done proof';field('title').parent.parent.dispatch('submit');btn('Mark done').dispatch('click');
+ const summary=btn('Add missing completion evidence link'),panel=summary.parent;panel.open=true;
+ const proof=field('completion-evidence'),form=proof.parent.parent,submit=form.events.submit;
+ proof.value='https://example.invalid/proof?secret=unsafe';form.dispatch('submit');assert.ok(btn('Use a plain HTTPS link up to 2048 characters, without query, fragment or embedded credentials.'));assert.equal(proof.value,'https://example.invalid/proof?secret=unsafe');
+ proof.value='https://example.invalid/proof';panel.open=false;panel.dispatch('toggle');assert.equal(proof.value,'');panel.open=true;proof.value='https://example.invalid/proof';form.dispatch('submit');
+ assert.equal(proof.value,'');assert.equal(proof.disabled,true);assert.ok(btn('Completion recorded · link unverified'));assert.ok(btn('Reopen work'));assert.equal(btn('Add missing completion evidence link'),undefined);
+ const anchor=btn('Open unverified evidence at example.invalid');assert.equal(anchor.href,'https://example.invalid/proof');assert.equal(anchor.rel,'noopener noreferrer');assert.equal(anchor.referrerPolicy,'no-referrer');
+ submit({preventDefault(){}});assert.equal(proof.value,'');btn('Owner overview').dispatch('click');assert.equal(anchor.href,'');assert.equal(anchor.textContent,'');assert.equal(anchor.hidden,true);
+ btn('Work inbox').dispatch('click');assert.equal(anchor.href,'https://example.invalid/proof');assert.equal(anchor.hidden,false);
+ const filter=find(desk,'aria-describedby','cw-desk-completion-evidence-count');filter.value='completion-no-evidence';filter.dispatch('change');assert.equal(anchor.href,'');assert.equal(anchor.textContent,'');assert.ok(btn('No completed tasks are missing an evidence link.'));
+ nodes.end.dispatch('click');assert.equal(desk.children.length,0);
+});
+
+for(const ending of ['elapsed-before-timer','pagehide','expiry'])test('completion evidence draft and guard scrub on '+ending,async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:600000});const {desk,doc,nodes,signIn}=fixture(async()=>({kind:'accepted',expiresInSeconds:45}));await signIn();
+ const field=n=>find(desk,'name',n),btn=n=>find(desk,'textContent',n);btn('Work inbox').dispatch('click');
+ for(let k=1;k<=2;k++){field('title').value='Completed '+k;field('owner').value='Owner';field('doneWhen').value='Done proof';if(k===1)field('evidence').value='https://example.invalid/old';field('title').parent.parent.dispatch('submit');const card=btn('Completed '+k).parent;find(card,'textContent','Mark done').dispatch('click');}
+ const anchor=btn('Open unverified evidence at example.invalid'),panel=btn('Add missing completion evidence link').parent;panel.open=true;const proof=field('completion-evidence');proof.value='https://example.invalid/new';const stale=proof.parent.parent.events.submit;
+ if(ending==='elapsed-before-timer'){t.mock.timers.setTime(645000);stale({preventDefault(){}});assert.equal(anchor.href,'');assert.equal(proof.value,'');nodes.end.dispatch('click');}
+ else if(ending==='pagehide')doc.defaultView.dispatch('pagehide');else t.mock.timers.tick(45000);
+ assert.equal(proof.value,'');assert.equal(anchor.href,'');assert.equal(anchor.textContent,'');stale({preventDefault(){}});assert.equal(desk.children.length,0);
+});
+
+
+test('completed evidence link refuses click/auxclick/context after elapsed deadline before timer and retired handlers cannot follow',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:600000});const {desk,nodes,signIn}=fixture(async()=>({kind:'accepted',expiresInSeconds:45}));await signIn();
+ const field=n=>find(desk,'name',n),btn=n=>find(desk,'textContent',n);btn('Work inbox').dispatch('click');
+ field('title').value='Completed';field('owner').value='Owner';field('doneWhen').value='Proof';field('evidence').value='https://example.invalid/proof';field('title').parent.parent.dispatch('submit');btn('Mark done').dispatch('click');
+ const link=btn('Open unverified evidence at example.invalid');let prevented=0;
+ const callbacks=['click','auxclick','contextmenu'].map(event=>link.events[event]);
+ callbacks[0]({preventDefault(){prevented++;}});assert.equal(prevented,0);
+ t.mock.timers.setTime(645000);for(const cb of callbacks)cb({preventDefault(){prevented++;}});
+ assert.equal(prevented,3);assert.equal(link.href,'');assert.equal(link.textContent,'');assert.equal(link.hidden,true);
+ nodes.end.dispatch('click');callbacks[0]({preventDefault(){prevented++;}});assert.equal(prevented,4);assert.equal(link.href,'');
 });

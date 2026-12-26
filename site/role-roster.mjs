@@ -6,6 +6,7 @@ import {mountRoleImport} from './role-import.mjs';
 import {mountRoleBackup} from './role-backup-view.mjs';
 import {validateRosterSnapshot} from './role-backup.mjs';
 import {projectRoleFinder} from './role-find.mjs';
+import {recordedRecipientReadiness} from './handoff-readiness.mjs';
 const emptyDetails=()=>({team:'',managerId:null,backupId:null,capability:'unknown',availability:'unknown'});
 // These are locally recorded relationships and categories, never authenticated
 // identity, upstream permissions, provider health or verified reporting lines.
@@ -51,7 +52,7 @@ export function manualRoleGuide(name,provider){
   'Manually paste only instructions you have chosen to share. Ask the role to report verified progress and blockers in your usual workflow.',
   'CrewWard did not authenticate, connect, dispatch, assign, or record acceptance.'].join('\n');
 }
-export function mountRoleRoster(root,doc){
+export function mountRoleRoster(root,doc,{onChange=()=>{}}={}){
  const node=(tag,text)=>{const el=doc.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
  let disposed=false,sequence=0,preparedId=null,generation=0,editingId=null;
  let roles=new Map();
@@ -204,6 +205,7 @@ export function mountRoleRoster(root,doc){
   setText(count,roles.size+' of '+MAX_ROLES+' manual roles recorded.');
   refreshReferences();
   add.disabled=roles.size>=MAX_ROLES;
+  onChange();
  }
  function renderRows(){
   const view=projectRoleFinder(roles,{query:query.value,provider:findProvider.value,capability:findCapability.value,availability:findAvailability.value});
@@ -255,7 +257,7 @@ export function mountRoleRoster(root,doc){
   status.textContent='Manual role recorded. No connection was made.';
  }
  form.addEventListener('submit',submit);render();
- return ()=>{
+ const dispose=()=>{
   if(disposed)return;disposed=true;
   try { rosterBackup.dispose(); } finally {
   try { bulk.dispose(); } finally { roles.clear();clearEditor();clearDraft();scrubRows();name.value='';provider.value='';name.disabled=provider.disabled=add.disabled=selectText.disabled=clearGuide.disabled=true;
@@ -265,4 +267,6 @@ export function mountRoleRoster(root,doc){
   }
   }
  };
+ dispose.recipientReadiness=name=>disposed?null:recordedRecipientReadiness(roles,name);
+ return dispose;
 }

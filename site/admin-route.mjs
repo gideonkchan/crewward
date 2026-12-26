@@ -244,7 +244,7 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {pairOwner, c
       try {
         desk.hidden = false;
         panel.classList?.add('cw-signed-in');
-        disposeDesk = mountPrivateDesk(desk,doc);
+        disposeDesk = mountPrivateDesk(desk,doc,{canUseSession:()=>ticket===generation&&deadline>0&&Date.now()<deadline});
       } catch {
         desk.replaceChildren();
         reset('The operations desk could not open. Sign in to retry.');

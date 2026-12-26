@@ -80,7 +80,27 @@ export function createTaskDependencies(){
     const predecessors=reachable(false),downstream=reachable(true);
     return {ok:true,revision,rows,totalLinks:edges.length,selected,predecessors,downstream};
   }
-  return {add:(tasks,input)=>mutate(tasks,input,false),remove:(tasks,input)=>mutate(tasks,input,true),read,
+  function readImpact(tasks){
+    const r=current(tasks);if(!r.ok)return r;
+    const reverse=new Map();
+    for(const {from,to} of links.values()){
+      const neighbors=reverse.get(to)??[];neighbors.push(from);reverse.set(to,neighbors);
+    }
+    const unfinished=t=>t.status==='open'||t.status==='blocked';
+    const impact=[];
+    for(const task of r.rows.values()){
+      if(!unfinished(task))continue;
+      const seen=new Set([task.id]),queue=[task.id];let count=0;
+      for(let i=0;i<queue.length;i++)for(const next of reverse.get(queue[i])??[]){
+        if(seen.has(next))continue;
+        seen.add(next);queue.push(next);if(unfinished(r.rows.get(next)))count++;
+      }
+      if(count)impact.push({task,count});
+    }
+    impact.sort((a,b)=>b.count-a.count||Number(a.task.id.slice(5))-Number(b.task.id.slice(5)));
+    return {ok:true,revision,impact:impact.slice(0,10)};
+  }
+  return {add:(tasks,input)=>mutate(tasks,input,false),remove:(tasks,input)=>mutate(tasks,input,true),read,readImpact,
     dispose(){disposed=true;links.clear();revision=0;}};
 }
 const stateLabels={open:'Open · not recorded done',blocked:'Waiting · not recorded done',doneNoLink:'Done recorded · no evidence link',doneUnverified:'Done recorded · evidence link unverified'};
@@ -103,7 +123,7 @@ function scrub(root,retire=false){
   clearRenderedMeetingText(root);
 }
 
-export function mountTaskDependencies(root,doc,{readTasks}){
+export function mountTaskDependencies(root,doc,{readTasks,openTask,canUseSession=()=>true}){
   const state=createTaskDependencies();
   const node=(tag,text)=>{const el=doc.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
   const panel=node('details');panel.className='cw-task-dependencies';
@@ -124,9 +144,12 @@ export function mountTaskDependencies(root,doc,{readTasks}){
   const status=node('p');status.setAttribute('role','status');
   const counts=node('p');counts.setAttribute('aria-live','polite');
   const projection=node('div');Object.assign(projection.style,{display:'grid',gap:'16px',minInlineSize:'0'});
-  body.append(note,counts,choice('Selected recorded task',selected),choice('This task depends on',predecessor),record,status,projection);
+  const impactRows=node('div');impactRows.className='cw-dependency-impact';
+  const impactHeading=node('h4','Recorded dependency impact');impactHeading.id='cw-dependency-impact-heading';
+  impactRows.setAttribute('role','group');impactRows.setAttribute('aria-labelledby',impactHeading.id);
+  body.append(note,counts,impactHeading,node('p','Up to ten unfinished prerequisites ranked by distinct unfinished downstream tasks (including indirect links). Recorded links only, not readiness or provider proof.'),impactRows,choice('Selected recorded task',selected),choice('This task depends on',predecessor),record,status,projection);
   panel.append(summary,body);root.append(panel);
-  let disposed=false,view=null,projectionEpoch=0,selectedId='',handlers=[],rowHandlers=[];
+  let disposed=false,workVisible=false,view=null,projectionEpoch=0,impactEpoch=0,selectedId='',handlers=[],rowHandlers=[],impactHandlers=[];
   function bind(control,event,fn){
     control.addEventListener(event,fn);handlers.push([control,event,fn]);
   }
@@ -143,6 +166,57 @@ export function mountTaskDependencies(root,doc,{readTasks}){
     rowHandlers=[];
     scrub(projection,true);projection.replaceChildren();
   }
+  function clearImpact(){
+    impactEpoch++;
+    for(const [control,handler] of impactHandlers)control.removeEventListener?.('click',handler);
+    impactHandlers=[];scrub(impactRows,true);impactRows.replaceChildren();
+  }
+  const visible=()=>!disposed&&workVisible&&panel.open&&canUseSession();
+  function clearHidden(){
+    view=null;clearChoice(selected);clearChoice(predecessor);record.disabled=true;
+    selected.disabled=predecessor.disabled=true;clearProjection();clearImpact();setText(counts,'');setText(status,'');
+  }
+  function requireVisible(){if(visible())return true;if(!disposed)clearHidden();return false;}
+  function recover(message,wasFocused){
+    render();if(visible())setText(status,message);
+    if(wasFocused&&visible())(selected.disabled?summary:selected).focus();
+  }
+  function openControl(task,caption,epoch){
+    const control=node('button',caption+' #'+taskNumber(task.id));control.type='button';control.style.justifySelf='start';
+    const click=()=>{
+      if(!requireVisible())return;
+      if(projectionEpoch!==epoch||control.disabled||control.isConnected===false)return;
+      const wasFocused=doc.activeElement===control;
+      const fresh=state.read(readTasks(),selectedId),current=fresh.ok&&fresh.rows.find(t=>t.id===task.id);
+      if(!current||current.version!==task.version||fresh.revision!==view?.revision||fresh.selected?.version!==view?.selected?.version){
+        recover('Task or dependency records changed. Review the current links.',wasFocused);return;
+      }
+      if(openTask?.(task.id,task.version)!==true)recover('The current task could not be opened.',wasFocused);
+    };
+    control.addEventListener('click',click);rowHandlers.push([control,click]);
+    keepMeetingFocusVisible(control,()=>!visible()||projectionEpoch!==epoch);return control;
+  }
+  function renderImpact(snapshot){
+    clearImpact();if(!visible())return;
+    const result=state.readImpact(snapshot),epoch=impactEpoch;
+    if(!result.ok){impactRows.append(node('p','Dependency impact unavailable.'));return;}
+    if(!result.impact.length){impactRows.append(node('p','No unfinished prerequisites with recorded unfinished downstream tasks.'));return;}
+    for(const [rank,{task,count}] of result.impact.entries()){
+      const row=node('div');Object.assign(row.style,{display:'grid',gap:'8px',minInlineSize:'0',paddingBlock:'8px'});
+      const inspect=node('button','Inspect prerequisite #'+taskNumber(task.id));inspect.type='button';inspect.style.justifySelf='start';
+      const click=()=>{
+        if(!requireVisible())return;
+        if(impactEpoch!==epoch||inspect.disabled||inspect.isConnected===false)return;
+        const now=state.readImpact(readTasks()),same=now.ok&&now.impact[rank];
+        if(!same||now.revision!==result.revision||same.task.id!==task.id||same.task.version!==task.version||same.count!==count){
+          recover('Dependency impact changed. Review the current ranking.',doc.activeElement===inspect);return;
+        }
+        selectedId=task.id;setText(status,'Recorded prerequisite selected. No task state changed.');render();selected.focus();
+      };
+      inspect.addEventListener('click',click);impactHandlers.push([inspect,click]);keepMeetingFocusVisible(inspect,()=>!visible()||impactEpoch!==epoch);
+      row.append(node('p',label(task)),node('p',count+' distinct unfinished downstream task(s)'),inspect);impactRows.append(row);
+    }
+  }
   function option(control,value,text){const opt=node('option',text);opt.value=value;control.append(opt);}
   function submitInput(to){
     return {from:view.selected.id,fromVersion:view.selected.version,to:to.id,toVersion:to.version,revision:view.revision};
@@ -156,19 +230,19 @@ export function mountTaskDependencies(root,doc,{readTasks}){
     if(!view?.ok||!view.selected)return;
     const epoch=projectionEpoch;
     const route=path=>{const hop=view.rows.find(row=>row.id===path[0]);return '#'+taskNumber(path[0])+(hop?' · '+hop.title:'')+(path.length>2?' and '+(path.length-2)+' more linked step(s)':'');};
-    projection.append(node('p','Selected task: '+stateLabels[view.selected.status]+'.'));
+    projection.append(node('p','Selected task: '+stateLabels[view.selected.status]+'.'),openControl(view.selected,'Open selected task',epoch));
     const openCount=view.predecessors.filter(r=>r.task.status==='open'||r.task.status==='blocked').length;
     const direct=view.predecessors.filter(r=>r.path.length===1);
     projection.append(node('h4','Recorded predecessors'),node('p',openCount+' not recorded done · '+(view.predecessors.length-openCount)+' recorded done. No count proves readiness or external completion.'));
     if(!direct.length)projection.append(node('p','No direct predecessor link recorded.'));
     for(const {task,path} of view.predecessors){
       const row=node('div');Object.assign(row.style,{display:'grid',gap:'12px',minInlineSize:'0',paddingBlock:'8px'});
-      row.append(node('p',label(task)),node('p',stateLabels[task.status]+(path.length===1?' · Direct predecessor':' · Indirect via '+route(path))));
+      row.append(node('p',label(task)),node('p',stateLabels[task.status]+(path.length===1?' · Direct predecessor':' · Indirect via '+route(path))),openControl(task,'Open predecessor task',epoch));
       if(path.length===1){
         const remove=node('button','Remove predecessor link #'+taskNumber(task.id));remove.type='button';
         remove.style.justifySelf='start';
         const onRemove=()=>{
-          if(disposed||projectionEpoch!==epoch||remove.disabled||remove.isConnected===false)return;
+          if(!requireVisible()||projectionEpoch!==epoch||remove.disabled||remove.isConnected===false)return;
           const r=state.remove(readTasks(),submitInput(task));message(r,true);render();selected.focus();
         };
         remove.addEventListener('click',onRemove);rowHandlers.push([remove,onRemove]);
@@ -180,13 +254,17 @@ export function mountTaskDependencies(root,doc,{readTasks}){
     const downstreamOpen=view.downstream.filter(r=>r.task.status==='open'||r.task.status==='blocked').length;
     projection.append(node('h4','Recorded downstream tasks'),node('p',downstreamOpen+' not recorded done · '+(view.downstream.length-downstreamOpen)+' recorded done. These are recorded links only, including indirect dependencies.'));
     if(!view.downstream.length)projection.append(node('p','No downstream links recorded.'));
-    for(const {task,path} of view.downstream)projection.append(node('p',label(task)+' · '+stateLabels[task.status]+(path.length===1?' · Direct dependent':' · Indirect via '+route(path))));
+    for(const {task,path} of view.downstream){
+      const row=node('div');Object.assign(row.style,{display:'grid',gap:'8px',minInlineSize:'0',paddingBlock:'8px'});
+      row.append(node('p',label(task)+' · '+stateLabels[task.status]+(path.length===1?' · Direct dependent':' · Indirect via '+route(path))),openControl(task,'Open downstream task',epoch));projection.append(row);
+    }
   }
   function render(){
     if(disposed)return;
+    if(!visible()){clearHidden();return;}
     clearChoice(selected);clearChoice(predecessor);record.disabled=true;
     option(selected,'','Choose a current task');option(predecessor,'','Choose a predecessor');
-    view=state.read(readTasks(),selectedId);
+    const snapshot=readTasks();view=state.read(snapshot,selectedId);renderImpact(snapshot);
     if(!view.ok){selectedId='';selected.disabled=predecessor.disabled=true;setText(counts,'Dependency records unavailable.');message(view);clearProjection();return;}
     selected.disabled=!view.rows.length;selectedId=view.selected?.id??'';
     setText(counts,view.totalLinks+' direct dependency link(s) recorded.');
@@ -198,19 +276,20 @@ export function mountTaskDependencies(root,doc,{readTasks}){
     predecessor.disabled=!selectedId||view.rows.length<2;
     renderProjection();
   }
-  bind(selected,'change',()=>{if(!disposed){selectedId=selected.value;setText(status,'');render();}});
-  bind(predecessor,'change',()=>{if(!disposed)record.disabled=!view?.selected||!view.rows.some(r=>r.id===predecessor.value&&r.id!==selectedId);});
+  bind(panel,'toggle',()=>render());
+  bind(selected,'change',()=>{if(requireVisible()){selectedId=selected.value;setText(status,'');render();}});
+  bind(predecessor,'change',()=>{if(requireVisible())record.disabled=!view?.selected||!view.rows.some(r=>r.id===predecessor.value&&r.id!==selectedId);});
   bind(record,'click',()=>{
-    if(disposed||record.disabled||!view?.selected)return;
+    if(!requireVisible()||record.disabled||!view?.selected)return;
     const to=view.rows.find(r=>r.id===predecessor.value);
     if(!to)return;
     const r=state.add(readTasks(),submitInput(to));message(r);render();predecessor.focus();
   });
   for(const control of [selected,predecessor,record,summary])keepMeetingFocusVisible(control,()=>disposed);
   render();
-  return {render,dispose(){
+  return {render,setVisible(value){if(disposed)return;workVisible=Boolean(value);render();},dispose(){
     if(disposed)return;disposed=true;
     for(const [control,event,fn] of handlers)control.removeEventListener?.(event,fn);
-    handlers=[];view=null;selectedId='';state.dispose();clearProjection();scrub(panel,true);panel.remove?.();
+    handlers=[];view=null;selectedId='';state.dispose();clearProjection();clearImpact();scrub(panel,true);panel.remove?.();
   }};
 }

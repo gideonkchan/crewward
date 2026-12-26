@@ -1,6 +1,7 @@
 import {closurePlanView} from './closure-plan-view.mjs';
 import {mountTaskReconcile} from './task-reconcile.mjs';
 import {mountRoleRoster} from './role-roster.mjs';
+import {mountRecipientReadiness} from './handoff-readiness.mjs';
 import {createSessionOverview} from './session-overview.mjs';
 import {registerMeetingFollowUp,keepMeetingFocusVisible} from './meeting-followup.mjs';
 import {makeManagerQuestion} from './manager-question.mjs';
@@ -27,9 +28,9 @@ import {mountTaskPlanExport} from './task-plan-export.mjs';
 
 const completedWithoutEvidence=task=>task.status==='done'&&!task.evidenceUrl;
 const stateNames = {open:'Open tasks',blocked:'Waiting',done:'Done'};
-const failures = {'task-done':'Reopen completed work before changing it.','handoff-pending':'Resolve the handoff before changing this task.','stale-version':'This task changed. Reopen it before trying again.','invalid-task':'Check the required fields and try again.','not-found':'This task is no longer available.','recipient-mismatch':'Enter the named recipient exactly as shown.','invalid-evidence-url':'Enter an HTTPS evidence link without embedded credentials.','invalid-due-date':'Enter a valid due date.'};
+const failures = {'task-done':'Reopen completed work before changing it.','handoff-pending':'Resolve the handoff before changing this task.','stale-version':'This task changed. Reopen it before trying again.','invalid-task':'Check the required fields and try again.','not-found':'This task is no longer available.','recipient-mismatch':'Enter the named recipient exactly as shown.','invalid-evidence-url':'Enter an HTTPS evidence link without embedded credentials.','invalid-due-date':'Enter a valid due date.','not-completed':'Only a completed task can fill a missing completion link.','evidence-already-recorded':'A completion link is already recorded.'};
 const categories = [['overview','Owner overview'],['work','Work inbox'],['projects','Projects'],['meetings','Agents’ Meeting'],['connections','Connections'],['usage','Usage measurement']];
-export function mountPrivateDesk(root, doc) {
+export function mountPrivateDesk(root, doc,{canUseSession=()=>true}={}) {
   const inbox=createWorkInbox();
   const overviewSession=createSessionOverview();
   // At most one short draft per task in the bounded, signed-in inbox.
@@ -45,6 +46,10 @@ export function mountPrivateDesk(root, doc) {
   const clearReceiptViews=()=>{for(const view of receiptViews.splice(0))view.dispose();};
   let openReceiptTask;
   let disposed=false;
+  const completionForms=[],completionAnchors=[];
+  const readinessViews=[];
+  const clearReadiness=()=>{for(const view of readinessViews)view.clear();};
+  const disposeReadiness=()=>{for(const view of readinessViews.splice(0))view.dispose();};
   let latestRecordedMeeting;
   const node=(tag,text)=>{const el=doc.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
   const button=(label,fn)=>{const b=node('button',label);b.type='button';b.addEventListener('click',fn);return b;};
@@ -66,12 +71,15 @@ export function mountPrivateDesk(root, doc) {
   const meetingAgenda=mountMeetingAgenda(meetings,doc);
   const meetingProgress=mountMeetingProgress(doc,openLinkedTask,clearRenderedMeetingText);
   function show(name){
-    if(name!=='work')taskPlanExport.hide();
+    if(name!=='work'){taskPlanExport.hide();clearReadiness();hideCompletionEvidence();}
+    if(name!=='overview')workStatusView.hide();
     for(const [id,section] of Object.entries(sections)){
       section.hidden=id!==name;
       if(id==='decisions'){if(section.hidden)decisionQueue.hide();else decisionQueue.render();}
       navBtns.get(id).setAttribute('aria-pressed',String(id===name));
     }
+    dependencyView.setVisible(name==='work');
+    if(name==='work')refreshCompletionLinks();
     if(name==='projects')projectPortfolio.render();else projectPortfolio.hide();
     refreshActivity();
   }
@@ -136,7 +144,14 @@ export function mountPrivateDesk(root, doc) {
   const taskFinder=mountTaskFinder(work,doc,resetStatus=>{if(resetStatus)filter.value='all';render();});
   function clearWorkFilters(){filter.value='all';taskFinder.reset();}
   const taskImport=mountTaskImport(work,doc,inbox,()=>{clearWorkFilters();render();});
-  const dependencyView=mountTaskDependencies(work,doc,{readTasks:()=>inbox.list()});
+  const dependencyView=mountTaskDependencies(work,doc,{readTasks:()=>inbox.list(),openTask:openDependencyTask,canUseSession});
+  function openDependencyTask(id,version){
+    if(disposed||work.hidden||!canUseSession()||!inbox.list().some(task=>task.id===id&&task.version===version))return false;
+    clearWorkFilters();render();const target=taskHeadings.get(id);
+    if(!target)return false;
+    target.focus({preventScroll:true});target.style.scrollMarginBlockStart='16px';
+    target.scrollIntoView?.({block:'start',inline:'nearest',behavior:'instant'});return true;
+  }
   work.append(rows,addHeading,form);
   const closeBackup=mountTaskBackup(work,doc,inbox,()=>{clearWorkFilters();render();});
   const ownerRows=node('ol');
@@ -147,7 +162,7 @@ export function mountPrivateDesk(root, doc) {
   });
   const ownerSummary=node('p');
   overview.append(node('h3','Owner overview'), node('p','Session records only. Status and handoffs are recorded by the operator, not verified agent activity.'));
-  const workStatusView=mountWorkStatusNow(overview,doc);
+  const workStatusView=mountWorkStatusNow(overview,doc,{refresh:refreshActivity,canUseSession});
   overview.append(ownerSummary, ownerRows, moreActions, latestMeeting);
   const ownerWorkloadView=mountOwnerWorkload(overview,doc);
   const waitingDigestView=mountWaitingDigest(overview,doc);
@@ -290,6 +305,57 @@ export function mountPrivateDesk(root, doc) {
     details.append(form,open);
     return details;
   }
+  function scrubCompletionAnchor(anchor){
+    anchor.href='';anchor.removeAttribute?.('href');replaceStatusText(anchor,'');anchor.hidden=true;
+  }
+  function registerCompletionAnchor(task,anchor){
+    let retired=false;
+    const guard=event=>{
+      const current=!retired&&!disposed&&!work.hidden&&canUseSession()&&!anchor.hidden&&inbox.list().find(t=>t.id===task.id&&t.version===task.version&&t.status==='done'&&t.evidenceUrl===task.evidenceUrl);
+      if(!current){event?.preventDefault?.();scrubCompletionAnchor(anchor);}
+    };
+    const events=['click','auxclick','contextmenu','pointerdown','focus'];
+    for(const event of events)anchor.addEventListener(event,guard);
+    completionAnchors.push({id:task.id,version:task.version,anchor,dispose(){retired=true;for(const event of events)anchor.removeEventListener(event,guard);scrubCompletionAnchor(anchor);}});
+  }
+  function refreshCompletionLinks(){
+    const current=canUseSession()&&!disposed&&!work.hidden?new Map(inbox.list().map(t=>[t.id,t])):null;
+    for(const {id,version,anchor} of completionAnchors){
+      const t=current?.get(id);
+      if(!t||t.version!==version||t.status!=='done'||!t.evidenceUrl){scrubCompletionAnchor(anchor);continue;}
+      anchor.href=t.evidenceUrl;replaceStatusText(anchor,'Open unverified evidence at '+new URL(t.evidenceUrl).hostname);anchor.hidden=false;
+    }
+  }
+  function hideCompletionEvidence(){
+    for(const form of completionForms)form.clear();
+    for(const {anchor} of completionAnchors)scrubCompletionAnchor(anchor);
+  }
+  function retireCompletionEvidence(){
+    for(const form of completionForms.splice(0))form.dispose();
+    for(const entry of completionAnchors.splice(0))entry.dispose();
+  }
+  function completionEvidenceForm(task){
+    const details=node('details');details.append(node('summary','Add missing completion evidence link'));
+    const form=node('form');form.autocomplete='off';
+    const proof=field('Unverified HTTPS evidence link (up to 2048 characters; no query, fragment, credentials or secrets)','completion-evidence',{type:'url',required:true});
+    const save=node('button','Record missing evidence link');save.type='submit';
+    const note=node('p','Fill this link once without reopening the task. It does not verify completion or change its owner, history, or outcome receipts.');
+    form.append(proof.box,save,note);details.append(form);
+    let retired=false;
+    const clear=()=>{proof.input.value='';details.open=false;};
+    const onToggle=()=>{if(!details.open)proof.input.value='';};
+    const onSubmit=event=>{
+      event.preventDefault();
+      if(retired||disposed||work.hidden||!canUseSession()||!details.open){clear();refreshCompletionLinks();return;}
+      const r=inbox.fillCompletionEvidence(task.id,task.version,proof.input.value);
+      if(r.ok){activityReports.delete(task.id);clear();}
+      if(r.code==='invalid-evidence-url'){status.textContent='Use a plain HTTPS link up to 2048 characters, without query, fragment or embedded credentials.';return;}
+      feedback(r,'Missing completion link recorded by the operator; completion remains unverified.');
+    };
+    form.addEventListener('submit',onSubmit);details.addEventListener('toggle',onToggle);
+    completionForms.push({clear,dispose(){retired=true;clear();proof.input.disabled=save.disabled=true;form.removeEventListener('submit',onSubmit);details.removeEventListener('toggle',onToggle);}});
+    return details;
+  }
   function render(){
     taskImport.invalidate();taskReconcile.invalidate();
     const now=new Date();
@@ -332,7 +398,7 @@ export function mountPrivateDesk(root, doc) {
     showMeeting(snapshot?.meeting);
     taskHeadings=new Map();clearActivityRows();
     clearClosureViews();clearManagerDraftViews();clearPacketViews();clearReceiptViews();
-    rows.replaceChildren();
+    disposeReadiness();retireCompletionEvidence();rows.replaceChildren();
     const shown=list.filter(x=>(filter.value==='all'||(filter.value==='handoff'?x.handoff:
       filter.value==='completion-no-evidence'?completedWithoutEvidence(x):x.status===filter.value))&&taskFinder.matches(x,today));
     taskFinder.count(shown.length,list.length);
@@ -340,7 +406,7 @@ export function mountPrivateDesk(root, doc) {
       list.length?'No tasks match this filter.':'No tasks yet. Add one with an owner and a clear done condition.'));
     for(const task of shown){
       const card=node('article');card.className='cw-desk-card';
-      const taskHeading=node('h4',task.title);taskHeading.tabIndex=-1;taskHeadings.set(task.id,taskHeading);
+      const taskHeading=node('h4',task.title);taskHeading.id='cw-desk-task-heading-'+task.id;taskHeading.tabIndex=-1;taskHeadings.set(task.id,taskHeading);
       const activityLine=node('p');
       activityRows.push({task,line:activityLine});
       card.append(taskHeading,activityLine,node('p','Done when: '+task.doneWhen));
@@ -370,6 +436,7 @@ export function mountPrivateDesk(root, doc) {
         const host=new URL(task.evidenceUrl).hostname;
         const evidence=node('a','Open unverified evidence at '+host);evidence.href=task.evidenceUrl;
         evidence.target='_blank';evidence.rel='noopener noreferrer';evidence.referrerPolicy='no-referrer';card.append(evidence);
+        if(task.status==='done')registerCompletionAnchor(task,evidence);
       }
       if(task.history.length){
         const history=node('details');history.append(node('summary','Handoff history (operator-recorded)'));
@@ -393,12 +460,17 @@ export function mountPrivateDesk(root, doc) {
       }
       if(task.status==='done'){
         const reopen=button('Reopen work',()=>feedback(inbox.updateStatus(task.id,task.version,'open'),'Task reopened.'));
-        if(completedWithoutEvidence(task)) reopen.setAttribute('data-reopen-no-evidence','');
+        if(completedWithoutEvidence(task)){reopen.setAttribute('data-reopen-no-evidence','');card.append(completionEvidenceForm(task));}
         card.append(reopen);
       }
       if(task.handoff){
         card.append(node('p',`Handoff proposed to ${task.handoff.to}. ${task.owner} remains responsible until accepted.`));
         if(task.handoff.note)card.append(node('p',task.handoff.note));
+        const readiness=mountRecipientReadiness(doc,{read:()=>closeRoleRoster.recipientReadiness(task.handoff.to),
+          isCurrent:()=>inbox.list().some(t=>t.id===task.id&&t.version===task.version&&t.handoff?.to===task.handoff.to),
+          isVisible:()=>!disposed&&!work.hidden&&canUseSession()});
+        readiness.button.setAttribute('aria-describedby',taskHeading.id);
+        readinessViews.push(readiness);card.append(readiness.box);
         const packetView=mountHandoffPacket(task,{node,button});packetViews.push(packetView);card.append(packetView.details);
         const gate=field('Type the recipient name to record their decision','recipient',{maxLength:80});
         const decisionFeedback=node('div');
@@ -476,7 +548,7 @@ export function mountPrivateDesk(root, doc) {
       if(task.id===latestAddedId)card.append(button('Add another task',()=>title.input.focus()));
       rows.append(card);
     }
-    refreshActivity();
+    refreshCompletionLinks();refreshActivity();
   }
   form.addEventListener('submit',e=>{
     e.preventDefault();
@@ -517,7 +589,7 @@ export function mountPrivateDesk(root, doc) {
     const target=taskHeadings.get(id);
     if(!target)return false;target.focus();return true;
   }
-  const closeRoleRoster=mountRoleRoster(connections,doc);
+  const closeRoleRoster=mountRoleRoster(connections,doc,{onChange:clearReadiness});
   const usageView=mountUsageOverheadView(usage,doc);
   const taskPlanExport=mountTaskPlanExport(toolbar,doc,inbox);
   const closeMeetings=mountPrivateMeetings(meetings,doc,meeting=>{
@@ -534,7 +606,7 @@ export function mountPrivateDesk(root, doc) {
   function onVisible(){if(!doc.hidden) refreshActivity();}
   return ()=>{try { try { decisionQueue.dispose(); } finally { closeMeetings?.(); } } finally {
     disposed=true;
-    projectPortfolio.dispose();
+    projectPortfolio.dispose();disposeReadiness();retireCompletionEvidence();
     // Clear both private owner tools even if one cleanup throws.
     try { try { dependencyView.dispose(); } finally { closeRoleRoster(); } } finally {
       try { waitingDigestView.dispose(); } finally { usageView.dispose(); }

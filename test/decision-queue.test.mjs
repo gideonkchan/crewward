@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createWorkInbox} from '../site/work-inbox.mjs';
 import {parseTaskImport} from '../site/task-import.mjs';
-import {createDecisionQueue,formatDecisionRequest,mountDecisionQueue,maxDecisionRequests} from '../site/decision-queue.mjs';
+import {createDecisionQueue,formatDecisionRequest,mountDecisionQueue,maxDecisionRequests,orderDecisionRows} from '../site/decision-queue.mjs';
 import {encodeTaskBackup} from '../site/task-backup.mjs';
 import {mountAdminEntry} from '../site/admin-route.mjs';
 const row=(i,over={})=>Object.values({key:'issue-'+i,title:'Task '+i,owner:'Owner '+i,doneWhen:'Proof '+i,dueDate:'2028-02-29',status:'open',nextAction:'Verify '+i,...over}).join('\t');
@@ -174,4 +174,44 @@ for(const ending of ['expiry','pagehide'])test('decision fields, packet and reta
  const packet=find(r,'name','decision-packet'),answer=find(r,'name','decision-answer'),title=r.children[0].firstChild,stale=answer.parent.parent.handlers.get('submit')[0];
  if(ending==='expiry')t.mock.timers.tick(45000);else f.doc.defaultView.dispatch('pagehide');
  assert.equal(packet.value,'');assert.equal(answer.value,'');assert.equal(title.data,'');assert.equal(d.children.length,0);stale({preventDefault(){}});assert.equal(d.children.length,0);
+});
+
+
+test('current decisions sort by earliest date then numeric request order, stale/history stay separate',()=>{
+ const rec=(n,dueDate,over={})=>({id:'decision-'+n,dueDate,status:'pending',freshness:'current',...over});
+ const rows=[rec(10,'2026-12-25'),rec(2,''),rec(3,'2026-12-24'),rec(1,'2026-12-25'),rec(4,'2025-01-01',{freshness:'changed'}),rec(5,'',{status:'withdrawn'}),rec(6,'',{status:'answer-recorded'})];
+ const before=JSON.stringify(rows),p=orderDecisionRows(rows,'2026-12-25');
+ assert.deepEqual(p.current.map(x=>x.record.id),['decision-3','decision-1','decision-10','decision-2']);
+ assert.deepEqual(p.current.map(x=>x.timing),['Earlier than device date','Due on device date','Due on device date','No date recorded']);
+ assert.deepEqual(p.stale.map(x=>x.id),['decision-4']);assert.deepEqual(p.history.map(x=>x.id),['decision-5','decision-6']);assert.equal(JSON.stringify(rows),before);
+ assert.match(orderDecisionRows(rows,'not-a-date').current[0].timing,/lateness unknown/);
+ assert.equal(orderDecisionRows([...rows,rows[0]],'2026-12-25'),null);
+ assert.equal(orderDecisionRows([rec(1,'2026-02-30')],'2026-12-25'),null);
+ assert.equal(orderDecisionRows([rec(1,' ')],'2026-12-25'),null);
+ assert.equal(orderDecisionRows([rec(101,'')],'2026-12-25'),null);
+ assert.equal(orderDecisionRows([rec(1,null)],'2026-12-25'),null);
+});
+
+test('decision groups show current dates in order, retain stale withdrawal, and scrub on hide',()=>{
+ const i=inbox(),root=new Node('section'),doc={createElement:t=>new Node(t)};
+ const v=mountDecisionQueue(root,doc,{readTasks:()=>i.list(),openTask:()=>true});v.render();
+ for(const [id,due] of [['task-1','2028-01-02'],['task-2',''],['task-3','2028-01-01']]){
+  fillRequest(root,id);find(root,'name','decision-due').value=due;submitRequest(root);
+ }
+ const list=()=>find(root,'aria-labelledby','cw-current-requests');
+ const names=()=>list().children.filter(n=>n.className==='cw-decision-card').map(n=>n.children[0].textContent);
+ assert.deepEqual(names(),['Request #3','Request #1','Request #2']);
+ const t=i.list()[2];i.updateStatus(t.id,t.version,'blocked');v.render();
+ assert.deepEqual(names(),['Request #1','Request #2']);const old=card(root,3);assert.equal(old.parent['aria-labelledby'],'cw-stale-requests');assert.equal(btn(old,'Prepare request note'),undefined);
+ const retained=old.children[0].firstChild;v.hide();assert.equal(retained.data,'');assert.equal(card(root,3),undefined);v.dispose();
+});
+
+test('device-date transition updates labels on render without destroying an unsubmitted new-request draft',t=>{
+ const now=new Date(2026,11,25,23,59).getTime();t.mock.timers.enable({apis:['Date'],now});
+ const i=inbox(),root=new Node('section'),doc={createElement:t=>new Node(t)};
+ const v=mountDecisionQueue(root,doc,{readTasks:()=>i.list(),openTask:()=>true});v.render();fillRequest(root,'task-1');find(root,'name','decision-due').value='2026-12-25';submitRequest(root);
+ assert.match(card(root,1).textContent,/Due on device date/);
+ fillRequest(root,'task-2');find(root,'name','decision-question').value='Unsubmitted draft';
+ t.mock.timers.setTime(now+120000);assert.match(card(root,1).textContent,/Due on device date/);
+ v.render();assert.match(card(root,1).textContent,/Earlier than device date/);assert.equal(find(root,'name','decision-question').value,'Unsubmitted draft');assert.equal(find(root,'name','decision-task').value,'task-2');v.dispose();
 });

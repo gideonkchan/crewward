@@ -199,3 +199,23 @@ packets, task backups or meeting summaries. They are removed at session end.
 **Find work:** The signed-in inbox can filter by ID, title or recorded owner together with the existing status filter and an unfinished-task due window. Apply the criteria explicitly or reset all; an owner-overview or meeting follow-up link clears filters so the requested task remains visible. Search does not change task state or make network requests.
 
 **Compare workload over an interval:** In **Owner overview → Workload baseline and changes**, review all current session records, explicitly capture one baseline, then compare it after recording task updates. It includes completed and unfinished tasks regardless of filters. New and no-longer-present local IDs are separate from retained IDs newly marked done (with unverified evidence-link presence or no link); owner-label, status, due-date, link-presence and pending-handoff changes may overlap. It does not prove actual agent activity, ownership identity, acceptance, completion, merge, release, or changes between the two snapshots. The baseline retains only local IDs, exact owner labels, status, due date and two flags in session memory, never titles, notes, or evidence URLs. A changed snapshot invalidates the comparison until you compare again; an unavailable snapshot cannot be compared. Clear the baseline to start again. Signing out, timeout, page close or reload removes the baseline and its comparison; no backup, persistent storage, or service call is made.
+
+### Counts-only owner status briefing
+
+In Owner overview, prepare a counts-only status brief for manual review or copy. It reclassifies the current full session at the moment of preparation, uses only aggregate counts, clears if the counts change or you leave the overview, and is never automatically sent or stored. Operator reports are not live verification.
+
+### Recorded handoff recipient readiness
+
+On a pending handoff, check the exact recipient against the manually recorded role roster. Only the recorded provider and availability category appear; an unmatched role is unknown. The result never verifies identity, contacts a provider, transfers ownership, or records acceptance.
+
+### Decision queue priority
+
+Current decision requests are grouped and sorted by their recorded due dates; undated requests come last. Changed/missing task requests are separate and only withdrawable. Date labels reflect device date at the last render, not verified deadlines. Historical order remains unchanged.
+
+### Recorded dependency impact and navigation
+
+Work dependency impact ranks up to ten unfinished prerequisites by distinct unfinished downstream tasks, including links through done records. Inspect a current prerequisite, or open the exact selected, predecessor or downstream task (direct or indirect) in Work with filters reset. Stale/hidden controls refuse navigation; closing the panel or leaving Work scrubs rendered details. Only recorded links, not proof of live work or readiness.
+
+### Fill a missing completion link
+
+A recorded done task without an evidence link can receive one plain HTTPS link once, without reopening or changing its owner, status, history or outcome receipts. The link is unverified. No query, fragment or credentials; no automatic contact or copying. The draft and rendered completed-link control are scrubbed when hidden, rerendered or signed out.

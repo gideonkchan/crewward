@@ -141,3 +141,27 @@ test('sampled acyclic graph reachability against a simple independent transitive
   }
  }
 });
+
+test('dependency impact counts distinct unfinished downstream tasks through done intermediates and ranks numeric ties',()=>{
+ const i=fill(12),s=createTaskDependencies();
+ // 1 feeds 2 and 3, both reach 4; 4 feeds 5. The diamond never double counts.
+ for(const [a,b] of [[2,1],[3,1],[4,2],[4,3],[5,4],[12,11],[10,9]])assert.ok(add(s,i,a,b).ok);
+ i.updateStatus(id(4),i.list()[3].version,'done');
+ const before=i.list(),r=s.readImpact(before);assert.ok(r.ok);
+ assert.equal(r.impact[0].task.id,id(1));assert.equal(r.impact[0].count,3);
+ assert.deepEqual(r.impact.slice(1).map(x=>[x.task.id,x.count]),[[id(2),1],[id(3),1],[id(9),1],[id(11),1]]);
+ assert.ok(!r.impact.some(x=>x.task.id===id(4)));assert.deepEqual(i.list(),before);
+ i.updateStatus(id(4),i.list()[3].version,'open');assert.equal(s.readImpact(i.list()).impact[0].count,4);
+ const old=s.readImpact(i.list());assert.equal(s.readImpact([...i.list(),i.list()[0]]).code,'invalid-task-snapshot');assert.deepEqual(s.readImpact(i.list()),old);
+ assert.ok(s.readImpact(i.list().filter(x=>x.id!==id(1))).ok);assert.ok(!s.readImpact(i.list()).impact.some(x=>x.task.id===id(1)));
+ s.dispose();assert.equal(s.readImpact(i.list()).code,'disposed');
+});
+
+test('dependency impact top ten remains bounded on a 200-task, 400-edge graph',()=>{
+ const i=fill(200),s=createTaskDependencies();
+ for(let n=2;n<=200;n++)assert.ok(add(s,i,n,n-1).ok);
+ let count=199;outer:for(let n=3;n<=200;n++)for(let k=1;k<n-1;k++){
+  assert.ok(add(s,i,n,k).ok);if(++count===maxDependencyLinks)break outer;
+ }
+ const r=s.readImpact(i.list());assert.equal(r.impact.length,10);assert.equal(r.impact[0].task.id,id(1));assert.equal(r.impact[0].count,199);assert.equal(s.read(i.list()).totalLinks,400);
+});
