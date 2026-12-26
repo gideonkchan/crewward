@@ -3,7 +3,9 @@ import {test} from 'node:test';
 import {createHash,webcrypto} from 'node:crypto';
 import {mountAdminEntry} from '../site/admin-route.mjs';
 import {checkAdminCode} from '../site/midas-admin.mjs';
-import {buildOwnerMailboxAdapters} from '../site/midas-owner-wiring.mjs';
+import {buildOwnerMailboxAdapters,buildAdminMailboxAdapters} from '../site/midas-owner-wiring.mjs';
+import {forgetMidasStaff,hasMidasStaff,rememberMidasStaff} from '../site/midas-build-policy.mjs';
+import {adminContent} from '../site/admin.mjs';
 
 const ORIGIN='https://www.midasapp.ai';
 const META=ORIGIN+'/api/site-data/synthetic-key-24';
@@ -151,65 +153,75 @@ test('protected server can deny a locally accepted receipt; 400 ask returns no s
   mail.end();
 });
 
-function controller(f) {
+
+function passwordController(status=200) {
   const control=()=>({handlers:{},focus(){},addEventListener(k,v){this.handlers[k]=v;}});
-  const admin=Object.fromEntries(['back','form','code','submit','end','status','pair','pair-cancel'].map(k=>[k,control()]));
+  const admin=Object.fromEntries(['back','form','code','submit','end','status'].map(k=>[k,control()]));
   const ui=Object.fromEntries(['status','exchange','question','answer','sent','replied','refresh','form','input','send','clear','confirm','cancel'].map(k=>[k,control()]));
   const area={hidden:true,querySelector:s=>ui[s.slice(14,-1)]};
   const panel={querySelector:s=>s==='[data-mailbox]'?area:admin[s.slice(12,-1)]};
   const doc={hidden:true,getElementById:()=>null,querySelector:()=>panel,querySelectorAll:()=>[{getAttribute:()=>META}]};
-  let logins=0;
-  mountAdminEntry(doc,new URL('https://fixture.invalid/admin'),async (_m,_p,_s,receive)=>{
-    logins++;return f.login(receive);
-  },f.adapters);
-  return {admin,ui,area,signIn:async()=>{admin.code.value='synthetic-password';await admin.form.handlers.submit({preventDefault(){}});},logins:()=>logins};
+  const calls=[];
+  const send=async(url,opts)=>{
+    calls.push({url,opts});
+    if(url===META+'/session')return json({role:'admin',token:BEARER,expiresInSeconds:300});
+    assert.equal(url,META+'/crewward-mailbox');
+    assert.equal(opts.method,'GET');
+    assert.deepEqual(opts.headers,{authorization:'Bearer '+BEARER});
+    assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,'error');
+    return json(status===200?{enabled:true,state:'empty'}:{untrusted:'fixture body must not render'},status);
+  };
+  const adapters=buildAdminMailboxAdapters({enabled:'true',origin:ORIGIN,send});
+  mountAdminEntry(doc,new URL('https://crewward-c4ba92.midaslab.app/admin'),
+    (m,p,_s,receive)=>checkAdminCode(m,p,send,receive),adapters);
+  return {admin,ui,area,calls,adapters,signIn:async()=>{admin.code.value='synthetic-password';await admin.form.handlers.submit({preventDefault(){}});}};
 }
-
-test('definite begin and redeem 401/403/404 cannot reuse the administrator bearer',async t=>{
-  t.mock.timers.enable({apis:['Date','setTimeout'],now:NOW});
-  for(const phase of ['begin','redeem'])for(const status of [401,403,404]){
-    const f=fixture(phase==='begin'?{beginStatus:status}:{redeem:()=>json({untrusted:'fixture text must not render'},status)});
-    const x=controller(f);await x.signIn();
-    const pending=x.admin.pair.handlers.click();
-    if(phase==='redeem')await f.deliver();
-    await pending;
-    assert.equal(x.admin.form.hidden,status===404,phase+' '+status);
-    assert.equal(x.admin.pair.hidden,true);
-    assert.equal(x.admin['pair-cancel'].hidden,true);
-    assert.equal(x.area.hidden,true);
-    assert.equal(x.admin.code.value,'');
-    assert.doesNotMatch(x.admin.status.textContent,/untrusted|fixture text/);
-    if(status!==404)assert.match(x.admin.status.textContent,/Sign in again/);
-    else assert.match(x.admin.status.textContent,/not set up/);
-    const calls=f.calls.length;
-    await x.admin.pair.handlers.click(); // Even retained handler cannot dispatch.
-    assert.equal(f.calls.length,calls);
-    assert.equal(x.logins(),1);
-    assert.equal(f.opens,1);
-    assert.equal(f.channels.size,0);
-    assert.equal(f.popupClosed,true);
+test('actual protected page uses accepted password then GET only; no pairing controls, popup or owner proof',async()=>{
+  const x=passwordController();
+  assert.equal(x.calls.length,0);
+  await x.signIn();assert.deepEqual(x.calls.map(c=>c.url),[META+'/session',META+'/crewward-mailbox']);
+  assert.equal(x.area.hidden,false);assert.equal(x.ui.form.hidden,false);assert.equal(x.admin.code.value,'');
+  assert.doesNotMatch(adminContent('/'),/data-admin-pair|Connect Codex Manager|Re-confirm owner access|Cancel owner confirmation/);
+  assert.match(adminContent('/'),/Anyone with this site's administrator password/);
+  x.admin.end.handlers.click();assert.equal(x.area.hidden,true);
+  assert.deepEqual(await x.adapters.connectMailbox(META,BEARER).read(),{kind:'denied'});
+  assert.equal(x.calls.length,2);
+});
+test('actual password adapter rejects 401/403 and disables 404 without replay or leaking response',async()=>{
+  for(const status of [401,403,404]){
+    const x=passwordController(status);await x.signIn();
+    assert.equal(x.calls.length,2);assert.equal(x.admin.form.hidden,status===404);
+    assert.equal(x.ui.form.hidden,true);assert.equal(x.ui.exchange.hidden,true);
+    assert.doesNotMatch(x.admin.status.textContent,/untrusted|fixture body/);
+    assert.doesNotMatch(x.ui.status.textContent,/untrusted|fixture body/);
+    const before=x.calls.length;x.ui.refresh.handlers.click();await new Promise(r=>setImmediate(r));
+    assert.equal(x.calls.length,before);
     if(status===404)x.admin.end.handlers.click();
   }
 });
-
-test('late denial after explicit cancel or sign-out cannot overwrite the current transition',async t=>{
-  t.mock.timers.enable({apis:['Date','setTimeout'],now:NOW});
-  for(const cancel of ['pair-cancel','end'])for(const status of [401,403,404]){
-    let resolveLate;
-    const late=new Promise(r=>resolveLate=r);
-    const f=fixture({redeem:()=>late});
-    const x=controller(f);await x.signIn();
-    const pending=x.admin.pair.handlers.click();await f.deliver();
-    x.admin[cancel].handlers.click();
-    const current=x.admin.status.textContent;
-    resolveLate(json({},status));await pending;await Promise.resolve();
-    assert.equal(x.admin.status.textContent,current);
-    assert.equal(x.admin.form.hidden,cancel==='pair-cancel');
-    assert.equal(x.area.hidden,true);
-    if(cancel==='pair-cancel')x.admin.end.handlers.click();
-  }
+test('password adapter requires exact issuer and verified matching site/bearer, no popup fallback',async()=>{
+  assert.equal(buildAdminMailboxAdapters({enabled:'true',origin:'https://wrong.test'}),undefined);
+  assert.equal(buildAdminMailboxAdapters({enabled:'false',origin:ORIGIN}),undefined);
+  const x=passwordController();await x.signIn();
+  for(const [meta,bearer] of [[META,'foreign-bearer'],[ORIGIN+'/api/site-data/different-key',BEARER]])
+    assert.deepEqual(await x.adapters.connectMailbox(meta,bearer).read(),{kind:'denied'});
+  assert.equal(x.calls.length,2);x.admin.end.handlers.click();
 });
-
+test('forget during asynchronous digest prevents resurrecting staff provenance',async t=>{
+  let complete;
+  const mocked=t.mock.method(globalThis.crypto.subtle,'digest',()=>new Promise(resolve=>{complete=resolve;}));
+  const pending=rememberMidasStaff(META,BEARER,300);
+  forgetMidasStaff();complete(new Uint8Array(32).buffer);
+  assert.equal(await pending,false);mocked.mock.restore();
+  assert.equal(await hasMidasStaff(META,BEARER),false);
+});
+test('late password response after reset cannot register staff or invoke receiver',async()=>{
+  let resolve,received=0;
+  const pending=checkAdminCode(META,'synthetic-password',()=>new Promise(r=>resolve=r),()=>received++);
+  forgetMidasStaff();resolve(json({role:'admin',token:BEARER,expiresInSeconds:300}));
+  assert.deepEqual(await pending,{kind:'unavailable'});
+  assert.equal(received,0);assert.equal(await hasMidasStaff(META,BEARER),false);
+});
 test('production adapter refuses three transplanted bearer/proof combinations before mailbox transport',async()=>{
   const f=fixture(), started=f.defaultPair();
   await f.deliver();await started;

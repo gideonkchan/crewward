@@ -1,5 +1,5 @@
 import {staffSessionUrl} from './midas-admin.mjs';
-import {createMailboxSession} from './midas-mailbox.mjs';
+import {createMailboxSession,createAdminMailboxSession} from './midas-mailbox.mjs';
 import {prototypePairOwner,PairingAccessError} from './owner-pairing-prototype.mjs';
 
 import {midasBuild, hasMidasStaff, rememberMidasProof, hasMidasProof} from './midas-build-policy.mjs';
@@ -87,4 +87,17 @@ export function buildOwnerMailboxAdapters({enabled,origin,send=globalThis.fetch,
         return send(url,options);
       }),
   };
+}
+
+ // The published page opts into this adapter only under its exact build policy.
+// The verified staff receipt is required in memory, and the server is the
+// authorization boundary for every read, ask and clear. No owner proof or popup.
+export function buildAdminMailboxAdapters({enabled,origin,send=globalThis.fetch}={}) {
+  if (enabled !== 'true' || !midasBuild || origin !== midasBuild.origin || typeof send !== 'function') return undefined;
+  return {connectMailbox:(endpoint,bearer)=>createAdminMailboxSession(endpoint,bearer,
+    async (url,options)=>{
+      if (url !== endpoint+'/crewward-mailbox' || !(await hasMidasStaff(endpoint,bearer)) || options.signal.aborted)
+        return new Response(null,{status:403});
+      return send(url,options);
+    })};
 }

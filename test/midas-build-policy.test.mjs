@@ -18,11 +18,11 @@ const hook=registerHooks({load(url,context,next){
   if(url!==policyUrl)return loaded;
   return {...loaded,source:String(loaded.source).replace(/import\.meta\.env\?\.(VITE_[A-Z_]+)/g,(_whole,key)=>JSON.stringify(env[key]))};
 }});
-let policy,checkAdminCode,stageAdapters;
+let policy,checkAdminCode,stageAdapters,stageAdminAdapters;
 try{
   policy=await import(policyUrl);
   ({checkAdminCode}=await import('../site/midas-admin.mjs'));
-  ({buildOwnerMailboxAdapters:stageAdapters}=await import('../site/midas-owner-wiring.mjs'));
+  ({buildOwnerMailboxAdapters:stageAdapters,buildAdminMailboxAdapters:stageAdminAdapters}=await import('../site/midas-owner-wiring.mjs'));
 }finally{
   hook.deregister();
   if(oldLocation)Object.defineProperty(globalThis,'location',oldLocation);else delete globalThis.location;
@@ -169,4 +169,22 @@ test('actual staged sign-in, pairing and real mailbox transport never forward fo
   }
   assert.equal(asks.length,2);assert.equal(new Set(asks).size,2);
   mailbox.end();assert.deepEqual(await mailbox.read(),{kind:'disabled'});
+});
+
+test('password-only staging adapter requires exact staged site and accepted admin receipt',async()=>{
+ policy.forgetMidasStaff();let calls=0;
+ const adapters=stageAdminAdapters({enabled:'true',origin:STAGE,send:async(url,opts)=>{
+  assert.equal(url,meta+'/crewward-mailbox');assert.deepEqual(opts.headers,{authorization:'Bearer '+fakeBearer});calls++;return json({enabled:true,state:'empty'});
+ }});
+ assert.deepEqual(await adapters.connectMailbox(meta,fakeBearer).read(),{kind:'denied'});
+ let got;await checkAdminCode(meta,'synthetic-code',async()=>json({role:'admin',token:fakeBearer,expiresInSeconds:300}),x=>{got=x;});
+ assert.equal(got,fakeBearer);
+ for (const wrong of [meta.replace(STAGE,PROD),STAGE+'/api/site-data/other_stage_key'])
+  assert.deepEqual(await adapters.connectMailbox(wrong,fakeBearer).read(),{kind:'disabled'});
+ assert.deepEqual(await adapters.connectMailbox(meta,foreignBearer).read(),{kind:'denied'});
+ assert.equal(calls,0);
+ assert.equal((await adapters.connectMailbox(meta,fakeBearer).read()).kind,'ready');
+ assert.equal(calls,1);policy.forgetMidasStaff();
+ assert.deepEqual(await adapters.connectMailbox(meta,fakeBearer).read(),{kind:'denied'});
+ assert.equal(calls,1);
 });

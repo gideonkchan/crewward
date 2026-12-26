@@ -6,12 +6,11 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {mountAdminEntry} from '../site/admin-route.mjs';
 import {checkAdminCode} from '../site/midas-admin.mjs';
-import {createMailboxSession} from '../site/midas-mailbox.mjs';
+import {createAdminMailboxSession} from '../site/midas-mailbox.mjs';
 
 const epoch=Date.parse('2026-12-22T12:00:00Z');
 const endpoint='https://www.midasapp.ai/api/site-data/synthetic_benchmark';
 const adminToken='synthetic.fixture.staff';
-const ownerProof='synthetic.fixture.owner';
 const event={preventDefault(){}};
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
 
@@ -24,7 +23,7 @@ function view(){
   const controls=Object.fromEntries(
     ['status','exchange','question','answer','sent','replied','refresh','form','input','send','clear','confirm','cancel']
     .map(name=>[name,element()]));
-  const admin=Object.fromEntries(['back','form','code','submit','end','status','pair'].map(name=>[name,element()]));
+  const admin=Object.fromEntries(['back','form','code','submit','end','status'].map(name=>[name,element()]));
   const area={hidden:true,querySelector:sel=>controls[sel.slice(14,-1)]};
   const panel={querySelector:sel=>sel==='[data-mailbox]'?area:admin[sel.slice(12,-1)]};
   const doc={hidden:false,getElementById:()=>null,querySelector:()=>panel,
@@ -44,6 +43,7 @@ function testMailbox({computeDelayMs=20_000,expiresMs=300_000,firstAsk='ok'}={})
     assert.equal(url,endpoint+'/crewward-mailbox');
     assert.equal(options.credentials,'omit');
     assert.equal(options.redirect,'error');
+    assert.equal(Object.hasOwn(options.headers,'X-CrewWard-Owner-Proof'),false);
     if(options.method==='GET'){
       record('mailboxRead');
       if(!current)return Response.json({enabled:true,state:'empty'});
@@ -79,14 +79,13 @@ function testMailbox({computeDelayMs=20_000,expiresMs=300_000,firstAsk='ok'}={})
     checkAdminCode(meta,password,async(url,opts)=>{
       assert.equal(url,endpoint+'/session');assert.equal(opts.method,'POST');
       record('adminSignIn');
-      return Response.json({role:'admin',token:adminToken,expiresInSeconds:300});
+      return Response.json({role:'admin',token:adminToken,expiresInSeconds:expiresMs/1000});
     },receive),{
-      pairOwner:async()=>{record('ownerPairingFixture');return {proof:ownerProof,expiresAt:Date.now()+expiresMs};},
-      connectMailbox:(meta,bearer,proof)=>createMailboxSession(meta,bearer,proof,send),
+      connectMailbox:(meta,bearer)=>createAdminMailboxSession(meta,bearer,send),
     });
   return {
     ...ui,trace,accepted,askAttempts,
-    async open(){ui.admin.code.value='synthetic';await ui.admin.form.listeners.submit(event);await ui.admin.pair.listeners.click();},
+    async open(){ui.admin.code.value='synthetic';await ui.admin.form.listeners.submit(event);},
     async ask(question){ui.controls.input.value=question;await ui.controls.form.listeners.submit(event);},
     async clear(){ui.controls.clear.listeners.click();await ui.controls.confirm.listeners.submit(event);},
     end(){ui.admin.end.listeners.click();},
@@ -168,7 +167,7 @@ export async function measureTransport(advance){
     await advance(8000);await advance(2000);
     const before=expiry.trace.length;
     await advance(60_000);await expiry.ask('Synthetic post after expiry');
-    localExpiry={additionalRequests:expiry.trace.length-before,signInShown:!expiry.admin.form.hidden,reconfirmShown:!expiry.admin.pair.hidden,privateViewHidden:expiry.area.hidden};
+    localExpiry={additionalRequests:expiry.trace.length-before,signInShown:!expiry.admin.form.hidden,reconfirmShown:false,privateViewHidden:expiry.area.hidden};
   }finally{expiry.end();}
 
   const transport=totals(normal.trace);
