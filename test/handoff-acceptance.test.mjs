@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {evaluateHandoffAcceptance as evaluate} from '../site/handoff-acceptance.mjs';
+import {evaluateHandoffAcceptance as evaluate,isApprovedEvidenceReference,isHandoffCriterion} from '../site/handoff-acceptance.mjs';
 const binding = Object.freeze({schemaVersion:1,workspaceId:'work-1',sessionId:'session-1',
   taskId:'task-1',taskVersion:7,proposalId:'proposal-1',fromId:'human-a',recipientId:'human-b',
   doneWhen:'Peer signs off',evidenceRef:'https://example.test/approved/1'});
@@ -101,4 +101,12 @@ test('blocked status is eligible without marking complete or changing status',()
 });
 test('malformed top-level input rejects instead of throwing',()=>{
   for(const candidate of [null,[],'malformed'])assert.deepEqual(evaluate(candidate),{ok:false,code:'invalid-request'});
+});
+
+test('proposal creation shares the exact URL and criterion policy with acceptance',()=>{
+  assert.equal(isApprovedEvidenceReference(binding.evidenceRef),true);
+  assert.equal(isHandoffCriterion(binding.doneWhen),true);
+  for(const value of ['https://example.test/a?x=1','https://example.test/a#part','https://EXAMPLE.test/a','https://example.test/a '])
+    assert.equal(isApprovedEvidenceReference(value),false);
+  assert.equal(isHandoffCriterion(' '),false);
 });

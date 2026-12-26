@@ -13,7 +13,7 @@ const exactKeys = (value, keys) => value !== null && typeof value === 'object' &
 const id = value => typeof value === 'string' && /^[A-Za-z0-9._:-]{1,128}$/u.test(value);
 const time = value => Number.isSafeInteger(value) && value >= 0;
 const version = value => Number.isSafeInteger(value) && value >= 1;
-const criterion = value => typeof value === 'string' && value.length <= 1000 &&
+export const isHandoffCriterion = value => typeof value === 'string' && value.length <= 1000 &&
   value.trim().length > 0 && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.test(value);
 const match = (a,b,keys) => keys.every(key => a[key] === b[key]);
 const failure = code => Object.freeze({ok:false,code});
@@ -21,7 +21,7 @@ const failure = code => Object.freeze({ok:false,code});
 // Preserve the approved URL exactly. Do not normalize or silently drop portions.
 // Same conservative URL policy as the prepared packet (no query, fragment,
 // credentials or whitespace). URL validity is not evidence verification.
-function safeReference(value) {
+export function isApprovedEvidenceReference(value) {
   if (typeof value !== 'string' || value.length > 2048 ||
       !/^https:\/\//u.test(value) || /[\s\\?#]/u.test(value)) return false;
   try {
@@ -34,7 +34,7 @@ function validBinding(binding) {
   return binding.schemaVersion === 1 &&
     ['workspaceId','sessionId','taskId','proposalId','fromId','recipientId'].every(key => id(binding[key])) &&
     version(binding.taskVersion) && binding.fromId !== binding.recipientId &&
-    criterion(binding.doneWhen) && safeReference(binding.evidenceRef);
+    isHandoffCriterion(binding.doneWhen) && isApprovedEvidenceReference(binding.evidenceRef);
 }
 
 // request repeats the exact approved binding; nowMs and context are trusted.
