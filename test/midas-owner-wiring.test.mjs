@@ -145,7 +145,7 @@ test('protected server can deny a locally accepted receipt; 400 ask returns no s
   const obtained=clock.defaultPair();await clock.deliver();await obtained;
   const mail=clock.adapters.connectMailbox(META,BEARER,PROOF);
   const id='12345678-1234-4aaa-8aaa-123456789abc', requestedAt=NOW+5000;
-  assert.deepEqual(await mail.ask('Synthetic future clock',id,requestedAt),{kind:'unavailable'});
+  assert.deepEqual(await mail.ask('Synthetic future clock',id,requestedAt),{kind:'unavailable',httpStatus:400});
   assert.equal(clock.calls.length,3);
   assert.deepEqual(JSON.parse(clock.calls[2].options.body),{action:'ask',question:'Synthetic future clock',idempotencyKey:id,requestedAt});
   mail.end();

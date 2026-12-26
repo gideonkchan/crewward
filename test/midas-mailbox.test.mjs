@@ -222,12 +222,14 @@ test('uncertain ask performs a readback; deliberate same-session retry preserves
   await ui.form.handlers.submit(event);
   assert.deepEqual(calls.map(c=>c.method),['GET','POST','GET']);
   assert.match(ui.status.textContent,/retry the same submission/);
+  assert.match(ui.status.textContent,/Last send HTTP status: 503/);
   assert.equal(ui.input.disabled,true);
   assert.equal(ui.send.textContent,'Retry same question');
   await ui.form.handlers.submit(event);
   assert.deepEqual(calls[3],calls[1]);
   assert.equal(Number.isSafeInteger(calls[1].body.requestedAt),true);
   assert.match(ui.status.textContent,/Waiting/);
+  assert.doesNotMatch(ui.status.textContent,/HTTP status/);
   inbox.end();
 });
 
@@ -504,4 +506,75 @@ test('an answered view is revalidated and clears if its owner proof is revoked',
   assert.equal(ui.question.textContent,'');
   assert.match(ui.status.textContent,/not verified/);
   inbox.end();
+});
+
+test('new first-click ask tolerates up to five seconds of fast browser clock, then matches its reply',async t=>{
+  const serverNow=Date.parse(TIME);
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:serverNow+4000});
+  const {doc,panel,ui}=fixture();let posts=0;const methods=[];
+  const inbox=mountMailboxView(panel,doc,(m,staff,o)=>createMailboxSession(m,staff,o,async (_url,opts)=>{
+    methods.push(opts.method);
+    if(opts.method==='POST'){
+      const ask=JSON.parse(opts.body);posts++;
+      assert.equal(ask.requestedAt,serverNow-1000);
+      if(ask.requestedAt>serverNow||serverNow-ask.requestedAt>=600000)return denied(400);
+      return ok(waiting);
+    }
+    return ok(posts?answered:empty);
+  }));
+  await inbox.start(META,STAFF,OWNER);ui.input.value=Q;await ui.form.handlers.submit(event);
+  assert.match(ui.status.textContent,/Waiting/);assert.equal(ui.question.textContent,Q);
+  ui.refresh.handlers.click();await new Promise(r=>setImmediate(r));
+  assert.equal(ui.answer.textContent,R);assert.deepEqual(methods,['GET','POST','GET']);
+  inbox.end();
+});
+test('past-only margin never extends either deadline; expired and clock-backwards attempts do not send',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:Date.parse(TIME)});
+  for(const elapsed of [595000,-1]){
+    t.mock.timers.setTime(Date.parse(TIME));
+    const {doc,panel,ui}=fixture(),calls=[];
+    const steps=[ok(empty),denied(400),ok(empty)];
+    const inbox=mountMailboxView(panel,doc,(m,staff,o)=>createMailboxSession(m,staff,o,async (_url,opts)=>{
+      calls.push(opts.method);return steps.shift();
+    }));
+    await inbox.start(META,STAFF,OWNER);ui.input.value=Q;await ui.form.handlers.submit(event);
+    assert.match(ui.status.textContent,/HTTP status: 400/);
+    t.mock.timers.setTime(Date.parse(TIME)+elapsed);
+    await ui.form.handlers.submit(event);
+    assert.match(ui.status.textContent,/too old to retry or the device clock changed/);
+    assert.deepEqual(calls,['GET','POST','GET']);inbox.end();
+    assert.doesNotMatch(ui.status.textContent,/HTTP status/);
+  }
+});
+test('failed ask status reveals only the HTTP code, not private response body or request fields',async()=>{
+  for(const code of [400,401,403,404,409,429,503]){
+    let reads=0;
+    const {doc,panel,ui}=fixture();
+    const inbox=mountMailboxView(panel,doc,(m,staff,o)=>createMailboxSession(m,staff,o,async (_url,opts)=>{
+      if(opts.method==='GET'){reads++;return ok(empty);}
+      return new Response('PRIVATE RESPONSE '+STAFF+' '+OWNER+' '+ID+' '+Q,{status:code});
+    }));
+    await inbox.start(META,STAFF,OWNER);ui.input.value=Q;await ui.form.handlers.submit(event);
+    assert.match(ui.status.textContent,new RegExp('Last send HTTP status: '+code));
+    for(const value of ['PRIVATE RESPONSE',STAFF,OWNER,ID,Q])assert.equal(ui.status.textContent.includes(value),false);
+    assert.equal(reads,[401,403,404].includes(code)?1:2);
+    inbox.end();
+  }
+});
+test('malformed ask timestamp is rejected locally without a transport call',async()=>{
+  let called=0;
+  const session=createMailboxSession(META,STAFF,OWNER,async()=>{called++;return ok(waiting);});
+  for(const timestamp of [undefined,NaN,Infinity,0,-1,1.5,Number.MAX_SAFE_INTEGER+1])
+    assert.equal((await session.ask(Q,ID,timestamp)).kind,'invalid');
+  assert.equal(called,0);session.end();
+});
+
+test('failed reads and clears retain the existing result contract without send HTTP status',async()=>{
+  for(const [code,kind] of [[400,'unavailable'],[401,'denied'],[403,'denied'],[404,'disabled'],[409,'conflict'],[429,'limited'],[503,'unavailable']]){
+    for(const action of ['read','clear']){
+      const session=createMailboxSession(META,STAFF,OWNER,async()=>new Response('SYNTHETIC PRIVATE BODY',{status:code}));
+      assert.deepEqual(await (action==='read'?session.read():session.clear(ID)),{kind});
+      session.end();
+    }
+  }
 });

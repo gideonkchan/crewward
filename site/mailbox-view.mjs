@@ -2,6 +2,9 @@ import {createMailboxSession} from './midas-mailbox.mjs';
 import {clearRenderedMeetingText} from './private-meetings.mjs';
 
 const OUTAGE_READ_DELAYS = [15_000, 30_000, 60_000];
+const ASK_WIRE_MARGIN_MS = 5_000;
+const ASK_WINDOW_MS = 600_000;
+const askStatusNote = code => Number.isInteger(code) && code >= 400 && code <= 599 ? ` Last send HTTP status: ${code}.` : '';
 
 const messages = {
   denied:'Mailbox access was not verified. Sign in again to retry.',
@@ -26,6 +29,7 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
   const cancel = read('cancel'), count = read('count');
   let session, sessionCurrent, result, retry, timer, pendingExchange, clearingReceipt, generation = 0, busy = false;
   let consecutiveReadFailures = 0;
+  let lastAskStatus;
   let permitted = false, confirming = false;
   let retainRefreshFocus = false, restoreDraftAfterRead = false, readAnchorController;
   area.hidden = true;
@@ -104,8 +108,9 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
     renderDraftCount();
     const waiting = result?.state === 'waiting';
     const answered = result?.state === 'answered';
-    status.textContent = message ?? (waiting ? 'Waiting for the Codex Manager.' : answered ?
-      'Reply received.' : result?.state === 'empty' ? 'No current question.' : '');
+    status.textContent = (message ?? (waiting ? 'Waiting for the Codex Manager.' : answered ?
+      'Reply received.' : result?.state === 'empty' ? 'No current question.' : '')) +
+      askStatusNote(lastAskStatus);
     exchange.hidden = !waiting && !answered;
     privateText(question,result?.question ?? '');
     privateText(answer,result?.answer ?? '');
@@ -140,6 +145,7 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
     session = sessionCurrent = result = retry = pendingExchange = clearingReceipt = undefined;
     permitted = confirming = busy = retainRefreshFocus = restoreDraftAfterRead = false;
     consecutiveReadFailures = 0;
+    lastAskStatus = undefined;
     input.value = '';
     area.hidden = true;
     clearTimeout(timer);
@@ -177,12 +183,16 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
         render(messages.invalid);
         return;
       }
-      if (retry && Date.now() - retry.requestedAt >= 600000) {
+      const now = Date.now();
+      if (retry && (now < retry.createdAt || now - retry.createdAt >= ASK_WINDOW_MS ||
+          now - retry.requestedAt >= ASK_WINDOW_MS)) {
         busy = false;
-        render('This submission is too old to retry. End this session and sign in again before sending a new question.');
+        render('This submission is too old to retry or the device clock changed. End this session and sign in again before sending a new question.');
         return;
       }
-      if (!retry) retry = {text:draft,id:crypto.randomUUID(),requestedAt:Date.now()};
+      // Keep the actual local start separately. A small past-only wire margin
+      // tolerates a fast device clock without extending the server window.
+      if (!retry) retry = {text:draft,id:crypto.randomUUID(),createdAt:now,requestedAt:now-ASK_WIRE_MARGIN_MS};
       pending = session.ask(retry.text,retry.id,retry.requestedAt);
     } else if (action === 'clear') {
       clearingReceipt = unchanged;
@@ -200,6 +210,7 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
     if (revision !== generation || !permittedSession()) return;
     const restoreFocus = restoreDraftAfterRead && doc.activeElement === refresh;
     busy = retainRefreshFocus = restoreDraftAfterRead = false;
+    if (action === 'ask') lastAskStatus = reply.kind === 'ready' ? undefined : reply.httpStatus;
     if (reply.kind === 'ready') {
       permitted = true;
       area.hidden = false;
@@ -252,10 +263,11 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
     }
     if (reply.kind === 'denied' || reply.kind === 'disabled') {
       const hadSession = Boolean(session);
+      const note = action === 'ask' ? askStatusNote(lastAskStatus) : '';
       end();
       if (hadSession) {
         area.hidden = false;
-        render(messages[reply.kind]);
+        render(messages[reply.kind]+note);
         refresh.disabled = true;
       }
       onAccessLost?.(reply.kind);
