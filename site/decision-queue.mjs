@@ -127,7 +127,7 @@ export function createDecisionQueue(){
       const fresh=freshness(record,current);
       if(record.status==='pending'){waiting.add(record.taskId);counts[fresh==='current'?'pendingCurrent':'pendingStale']++;}
       else if(record.status==='answer-recorded')counts.answerRecorded++;else counts.withdrawn++;
-      rows.push({...record,freshness:fresh,taskExists:current.has(record.taskId)});
+      rows.push({...record,freshness:fresh,taskExists:current.has(record.taskId),taskStatus:current.get(record.taskId)?.status??null});
     }
     const choices=[...current.values()].filter(t=>t.status!=='done'&&!waiting.has(t.id));
     return {ok:true,rows,counts,choices};
@@ -171,7 +171,7 @@ export function mountDecisionQueue(root,doc,{readTasks,openTask}){
   const button=(text,type='button')=>{const el=node('button',text);el.type=type;return el;};
   const panel=node('section');panel.className='cw-decision-queue';panel.setAttribute('aria-labelledby','cw-decisions-heading');
   const heading=node('h3','Decision request queue');heading.id='cw-decisions-heading';
-  const note=node('p','Record a request against an existing unfinished task and a named decision-owner label. You can prepare a note to copy manually, record a reported answer, or withdraw a request. No request is sent, no identity or approval is verified, and nothing changes task status, ownership, evidence, handoffs or releases. These local session records are not included in task exports or backups. Use non-sensitive details only.');
+  const note=node('p','Review current decisions first. All records are local and operator recorded: no identity, approval, delivery or evidence is verified. Use non-sensitive details only.');
   const requestForm=node('form');requestForm.autocomplete='off';
   const taskLabel=node('label','Existing unfinished task ');
   const taskChoice=node('select');taskChoice.name='decision-task';taskLabel.append(taskChoice);
@@ -190,20 +190,25 @@ export function mountDecisionQueue(root,doc,{readTasks,openTask}){
   const add=button('Record decision request','submit');
   const fields=[owner,question,recommendation,alternatives,due];
   requestForm.append(taskLabel,...fields.map(f=>f.box),add);
+  const composer=node('details');composer.open=false;composer.className='cw-decision-composer';
+  const composerTitle=node('summary','Record a decision request');
+  composer.append(composerTitle,node('p','Record against an existing unfinished task and a named decision-owner label. Prepare notes to copy manually, record reported answers, or withdraw requests. No request is sent and nothing changes task status, ownership, evidence, handoffs or releases. These session records are not included in task exports or backups.'),requestForm);
   const message=node('p');message.setAttribute('role','status');
   const totals=node('p');totals.setAttribute('aria-live','polite');
   const pendingRows=node('div'),staleRows=node('div'),historyRows=node('div');
   const pendingHeading=node('h4','Current pending requests');pendingHeading.id='cw-current-requests';
-  const staleHeading=node('h4','Stale or missing task requests');staleHeading.id='cw-stale-requests';
+  const stale=node('details');stale.open=false;stale.hidden=true;
+  const staleHeading=node('summary','Stale or missing task requests');staleHeading.id='cw-stale-requests';
+  stale.append(staleHeading,staleRows);
   pendingRows.setAttribute('role','group');pendingRows.setAttribute('aria-labelledby',pendingHeading.id);
   staleRows.setAttribute('role','group');staleRows.setAttribute('aria-labelledby',staleHeading.id);
   pendingRows.className=staleRows.className=historyRows.className='cw-decision-rows';
   const history=node('details');const historyTitle=node('summary','Show recorded answers and withdrawals');history.append(historyTitle,historyRows);
-  panel.append(heading,note,requestForm,message,node('h4','Recorded queue'),totals,node('p','Current requests are ordered by recorded date. Date comparisons use the device date at last render, not a verified deadline or exact hour. Reopen Decisions to refresh.'),pendingHeading,pendingRows,staleHeading,staleRows,history);
+  panel.append(heading,note,message,totals,node('p','Current requests are ordered by recorded date. Date comparisons use the device date at last render, not a verified deadline or exact hour. Reopen Decisions to refresh.'),pendingHeading,pendingRows,stale,composer,history);
   root.append(panel);
   let disposed=false,choices=new Map(),listeners=[];
   const setText=(el,text)=>{if(el.textContent!==text){clearRenderedMeetingText(el);el.textContent=text;}};
-  for(const el of [taskChoice,...fields.map(f=>f.control),add,historyTitle])keepMeetingFocusVisible(el,()=>disposed);
+  for(const el of [taskChoice,...fields.map(f=>f.control),add,composerTitle,staleHeading,historyTitle])keepMeetingFocusVisible(el,()=>disposed);
   function error(code){setText(message,(errors[code]??'This decision request could not be recorded.')+' Nothing was sent or approved.');}
   function clearSelect(){
     taskChoice.value='';clearRenderedMeetingText(taskChoice);taskChoice.replaceChildren();choices.clear();
@@ -238,7 +243,7 @@ export function mountDecisionQueue(root,doc,{readTasks,openTask}){
   function renderRecord(record,timing){
     const {id,version,taskId,freshness:fresh,status}=record;
     const card=node('article');card.className='cw-decision-card';
-    const title=node('h4','Request #'+requestNumber(id));title.id='cw-decision-title-'+id;
+    const title=node('h4','Request #'+requestNumber(id));title.id='cw-decision-title-'+id;title.tabIndex=-1;
     const ask=node('p','Question: '+record.question);ask.id='cw-decision-question-'+id;
     card.append(title,ask,node('p','Task #'+number(taskId)+' at request: '+record.taskTitle),node('p','Task owner at request: '+record.taskOwner),
       node('p','Requested decision owner: '+record.decisionOwner),node('p','Recommend: '+record.recommendation),
@@ -246,6 +251,8 @@ export function mountDecisionQueue(root,doc,{readTasks,openTask}){
     const label=status==='pending'?(fresh==='current'?'Pending · operator recorded':'Pending · stale or missing task; no current decision implied'):
       status==='answer-recorded'?'Answer recorded · unverified, not approval':'Withdrawn · operator recorded';
     card.append(node('p',label));
+    const taskLabel={open:'Open · not reported done',blocked:'Blocked · operator recorded',done:'Done · operator recorded, not proof'}[record.taskStatus]??'Missing from this session';
+    card.append(node('p','Current task record: '+taskLabel));
     if(timing)card.append(node('p',timing+' (device date at last render; not a verified deadline).'));
     if(status!=='pending'&&fresh!=='current')card.append(node('p','The task changed or is missing since this request. This local record is historical.'));
     if(record.taskExists){
@@ -253,7 +260,7 @@ export function mountDecisionQueue(root,doc,{readTasks,openTask}){
       bind(open,'click',()=>{
         if(!checkedTasks(readTasks())?.has(taskId)||!openTask(taskId)){render();error('missing-task');}
       });
-      card.append(open);
+      card.append(open,node('p','Open the task to see its recorded status, next action and any unverified evidence link.'));
     }
     if(status==='answer-recorded'){
       const detail=node('details');detail.append(node('summary','Show reported answer and unverified source'),
@@ -315,13 +322,13 @@ export function mountDecisionQueue(root,doc,{readTasks,openTask}){
     for(const control of [withdrawSummary,why.control,withdraw])keepMeetingFocusVisible(control,expired);
     return card;
   }
-  function render(){
+  function render(focusId){
     if(disposed)return;
     const previous=choices.get(taskChoice.value);
     clearRows();clearSelect();
     const snapshot=store.read(readTasks());
     const first=node('option','Choose an unfinished task');first.value='';taskChoice.append(first);
-    if(!snapshot.ok){taskChoice.disabled=add.disabled=true;setText(totals,'Decision queue unavailable.');error(snapshot.code);return;}
+    if(!snapshot.ok){taskChoice.disabled=add.disabled=true;stale.hidden=true;stale.open=false;setText(staleHeading,'Stale or missing task requests');setText(totals,'Decision queue unavailable.');error(snapshot.code);return;}
     for(const task of snapshot.choices){
       const option=node('option','#'+number(task.id)+' · '+task.title+' · Owner: '+task.owner);option.value=task.id;
       choices.set(task.id,task);taskChoice.append(option);
@@ -333,13 +340,22 @@ export function mountDecisionQueue(root,doc,{readTasks,openTask}){
     const c=snapshot.counts;
     setText(totals,c.pendingCurrent+' pending · '+c.pendingStale+' pending (stale/missing task) · '+c.answerRecorded+' answer'+(c.answerRecorded===1?'':'s')+' recorded (unverified) · '+c.withdrawn+' withdrawn');
     const ordered=orderDecisionRows(snapshot.rows,localDate());
-    if(!ordered){taskChoice.disabled=add.disabled=true;clearSelect();setText(totals,'Decision queue unavailable.');return;}
-    for(const {record,timing} of ordered.current)pendingRows.append(renderRecord(record,timing));
+    if(!ordered){taskChoice.disabled=add.disabled=true;clearSelect();stale.hidden=true;stale.open=false;setText(staleHeading,'Stale or missing task requests');setText(totals,'Decision queue unavailable.');return;}
+    setText(staleHeading,'Stale or missing task requests ('+c.pendingStale+')');
+    stale.hidden=!c.pendingStale;
+    if(stale.hidden)stale.open=false;
+    let focusTarget;
+    for(const {record,timing} of ordered.current){
+      const card=renderRecord(record,timing);pendingRows.append(card);
+      if(focusId===record.id)focusTarget=card.children[0];
+    }
     for(const record of ordered.stale)staleRows.append(renderRecord(record));
     for(const record of ordered.history)historyRows.append(renderRecord(record));
     if(!c.pendingCurrent)pendingRows.append(node('p','No current pending decision requests.'));
     if(!c.pendingStale)staleRows.append(node('p','No stale or missing task requests.'));
     if(!c.answerRecorded&&!c.withdrawn)historyRows.append(node('p','No answers or withdrawals recorded.'));
+    // Focus only after every priority row is attached, preserving final layout.
+    focusTarget?.focus();
   }
   function createRequest(event){
     event.preventDefault();if(disposed)return;
@@ -348,13 +364,13 @@ export function mountDecisionQueue(root,doc,{readTasks,openTask}){
     const result=store.create(readTasks(),{taskId:task.id,taskVersion:task.version,decisionOwner:owner.control.value,question:question.control.value,
       recommendation:recommendation.control.value,alternatives:alternatives.control.value,dueDate:due.control.value});
     if(!result.ok){error(result.code);return;}
-    resetForm();render();setText(message,'Decision request recorded locally. Nothing was sent or approved.');taskChoice.focus();
+    resetForm();composer.open=false;render(result.id);setText(message,'Decision request recorded locally. Nothing was sent or approved.');
   }
   requestForm.addEventListener('submit',createRequest);
   function hide(){
     if(disposed)return;
     resetForm();clearSelect();clearRows();setText(message,'');setText(totals,'');
-    taskChoice.disabled=add.disabled=true;history.open=false;
+    taskChoice.disabled=add.disabled=true;composer.open=false;stale.open=false;stale.hidden=true;setText(staleHeading,'Stale or missing task requests');history.open=false;
   }
   return {render,hide,dispose(){
     if(disposed)return;hide();disposed=true;store.dispose();requestForm.removeEventListener('submit',createRequest);

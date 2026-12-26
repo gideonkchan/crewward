@@ -108,6 +108,7 @@ function fixture(verify){
 const panel=d=>walk(d).find(n=>n.className==='cw-decision-queue');
 const card=(d,n)=>walk(d).find(c=>c.className==='cw-decision-card'&&c.children[0].textContent==='Request #'+n);
 const fillRequest=(d,id='task-1')=>{
+ find(d,'className','cw-decision-composer').open=true;
  find(d,'name','decision-task').value=id;
  for(const [key,value] of [['decision-owner','Chief Advisor'],['decision-question','Choose release path?'],['decision-recommendation','Prefer A'],['decision-alternatives','Choose B']])find(d,'name',key).value=value;
 };
@@ -214,4 +215,31 @@ test('device-date transition updates labels on render without destroying an unsu
  fillRequest(root,'task-2');find(root,'name','decision-question').value='Unsubmitted draft';
  t.mock.timers.setTime(now+120000);assert.match(card(root,1).textContent,/Due on device date/);
  v.render();assert.match(card(root,1).textContent,/Earlier than device date/);assert.equal(find(root,'name','decision-question').value,'Unsubmitted draft');assert.equal(find(root,'name','decision-task').value,'task-2');v.dispose();
+});
+
+test('queue-first review, composer disclosure, focus and priority groups remain independent',()=>{
+ const i=inbox(3),root=new Node('section'),doc={createElement:t=>new Node(t)};
+ const v=mountDecisionQueue(root,doc,{readTasks:()=>i.list(),openTask:()=>true});
+ v.render();const queue=panel(root),composer=find(queue,'className','cw-decision-composer');
+ const currentHeading=find(queue,'id','cw-current-requests'),stale=find(queue,'id','cw-stale-requests').parent;
+ const currentRows=find(queue,'aria-labelledby','cw-current-requests');
+ assert.equal(composer.open,false);assert.equal(stale.hidden,true);
+ assert.ok(queue.children.indexOf(currentHeading)<queue.children.indexOf(composer));
+ fillRequest(root);find(root,'name','decision-question').value='';submitRequest(root);
+ assert.equal(composer.open,true);assert.equal(card(root,1),undefined);
+ find(root,'name','decision-question').value='Choose safe option?';find(root,'name','decision-due').value='2028-01-02';submitRequest(root);
+ assert.equal(composer.open,false);assert.equal(card(root,1).children[0].focused,true);
+ assert.match(card(root,1).textContent,/Current task record: Open · not reported done/);
+ fillRequest(root,'task-2');find(root,'name','decision-due').value='2028-01-01';submitRequest(root);
+ assert.deepEqual(currentRows.children.map(c=>c.children[0].textContent),['Request #2','Request #1']);
+ const old=i.list()[0];i.updateStatus(old.id,old.version,'blocked');
+ v.render();assert.equal(stale.hidden,false);assert.match(stale.children[0].textContent,/\(1\)/);
+ assert.equal(card(root,1).parent.parent,stale);assert.notEqual(card(root,2).parent.parent,stale);
+ assert.match(card(root,1).textContent,/Current task record: Blocked · operator recorded/);
+ assert.equal(btn(card(root,1),'Prepare request note'),undefined);
+ assert.match(card(root,2).textContent,/any unverified evidence link/);
+ fillRequest(root,'task-3');find(root,'name','decision-question').value='Keep draft';v.render();
+ assert.equal(composer.open,true);assert.equal(find(root,'name','decision-question').value,'Keep draft');
+ v.hide();assert.equal(composer.open,false);assert.equal(stale.hidden,true);
+ assert.equal(find(root,'name','decision-question').value,'');v.dispose();
 });
