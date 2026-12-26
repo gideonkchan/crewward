@@ -77,3 +77,32 @@ test('edits useful task details atomically without changing ownership or a pendi
   assert.equal(inbox.revise(task.id,pending.task.version,{doneWhen:'Different terms'}).code,'handoff-pending');
   assert.equal(inbox.list()[0].handoff.to,'Reviewer');
 });
+
+
+test('fill-once completion evidence keeps done, owner, history and outcome receipts unchanged; stale or unsafe links fail',()=>{
+ const i=createWorkInbox();let t=add(i,{evidenceUrl:''});
+ assert.equal(i.fillCompletionEvidence(t.id,t.version,'https://example.invalid/proof').code,'not-completed');
+ t=i.propose(t.id,t.version,{to:'Reviewer'}).task;t=i.recordOutcome(t.id,t.version,{kind:'review',url:'https://example.invalid/review'}).task;
+ t=i.accept(t.id,t.version,{by:'Reviewer'}).task;t=i.updateStatus(t.id,t.version,'done').task;
+ for(const bad of ['',null,'http://example.invalid/proof','https://u:p@example.invalid/proof','https://example.invalid/?secret=token','https://example.invalid/#x',' https://example.invalid/proof','https://example.invalid/a\\b','https://example.invalid/'+ 'x'.repeat(2048)]){
+  assert.equal(i.fillCompletionEvidence(t.id,t.version,bad).code,'invalid-evidence-url');assert.deepEqual(i.list()[0],t);
+ }
+ assert.equal(i.fillCompletionEvidence(t.id,t.version-1,'https://example.invalid/proof').code,'stale-version');
+ const next=i.fillCompletionEvidence(t.id,t.version,'https://example.invalid/proof').task;
+ assert.deepEqual(next,{...t,version:t.version+1,evidenceUrl:'https://example.invalid/proof'});
+ assert.equal(i.fillCompletionEvidence(t.id,next.version,'https://example.invalid/new').code,'evidence-already-recorded');
+ i.dispose();assert.equal(i.fillCompletionEvidence(next.id,next.version,'https://example.invalid/proof').code,'disposed');
+});
+
+test('completion-link fill is only an evidence-presence difference for workload, and completed work is excluded from backup',async()=>{
+ const {captureWorkloadBaseline,compareWorkloadBaseline}=await import('../site/workload-baseline.mjs');
+ const {encodeTaskBackup}=await import('../site/task-backup.mjs');
+ const i=createWorkInbox(),task=add(i,{evidenceUrl:''});i.updateStatus(task.id,task.version,'done');
+ const project=()=>i.list().map(t=>({...t,hasEvidenceLink:Boolean(t.evidenceUrl)}));
+ const baseline=captureWorkloadBaseline(project(),1000).baseline;
+ assert.equal(encodeTaskBackup(i.list()),null);
+ assert.ok(i.fillCompletionEvidence(task.id,2,'https://example.invalid/private-proof').ok);
+ const report=compareWorkloadBaseline(baseline,project(),2000);assert.ok(report.ok);
+ assert.equal(report.changes.hasEvidenceLink,1);assert.equal(report.changes.newlyDoneWithLink,0);assert.equal(report.changes.reopened,0);assert.equal(report.after.doneWithLink,1);
+ assert.doesNotMatch(JSON.stringify(report),/private-proof|example.invalid/);assert.equal(encodeTaskBackup(i.list()),null);
+});

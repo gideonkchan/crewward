@@ -88,6 +88,18 @@ export function createWorkInbox() {
       Object.assign(task,{doneWhen,nextAction,dueDate,evidenceUrl});
     });
   }
+  // Add a missing link once without reopening or changing any recorded outcome.
+  function fillCompletionEvidence(id,version,raw){
+    return change(id,version,task=>{
+      if(task.status!=='done')return 'not-completed';
+      if(task.handoff)return 'handoff-pending';
+      if(task.evidenceUrl)return 'evidence-already-recorded';
+      if(typeof raw!=='string'||raw.length>2048||/[\s\\?#]/u.test(raw))return 'invalid-evidence-url';
+      const link=evidence(raw);
+      if(!link)return 'invalid-evidence-url';
+      task.evidenceUrl=link;
+    });
+  }
   function propose(id, version, input) {
     return change(id, version, (task) => {
       const to = field(input?.to, 80);
@@ -255,7 +267,7 @@ export function createWorkInbox() {
   }
   return {
     list: () => [...tasks.values()].map(clone),
-    add, propose, revise, recordOutcome, restorePlans, previewImport, importPlans, importSnapshot, previewReconciliation, reconcilePlans,
+    add, propose, revise, fillCompletionEvidence, recordOutcome, restorePlans, previewImport, importPlans, importSnapshot, previewReconciliation, reconcilePlans,
     accept: (id, version, input) => settle(id, version, input, true),
     returnHandoff: (id, version, input) => settle(id, version, input, false),
     updateStatus: (id, version, status) => change(id, version, (task) => {

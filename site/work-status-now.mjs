@@ -57,7 +57,19 @@ export function replaceStatusText(node,text) {
   node.textContent=text;
 }
 
-export function mountWorkStatusNow(section,doc){
+const briefKeys=['current','waiting','ready','unknown','done'];
+// Counts only. No task or owner text can flow into a manual briefing.
+export function countsOnlyWorkBrief(counts){
+  if(!counts||[...briefKeys,'pendingHandoffs'].some(k=>!Number.isSafeInteger(counts[k])||counts[k]<0||counts[k]>200))return null;
+  const total=briefKeys.reduce((sum,key)=>sum+counts[key],0);
+  if(total>200||counts.pendingHandoffs>total-counts.done)return null;
+  return ['CrewWard — operator-recorded session status (not live verified)',
+    `Total: ${total}`,`Unfinished: ${total-counts.done}`,`In progress (operator-reported): ${counts.current}`,
+    `Waiting: ${counts.waiting}`,`Ready / not reported in progress: ${counts.ready}`,`Stale / activity unknown: ${counts.unknown}`,`Done: ${counts.done}`,
+    `Pending handoffs: ${counts.pendingHandoffs} (overlaps status counts; not activity proof)`].join('\n');
+}
+
+export function mountWorkStatusNow(section,doc,{refresh,canUseSession=()=>true}={}){
   const node=(tag,text)=>{const el=doc.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
   const box=node('section');box.setAttribute('aria-labelledby','cw-work-status-now-heading');
   const heading=node('h4','Work status now');heading.id='cw-work-status-now-heading';
@@ -70,19 +82,56 @@ export function mountWorkStatusNow(section,doc){
   const total=node('p');
   const handoffs=node('p');
   status.append(total,list,handoffs);
-  box.append(heading,note,status);
+  const prepare=node('button','Prepare counts-only status brief');prepare.type='button';
+  const review=node('div');review.hidden=true;
+  const guide=node('p','Review these aggregate counts before copying manually. Nothing is sent or saved.');
+  const label=node('label','Counts-only status brief ');
+  const preview=node('textarea');preview.name='status-brief';preview.readOnly=true;preview.autocomplete='off';preview.rows=9;
+  label.append(preview);
+  const clear=node('button','Clear status brief');clear.type='button';
+  review.append(guide,label,clear);
+  box.append(heading,note,status,prepare,review);
   section.append(box);
-  let disposed=false;
+  let disposed=false,latestBrief=null;
+  function reset(restore=false){
+    const focused=doc.activeElement===preview||doc.activeElement===clear;
+    preview.value='';review.hidden=true;clear.disabled=true;
+    if(restore&&focused&&!disposed&&!section.hidden&&!prepare.disabled)prepare.focus();
+  }
+  function onPrepare(){
+    if(disposed||section.hidden||prepare.disabled)return;
+    if(!canUseSession()){reset(false);return;}
+    // Reclassify immediately; a suspended timer must not leak stale counts.
+    refresh?.();
+    if(disposed||section.hidden||latestBrief===null||!canUseSession()){reset(false);return;}
+    preview.value=latestBrief;review.hidden=false;clear.disabled=false;preview.focus();
+    // Focus can scroll a textarea to its last line. Start every manual review at the totals.
+    preview.setSelectionRange?.(0,0);preview.scrollTop=0;
+  }
+  function onClear(){if(!disposed&&!section.hidden&&!review.hidden)reset(true);}
+  prepare.addEventListener('click',onPrepare);clear.addEventListener('click',onClear);
+  prepare.disabled=true;clear.disabled=true;
   return {
     render(counts){
       if(disposed)return;
+      const next=countsOnlyWorkBrief(counts);
+      prepare.disabled=next===null;
+      if(next!==latestBrief)reset(true);
+      latestBrief=next;
+      if(next===null){
+        replaceStatusText(total,'Work status unavailable.');
+        for(const item of items.values())replaceStatusText(item,'');
+        replaceStatusText(handoffs,'');return;
+      }
       const n=Object.keys(descriptions).reduce((sum,key)=>sum+counts[key],0);
       replaceStatusText(total,'Total session tasks: '+n);
       for(const [key,item] of items) replaceStatusText(item,descriptions[key]+': '+counts[key]);
       replaceStatusText(handoffs,'Pending handoffs: '+counts.pendingHandoffs+' (separate from status counts; not evidence of activity).');
     },
+    hide(){if(!disposed)reset(false);},
     dispose(){
-      if(disposed)return;disposed=true;
+      if(disposed)return;disposed=true;reset(false);latestBrief=null;prepare.disabled=true;
+      prepare.removeEventListener('click',onPrepare);clear.removeEventListener('click',onClear);
       for(const item of [total,handoffs,...items.values()])replaceStatusText(item,'');
     },
   };

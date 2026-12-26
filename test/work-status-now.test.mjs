@@ -57,3 +57,24 @@ test('elapsed clock caps wall-clock rollback, handles suspension, and fails clos
   assert.equal(reportedWorkState(t,r,NOW,invalid).state,'unknown');
  assert.equal(reportedWorkState(t,{...r,monotonicAt:undefined},NOW,NOW).state,'unknown');
 });
+
+test('counts-only work brief partitions totals and never copies labels or evidence',async()=>{
+ const {countsOnlyWorkBrief}=await import('../site/work-status-now.mjs');
+ const counts={current:1,waiting:2,ready:3,unknown:4,done:5,pendingHandoffs:2,owner:'private',evidence:'secret'};
+ const brief=countsOnlyWorkBrief(counts);assert.match(brief,/Total: 15/);assert.match(brief,/Unfinished: 10/);assert.match(brief,/Pending handoffs: 2/);assert.doesNotMatch(brief,/private|secret/);
+ for(const bad of [{...counts,current:-1},{...counts,current:1.5},{...counts,done:201},{...counts,pendingHandoffs:11},{...counts,current:'1'},null])assert.equal(countsOnlyWorkBrief(bad),null);
+});
+
+test('view refuses malformed count projection without rendering arbitrary strings or throwing',async()=>{
+ const {mountWorkStatusNow}=await import('../site/work-status-now.mjs');
+ class N{constructor(tag){this.tag=tag;this.children=[];this.textContent='';this.value='';this.events={};}setAttribute(){}append(...nodes){this.children.push(...nodes);}addEventListener(k,f){this.events[k]=f;}removeEventListener(k){delete this.events[k];}focus(){}}
+ const host=new N('section'),doc={createElement:t=>new N(t)};
+ const view=mountWorkStatusNow(host,doc),nodes=n=>[n,...n.children.flatMap(nodes)];
+ view.render({current:0,waiting:0,ready:1,unknown:0,done:0,pendingHandoffs:0});
+ const all=nodes(host),prepare=all.find(n=>n.textContent==='Prepare counts-only status brief');prepare.events.click();
+ assert.ok(all.find(n=>n.tag==='textarea').value);
+ for(const counts of [null,{current:'private text',waiting:0,ready:1,unknown:0,done:0,pendingHandoffs:0}]){
+  assert.doesNotThrow(()=>view.render(counts));assert.equal(prepare.disabled,true);assert.equal(all.find(n=>n.tag==='textarea').value,'');assert.ok(all.some(n=>n.textContent==='Work status unavailable.'));assert.ok(!all.some(n=>n.textContent.includes('private text')));
+ }
+ view.dispose();
+});
