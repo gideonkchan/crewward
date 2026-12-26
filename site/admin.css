@@ -1,0 +1,153 @@
+@import './usage-overhead-view.css';
+
+/* Mailbox content and composer must not determine the workspace width. */
+[data-mailbox], [data-mailbox-exchange], [data-mailbox-form] {min-inline-size:0}
+[data-mailbox] .mailbox-message {overflow-wrap:anywhere;white-space:pre-wrap}
+[data-mailbox-input] {box-sizing:border-box;inline-size:100%;min-inline-size:0;font:inherit;resize:vertical}
+[data-mailbox-refresh]:focus-visible, [data-admin-panel] [data-admin-back]:focus-visible {scroll-margin-block:7px}
+[data-mailbox-refresh][aria-disabled="true"] {opacity:.55}
+[data-mailbox-count], #cw-mailbox-privacy {margin:0}
+html.cw-admin-page {color-scheme:dark}
+html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5 system-ui,sans-serif}
+.cw-admin {box-sizing:border-box;width:min(calc(100% - 2rem),34rem);padding:clamp(1rem,5vw,2rem);margin:clamp(1rem,8vh,4rem) auto;border:1px solid #405572;border-radius:1rem;background:#15243b}
+.cw-admin h1 {font-size:clamp(1.65rem,6vw,2.5rem);line-height:1.1}
+.cw-admin .cw-admin-kicker {color:#8cf4e1;font-weight:700;letter-spacing:.06em}
+.cw-admin form {display:grid;gap:.6rem}
+/* A password input's intrinsic width grows with the user's text size. */
+.cw-admin form[data-admin-form] {grid-template-columns:minmax(0,1fr)}
+.cw-admin [data-admin-code],.cw-admin [data-admin-submit] {min-inline-size:0}
+.cw-admin form[hidden],.cw-admin [hidden] {display:none}
+.cw-admin input,.cw-admin button {min-height:44px;font:inherit;padding:.35rem .7rem;border-radius:.5rem;border:1px solid #9af7e8}
+.cw-admin button {color:#0d1727;background:#9af7e8;font-weight:700}
+.cw-owner-pair-actions {display:flex;gap:16px;flex-wrap:wrap;min-inline-size:0}
+.cw-owner-pair-actions button {max-width:100%;white-space:normal}
+.cw-admin :disabled {opacity:.55}
+.cw-admin a {color:#9af7e8}
+.cw-admin :focus-visible {outline:3px solid #f6d895;outline-offset:4px}
+.cw-admin.cw-signed-in {width:min(calc(100% - 1rem),64rem);margin:clamp(.5rem,5vh,2rem) auto}
+.cw-desk {margin-top:1.25rem;min-width:0;overflow-wrap:anywhere}
+.cw-desk nav,.cw-desk [role="status"],.cw-desk form,.cw-desk .cw-desk-card {margin-block:.8rem}
+.cw-desk nav {display:flex;flex-wrap:wrap;gap:.5rem}
+.cw-desk button {margin:.15rem .2rem .15rem 0;max-width:100%;white-space:normal}
+.cw-desk nav button[aria-pressed="false"] {background:#233855;color:#f6faff}
+.cw-decision-queue {display:grid;gap:16px;padding:8px;min-inline-size:0;overflow-wrap:anywhere}
+.cw-decision-queue :is(h3,h4,p,form,details) {margin-block:0}
+.cw-desk .cw-decision-queue label {display:grid;gap:12px;min-inline-size:0}
+.cw-decision-queue :is(input,textarea,select) {width:100%;min-inline-size:0;margin:0}
+.cw-desk .cw-decision-queue button {margin:0;justify-self:start}
+.cw-decision-queue form,.cw-decision-rows {display:grid;gap:16px;min-inline-size:0}
+.cw-decision-card {display:grid;gap:12px;padding:12px;border:1px solid #405572;border-radius:.75rem;background:#101e32;min-inline-size:0;white-space:pre-wrap}
+.cw-decision-actions {display:flex;flex-wrap:wrap;gap:16px;min-inline-size:0}
+.cw-decision-card details {min-inline-size:0}
+.cw-decision-card details form {padding:8px 0;gap:16px}
+
+.cw-desk-note {border-left:3px solid #8cf4e1;padding-inline-start:.65rem;color:#d2e4f4}
+
+.cw-project-portfolio {display:grid;gap:16px;min-inline-size:0;padding:8px;overflow-wrap:anywhere}
+.cw-project-portfolio :is(h3,h4,p,ol,form) {margin-block:0}
+.cw-desk .cw-project-portfolio label {display:grid;gap:12px;min-inline-size:0}
+.cw-project-portfolio :is(input,select) {width:100%;min-inline-size:0;margin:0}
+.cw-desk .cw-project-portfolio button {margin:0;justify-self:start}
+.cw-project-portfolio form {display:grid;gap:16px;min-inline-size:0}
+.cw-project-groups {display:grid;gap:16px;min-inline-size:0}
+.cw-project-group {display:grid;gap:12px;padding:12px;border:1px solid #405572;border-radius:.75rem;background:#101e32;min-inline-size:0}
+.cw-project-group details {margin:0}
+.cw-desk .cw-project-group ol {display:grid;gap:16px;list-style:none;padding-inline-start:0}
+.cw-desk .cw-project-group ol li {display:grid;gap:8px;min-inline-size:0;padding:.5rem 0}
+.cw-portfolio-task-title {font-weight:700}
+.cw-portfolio-row-actions {display:flex;flex-wrap:wrap;gap:16px;min-inline-size:0}
+
+/* Role roster only: separate controls and text by more than the 7px outline. */
+.cw-role-roster {display:grid;gap:16px;min-inline-size:0;padding:8px;margin-block:8px;overflow-wrap:anywhere}
+.cw-role-roster :is(h3,h4,p,ul) {margin-block:0}
+/* Keep the label grid through the later generic .cw-desk label rule. */
+.cw-role-roster form,.cw-desk .cw-role-roster label {display:grid;gap:12px;min-inline-size:0;margin:0}
+.cw-role-roster :is(input,select,textarea) {width:100%;min-inline-size:0;margin:0}
+.cw-role-roster button {margin:0;justify-self:start}
+.cw-role-roster .cw-role-lines {display:grid;gap:16px;padding-inline-start:0;list-style:none}
+.cw-role-roster .cw-role-row {display:grid;gap:12px;min-inline-size:0;padding:12px;border:1px solid #405572;border-radius:.75rem;background:#101e32}
+.cw-role-roster .cw-role-actions {display:flex;flex-wrap:wrap;gap:16px;align-items:center;min-inline-size:0}
+.cw-role-roster .cw-role-review:not([hidden]) {display:grid;gap:16px;min-inline-size:0}
+
+.cw-desk label {display:block;min-width:0}
+.cw-desk input,.cw-desk select,.cw-desk textarea {box-sizing:border-box;max-width:100%;min-height:44px;padding:.35rem .65rem;border-radius:.5rem;border:1px solid #7599b5;font:inherit}
+.cw-desk form input,.cw-desk form textarea {display:block;width:100%;margin-block:.25rem;max-width:38rem}
+.cw-desk textarea {min-height:6rem}
+.cw-desk-rows {display:grid;gap:.65rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr))}
+.cw-desk-card {border:1px solid #405572;border-radius:.75rem;padding:.8rem;background:#101e32;min-width:0}
+.cw-desk h3,.cw-desk h4 {margin:.25rem 0 .5rem}
+.cw-desk details {margin:.5rem 0}
+.cw-desk summary {cursor:pointer;min-height:44px;align-content:center}
+.cw-desk ol {padding-inline-start:1.5rem}
+.cw-desk ol li {padding:.65rem .1rem;border-bottom:1px solid #405572}
+.cw-desk ol p {margin:.15rem 0}
+.cw-desk input[type="checkbox"] {vertical-align:middle;inline-size:1.125rem;display:inline-block;margin-inline-end:.5rem}
+
+/* A short viewport may scroll a focused button's edge flush with the viewport. */
+@media(max-width:420px){
+  .cw-desk button[data-reopen-no-evidence]:focus-visible {outline-color:#15243b;outline-offset:-5px;scroll-margin-block:8px}
+}
+
+/* Agenda-only spacing: keep the full 3px outline + 4px offset away from
+   adjacent controls, labels and copy, even when buttons wrap or text grows. */
+.cw-agenda-prep {display:grid;gap:16px;min-inline-size:0;padding:8px;margin-block:8px;overflow-wrap:anywhere}
+.cw-agenda-prep :is(h3,p,ol) {margin-block:0}
+.cw-agenda-prep label {display:grid;gap:12px;min-inline-size:0}
+.cw-agenda-prep :is(select,textarea) {width:100%;min-inline-size:0;margin:0}
+.cw-agenda-prep button {margin:0;justify-self:start}
+.cw-agenda-prep .cw-agenda-actions {display:flex;flex-wrap:wrap;gap:16px;align-items:center;min-inline-size:0}
+.cw-agenda-prep .cw-agenda-review:not([hidden]) {display:grid;gap:16px;min-inline-size:0}
+.cw-agenda-prep .cw-agenda-choice-preview {overflow-wrap:anywhere;white-space:normal;min-inline-size:0}
+
+
+/* Linked meeting actions: wrap even unbroken titles and preserve the full focus ring. */
+.cw-meeting-progress {display:grid;gap:16px;min-inline-size:0;padding:8px;margin-block:8px;overflow-wrap:anywhere}
+.cw-meeting-progress :is(h4,p,details,ol) {margin-block:0}
+.cw-meeting-progress ol {display:grid;gap:16px;padding-inline-start:0;list-style:none}
+.cw-meeting-progress ol li {display:grid;gap:12px;min-inline-size:0;padding:8px}
+.cw-meeting-progress button {margin:0;max-width:100%;min-inline-size:0;overflow-wrap:anywhere;justify-self:start}
+
+.cw-meeting-progress .cw-linked-task-title {font-weight:700;overflow-wrap:anywhere;min-inline-size:0}
+
+/* Reviewable manual packet: spacing exceeds the seven-pixel focus ring. */
+.cw-desk .cw-handoff-packet {padding:8px;margin-block:8px;min-inline-size:0;overflow-wrap:anywhere}
+.cw-handoff-packet-body {display:grid;gap:16px;min-inline-size:0;padding:8px;margin-top:8px}
+.cw-handoff-packet-body :is(p,button) {margin:0}
+.cw-desk .cw-handoff-packet-body label:not([hidden]) {display:grid;gap:12px;min-inline-size:0}
+.cw-desk .cw-handoff-packet-body label:has(input):not([hidden]) {display:flex;gap:12px;align-items:center}
+.cw-desk .cw-handoff-packet-body input {flex-shrink:0}
+.cw-handoff-packet-body textarea {width:100%;min-inline-size:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.cw-handoff-packet-body button {justify-self:start}
+
+.cw-task-plan-export{padding:8px;min-inline-size:0;margin-block:8px;overflow-wrap:anywhere;}
+.cw-task-plan-export summary{margin-block-end:12px;}
+.cw-task-plan-export-actions{display:grid;gap:16px;margin-block:12px;}
+.cw-task-plan-export textarea{width:100%;min-inline-size:0;}
+
+/* Session-only outcome receipts: separate controls with full keyboard outline. */
+.cw-desk .cw-outcome-receipts {padding:8px;margin-block:8px;min-inline-size:0;overflow-wrap:anywhere}
+.cw-outcome-receipts-body {display:grid;gap:16px;min-inline-size:0;padding:8px;margin-top:8px}
+.cw-outcome-receipts-body :is(p,ul,form,button) {margin:0}
+.cw-outcome-receipts-body ul {display:grid;gap:16px;padding-inline-start:0;list-style:none}
+.cw-outcome-receipts-body li {display:grid;gap:12px;padding:8px;min-inline-size:0;border:1px solid #405572;border-radius:.5rem}
+.cw-desk .cw-outcome-receipts-body form,.cw-desk .cw-outcome-receipts-body label {display:grid;gap:12px;min-inline-size:0}
+.cw-desk .cw-outcome-receipts-body :is(select,input,textarea) {width:100%;min-inline-size:0;margin:0;max-width:none}
+.cw-outcome-receipts-body a {overflow-wrap:anywhere;min-inline-size:0}
+.cw-outcome-receipts-body button {justify-self:start}
+
+.cw-task-reconcile{padding:8px;min-inline-size:0;margin-block:8px;overflow-wrap:anywhere;}
+.cw-task-reconcile summary{margin-block-end:12px;}
+.cw-task-reconcile-actions{display:grid;gap:16px;margin-block:12px;}
+.cw-task-reconcile-row{padding:8px;margin-block:8px;border:1px solid #40556d;border-radius:8px;min-inline-size:0;}
+.cw-task-reconcile-row p{margin-block:6px;}
+.cw-task-reconcile-row span{display:block;}
+.cw-task-import{padding:8px;min-inline-size:0;margin-block:8px;overflow-wrap:anywhere;}
+.cw-task-import summary{margin-block-end:12px;}
+.cw-task-import-actions{display:grid;gap:16px;margin-block:12px;}
+.cw-task-import-row{padding:8px;margin-block:8px;border:1px solid #40556d;border-radius:8px;min-inline-size:0;}
+.cw-task-import-row p{margin-block:6px;}
+
+.cw-task-finder{display:grid;gap:12px;padding:8px;min-inline-size:0;}
+.cw-task-finder label{display:grid;gap:6px;min-inline-size:0;}
+.cw-task-finder :is(input,select){width:100%;min-inline-size:0;max-width:38rem;}
+.cw-task-finder-actions{display:flex;flex-wrap:wrap;gap:12px;}
