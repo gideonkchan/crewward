@@ -1,3 +1,4 @@
+import {createAdminAgentSlots} from '../fixtures/admin-agent-slot-fixture.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createHash,webcrypto} from 'node:crypto';
@@ -198,12 +199,13 @@ test('current page never invokes obsolete pairing callbacks even when supplied',
  const admin=Object.fromEntries(['back','form','code','submit','end','status'].map(k=>[k,control()]));
  const ui=Object.fromEntries(['status','exchange','question','answer','sent','replied','refresh','form','input','send','clear','confirm','cancel'].map(k=>[k,control()]));
  const area={hidden:true,querySelector:s=>ui[s.slice(14,-1)]};
- const panel={querySelector:s=>s==='[data-mailbox]'?area:admin[s.slice(12,-1)]};
+  const slots=createAdminAgentSlots(area);
+ const panel={querySelector:s=>s==='[data-mailbox]'?area:s==='[data-private-desk]'?slots.desk:s==='[data-admin-agent-home]'?slots.home:admin[s.slice(12,-1)]};
  const doc={hidden:true,getElementById:()=>null,querySelector:()=>panel,querySelectorAll:()=>[{getAttribute:()=>META}]};
  let reads=0;const latch=deferred();
  mountAdminEntry(doc,new URL('https://crewward-c4ba92.midaslab.app/admin'),async(_m,_p,_s,receive)=>{
    receive(BEARER);return {kind:'accepted',expiresInSeconds:300};
- },{pairOwner(){assert.fail('Obsolete pairing callback invoked');},connectMailbox(){return {read:()=>{reads++;return latch.promise;},end:noop};}});
+ },{mountDesk:slots.mountDesk,pairOwner(){assert.fail('Obsolete pairing callback invoked');},connectMailbox(){return {read:()=>{reads++;return latch.promise;},end:noop};}});
  admin.code.value='synthetic';const pending=admin.form.handlers.submit({preventDefault(){}});await tick();
  assert.equal(reads,1);admin.end.handlers.click();
  latch.resolve({kind:'ready',data:{state:'empty'}});await pending;

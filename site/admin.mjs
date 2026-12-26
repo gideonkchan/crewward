@@ -1,5 +1,5 @@
 export function adminContent(home) {
-  return `<main class="cw-admin" data-admin-panel><p class="cw-admin-kicker">CrewWard · Private pilot</p><h1>Sign in to CrewWard</h1>
+  return `<main class="cw-admin" data-admin-panel><p class="cw-admin-kicker">CrewWard · Private pilot</p><h1 data-admin-heading>Sign in to CrewWard</h1>
   <p data-admin-help>Enter the administrator password set for this site in Midas.</p>
   <form data-admin-form>
     <label for="cw-admin-code">Administrator password</label>
@@ -9,6 +9,7 @@ export function adminContent(home) {
   <p data-admin-status role="status" aria-live="polite">Sign-in is not available. The site owner must configure it in Midas on the published site.</p>
   <button type="button" data-admin-end hidden>End this session</button>
   <section class="cw-desk" data-private-desk hidden aria-label="CrewWard operations desk"></section>
+  <div data-admin-agent-home hidden>
   <section data-mailbox aria-labelledby="cw-mailbox" hidden>
     <h2 id="cw-mailbox">Ask Codex Manager</h2>
     <p data-mailbox-status role="status" aria-live="polite"></p>
@@ -35,5 +36,6 @@ export function adminContent(home) {
       <button type="button" data-mailbox-cancel>Cancel</button>
     </form>
   </section>
+  </div>
   <p><a data-admin-back href="${home}">Back to the public preview</a></p></main>`;
 }

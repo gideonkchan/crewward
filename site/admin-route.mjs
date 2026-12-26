@@ -15,7 +15,7 @@ const message = {
   unavailable: 'Could not reach Midas sign-in. Try again shortly.',
 };
 
-export function mountAdminEntry(doc, page, check = checkAdminCode, {connectMailbox} = {}) {
+export function mountAdminEntry(doc, page, check = checkAdminCode, {connectMailbox,mountDesk=mountPrivateDesk} = {}) {
   if (!isAdminPath(page.pathname)) return false;
   const entry = doc.getElementById('cw-admin-entry');
   if (entry) {
@@ -32,23 +32,41 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {connectMailb
   const end = panel.querySelector('[data-admin-end]');
   const status = panel.querySelector('[data-admin-status]');
   const desk = panel.querySelector('[data-private-desk]');
+  const heading = panel.querySelector('[data-admin-heading]');
+  const help = panel.querySelector('[data-admin-help]');
+  const agentHome = panel.querySelector('[data-admin-agent-home]');
+  const mailboxNode = panel.querySelector('[data-mailbox]');
   const meta = doc.querySelectorAll('meta[name="midas-site-data"]');
   const endpoint = meta.length === 1 ? meta[0].getAttribute('content') : null;
   if (!staffSessionUrl(endpoint)) return true;
   // The reviewed server verifies the current administrator bearer, exact site
   // and current owner on every operation. No second confirmation or window.
   // This presentation does not grant access when the server refuses it.
-  const mailbox = typeof connectMailbox === 'function'
+  const mailbox = desk && agentHome && mailboxNode && typeof connectMailbox === 'function'
     ? mountMailboxView(panel, doc, connectMailbox, {onExpiry:expire,onAccessLost:expireAccess}) : null;
   const signInOnly = 'Midas accepted your administrator sign-in. Live agent connections are not set up yet.';
   let busy = false, timer, generation = 0, deadline = 0, disposeDesk;
+  function setSignedInHeading(signedIn) {
+    if (heading) heading.textContent = signedIn ? 'CrewWard workspace' : 'Sign in to CrewWard';
+    if (help) help.hidden = signedIn;
+    doc.title = signedIn ? 'CrewWard | Workspace' : 'CrewWard | Sign in';
+  }
+  function parkMailbox() {
+    if (agentHome && mailboxNode) {
+      agentHome.hidden = true;
+      mailboxNode.hidden = true;
+      if (mailboxNode.parentNode !== agentHome) agentHome.append(mailboxNode);
+    }
+  }
   function reset(text) {
     generation++;
     busy = false;
     mailbox?.end();
+    parkMailbox();
     forgetMidasStaff();
     deadline = 0;
     clearTimeout(timer);
+    setSignedInHeading(false);
     try { disposeDesk?.(); } finally {
       if (desk) { desk.replaceChildren(); desk.hidden = true; }
     }
@@ -60,7 +78,8 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {connectMailb
     end.hidden = true;
     status.textContent = text;
   }
-  end.addEventListener('click', () => { reset('Signed out of this page.'); code.focus(); });
+  const endSession = () => { reset('Signed out of this page.'); code.focus(); };
+  end.addEventListener('click', endSession);
   function expire() {
     reset('This administrator sign-in expired. Enter your password again.');
     if (!doc.hidden) code.focus();
@@ -102,7 +121,8 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {connectMailb
       return;
     }
     form.hidden = true;
-    end.hidden = false;
+    end.hidden = Boolean(desk);
+    setSignedInHeading(true);
     status.textContent = signInOnly;
     const adminLifetime = Math.min(answer.expiresInSeconds, 1800) * 1000;
     deadline = Date.now() + adminLifetime;
@@ -111,9 +131,11 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {connectMailb
       try {
         desk.hidden = false;
         panel.classList?.add('cw-signed-in');
-        disposeDesk = mountPrivateDesk(desk,doc,{canUseSession:()=>ticket===generation&&deadline>0&&Date.now()<deadline});
+        const agentPanels = mailbox && typeof candidate === 'string' && candidate
+          ? Object.freeze([Object.freeze({id:'codex-manager',label:'Codex Manager',content:mailboxNode})]) : Object.freeze([]);
+        disposeDesk = mountDesk(desk,doc,{canUseSession:()=>ticket===generation&&deadline>0&&Date.now()<deadline,
+          agentPanels,onEndSession:()=>{if(ticket===generation&&deadline>0)endSession();}});
       } catch {
-        desk.replaceChildren();
         reset('The operations desk could not open. Sign in to retry.');
         code.focus();
         return;
@@ -134,7 +156,7 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {connectMailb
       if (ticket !== generation || !deadline) return;
       if (Date.now() >= deadline) return expire();
       if (status.textContent.endsWith('Checking the inbox…'))
-        status.textContent = 'Midas accepted your administrator sign-in. See the inbox below for its current connection status.';
+        status.textContent = 'Midas accepted your administrator sign-in. Open Talk to an agent to view the inbox.';
     }
     candidate=undefined;
   });

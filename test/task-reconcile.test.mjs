@@ -146,7 +146,7 @@ test('actual signed-in desk applies only reviewed updates, retires prior local a
  // Rerender after each status write, so ensure the second task's current control was used.
  const second=cards().find(c=>c.textContent.includes('Task ID: issue-2'));
  find(second,'name','work-status').value='in-progress';btn(second,'Record status').dispatch('click');
- btn(d,'Owner overview').dispatch('click');assert.match(d.textContent,/In progress \(operator-reported\): 2/);
+ btn(d,'Overview').dispatch('click');assert.match(d.textContent,/In progress \(operator-reported\): 2/);
  btn(d,'Work inbox').dispatch('click');
  paste(d,row(1,{status:'waiting',nextAction:'Await owner'})+'\n'+row(2));review(d);
  assert.equal(confirm(d).disabled,false);assert.match(cards()[0].textContent,/In progress/);

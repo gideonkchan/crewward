@@ -75,7 +75,7 @@ test('actual signed-in work list combines search, due window and state; overview
  due.value='overdue';apply();assert.equal(cards().length,1);assert.match(cards()[0].textContent,/Alpha task/);
  const status=walk(d).find(n=>n.tag==='select'&&n['aria-describedby']==='cw-desk-completion-evidence-count');
  status.value='open';status.dispatch('change');assert.equal(cards().length,0);assert.match(d.textContent,/No tasks match the current filters/);
- btn(d,'Owner overview').dispatch('click');btn(d,'Open task: Beta task').dispatch('click');assert.equal(cards().length,3);assert.equal(q.value,'');assert.equal(due.value,'any');assert.equal(status.value,'all');
+ btn(d,'Overview').dispatch('click');btn(d,'Open task: Beta task').dispatch('click');assert.equal(cards().length,3);assert.equal(q.value,'');assert.equal(due.value,'any');assert.equal(status.value,'all');
  assert.equal(find(d,'textContent','Beta task').focused,true);
  q.value='secret query';apply();f.nodes.end.dispatch('click');assert.equal(q.value,'');assert.equal(d.children.length,0);
 });

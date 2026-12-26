@@ -157,7 +157,7 @@ test('signed-in export scope ignores visible filter, omits pending handoff, and 
  prepare(d).dispatch('click');
  assert.match(output(d).value,/issue-1/);assert.match(output(d).value,/issue-2/);assert.doesNotMatch(output(d).value,/issue-3|Backup/);
  assert.match(d.textContent,/Pending handoffs: 1/);
- btn(d,'Owner overview').dispatch('click');assert.equal(output(d).value,'');
+ btn(d,'Overview').dispatch('click');assert.equal(output(d).value,'');
  btn(d,'Work inbox').dispatch('click');scope(d).value='waiting';scope(d).dispatch('change');prepare(d).dispatch('click');
  assert.match(output(d).value,/issue-2/);assert.doesNotMatch(output(d).value,/issue-1/);
  const retained=output(d);f.nodes.end.dispatch('click');assert.equal(retained.value,'');assert.equal(d.children.length,0);

@@ -25,7 +25,7 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 .cw-admin :disabled {opacity:.55}
 .cw-admin a {color:#9af7e8}
 .cw-admin :focus-visible {outline:3px solid #f6d895;outline-offset:4px}
-.cw-admin.cw-signed-in {width:min(calc(100% - 1rem),64rem);margin:clamp(.5rem,5vh,2rem) auto}
+.cw-admin.cw-signed-in {width:min(calc(100% - 1rem),78rem);margin:clamp(.5rem,5vh,2rem) auto}
 .cw-desk {margin-top:1.25rem;min-width:0;overflow-wrap:anywhere}
 .cw-desk nav,.cw-desk [role="status"],.cw-desk form,.cw-desk .cw-desk-card {margin-block:.8rem}
 .cw-desk nav {display:flex;flex-wrap:wrap;gap:.5rem}
@@ -155,3 +155,26 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 .cw-task-finder label{display:grid;gap:6px;min-inline-size:0;}
 .cw-task-finder :is(input,select){width:100%;min-inline-size:0;max-width:38rem;}
 .cw-task-finder-actions{display:flex;flex-wrap:wrap;gap:12px;}
+
+/* Signed-in workspace navigation: one desktop sidebar, one mobile disclosure. */
+.cw-desk-shell {display:grid;grid-template-columns:minmax(10rem,15rem) minmax(0,1fr);gap:clamp(12px,2vw,24px);align-items:start;min-inline-size:0}
+.cw-desk-sidebar {min-inline-size:0;position:sticky;top:1rem;max-block-size:calc(100vh - 2rem);overflow:auto;align-self:start;padding:8px}
+.cw-desk-sidebar h2 {font-size:1.15rem;margin:0 0 .5rem}
+.cw-desk .cw-desk-menu {margin:0;min-inline-size:0}
+.cw-desk .cw-desk-menu-title {display:none}
+.cw-desk .cw-desk-sidebar nav {display:grid;gap:6px;margin:0;min-inline-size:0}
+.cw-desk .cw-desk-sidebar button {box-sizing:border-box;display:block;width:100%;min-height:44px;min-inline-size:0;margin:0;text-align:start;overflow-wrap:anywhere}
+.cw-desk .cw-desk-sidebar button[aria-current="page"] {background:#9af7e8;color:#0d1727;font-weight:700}
+.cw-desk .cw-desk-agent-menu {border:1px solid #405572;border-radius:.5rem;padding:0 .4rem;margin:0;min-inline-size:0}
+.cw-desk .cw-desk-agent-menu summary {overflow-wrap:anywhere;min-block-size:44px}
+.cw-desk .cw-desk-agent-menu button {margin-block:6px}
+.cw-desk-main {min-inline-size:0;overflow-wrap:anywhere}
+.cw-desk-main > section {min-inline-size:0;scroll-margin-block-start:12px}
+[data-admin-agent-home][hidden], .cw-desk-main > section[hidden] {display:none !important}
+@media(max-width:700px){
+  .cw-desk-shell {display:block}
+  .cw-desk-sidebar {position:static;max-block-size:none;overflow:visible;padding:0;margin-block-end:12px}
+  .cw-desk-sidebar h2 {display:none}
+  .cw-desk .cw-desk-menu-title {display:list-item;border:1px solid #7599b5;border-radius:.5rem;padding:0 .6rem;min-block-size:44px}
+  .cw-desk .cw-desk-menu[open] nav {padding:8px 4px 4px}
+}
