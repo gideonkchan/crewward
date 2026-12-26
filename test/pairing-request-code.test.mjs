@@ -183,72 +183,29 @@ test('required bearer digest failure still stops pairing before begin',async()=>
  assert.equal(began,0);assert.equal(popupClosed,1);assert.deepEqual(events,[[undefined,undefined]]);
 });
 
-function entryFixture(){
+
+test('protected page no longer renders the legacy second-step controls',()=>{
+ const markup=adminContent('/');
+ assert.doesNotMatch(markup,/data-admin-pair|data-admin-request-code|Connect Codex Manager|Re-confirm owner access/);
+ assert.match(markup,/data-admin-code/);
+ assert.match(markup,/data-mailbox/);
+ assert.match(markup,/Anyone with this site's administrator password/);
+});
+
+test('current page never invokes obsolete pairing callbacks even when supplied',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:NOW});
  const control=()=>({handlers:{},hidden:true,textContent:'',focus:noop,addEventListener(k,v){this.handlers[k]=v;}});
- const admin=Object.fromEntries(['back','form','code','submit','end','status','pair','pair-cancel','request-code','pair-status'].map(k=>[k,control()]));
+ const admin=Object.fromEntries(['back','form','code','submit','end','status'].map(k=>[k,control()]));
  const ui=Object.fromEntries(['status','exchange','question','answer','sent','replied','refresh','form','input','send','clear','confirm','cancel'].map(k=>[k,control()]));
  const area={hidden:true,querySelector:s=>ui[s.slice(14,-1)]};
  const panel={querySelector:s=>s==='[data-mailbox]'?area:admin[s.slice(12,-1)]};
- const doc={hidden:true,handlers:{},defaultView:control(),getElementById:()=>null,querySelector:()=>panel,querySelectorAll:()=>[{getAttribute:()=>META}],addEventListener(k,v){this.handlers[k]=v;}};
- const attempts=[],inbox=deferred();
- mountAdminEntry(doc,new URL('https://fixture.invalid/admin'),async(_m,_p,_s,receive)=>{receive(BEARER);return {kind:'accepted',expiresInSeconds:300};},
-   {pairOwner(config){const latch=deferred();attempts.push({...config,...latch});return latch.promise;},
-    connectMailbox(){return {read:()=>inbox.promise,end:noop};}});
- return {doc,admin,attempts,inbox,area,async login(){admin.code.value='synthetic';await admin.form.handlers.submit({preventDefault(){}});},start(){return admin.pair.handlers.click();}};
-}
-const emptyTag=({admin})=>{assert.equal(admin['request-code'].hidden,true);assert.equal(admin['request-code'].textContent,'');};
-
-test('entry lifecycle: hidden at sign-in, stale callback blocked by cancel/new/signout, success clears before inbox read',async t=>{
- t.mock.timers.enable({apis:['Date','setTimeout'],now:NOW});
- const f=entryFixture();emptyTag(f);await f.login();emptyTag(f);
- const p1=f.start();f.attempts[0].onRequestCode('59FFA9',NOW+120_000);
- assert.match(f.admin['request-code'].textContent,/Request code: 59FFA9/);assert.equal(f.admin['request-code'].hidden,false);
- f.admin['pair-cancel'].handlers.click();emptyTag(f);
- const p2=f.start();f.attempts[1].onRequestCode('AAAAAA',NOW+120_000);
- f.attempts[0].onRequestCode('BBBBBB',NOW+120_000);assert.match(f.admin['request-code'].textContent,/AAAAAA/);
- f.attempts[0].resolve({proof:'old.proof',expiresAt:NOW+10_000});await p1;
- assert.match(f.admin['request-code'].textContent,/AAAAAA/);
- f.attempts[1].resolve({proof:'new.proof',expiresAt:NOW+10_000});await tick();emptyTag(f);
- f.attempts[1].onRequestCode('CCCCCC',NOW+120_000);emptyTag(f);
- f.inbox.resolve({kind:'ready',data:{state:'empty'}});await p2;emptyTag(f);
- t.mock.timers.tick(10_000);
- const p3=f.start();f.attempts[2].onRequestCode('DDDDDD',Date.now()+120_000);
- assert.match(f.admin['request-code'].textContent,/DDDDDD/);
- f.admin.end.handlers.click();emptyTag(f);
- f.attempts[2].onRequestCode('EEEEEE',Date.now()+120_000);
- f.attempts[2].resolve({proof:'third.proof',expiresAt:Date.now()+10_000});await p3;emptyTag(f);
-});
-
-test('entry lifecycle: malformed callback and expired visibility are cleared, pagehide scrubs, no markup interpolation',async t=>{
- t.mock.timers.enable({apis:['Date','setTimeout'],now:NOW});
- const f=entryFixture();await f.login();
- const p=f.start(),cfg=f.attempts[0];
- cfg.onRequestCode('<script>',NOW+100);emptyTag(f);
- cfg.onRequestCode('59FFA9',NOW+120_001);emptyTag(f);
- cfg.onRequestCode('59FFA9',NOW+100);assert.equal(f.admin['request-code'].hidden,false);
- t.mock.timers.tick(100);f.doc.hidden=false;f.doc.handlers.visibilitychange();emptyTag(f);
- cfg.onRequestCode('59FFA9',NOW+100);emptyTag(f);
- cfg.onRequestCode('AAAAAA',NOW+120_000);assert.equal(f.admin['request-code'].hidden,false);
- f.doc.defaultView.handlers.pagehide();emptyTag(f);
- cfg.resolve({proof:'late.proof',expiresAt:NOW+10_000});await p;emptyTag(f);
- assert.match(adminContent('/'),/<p data-admin-request-code role="status" aria-live="polite" hidden><\/p>/);
-});
-
-test('failed popup connection leaves a visible adjacent receipt, and reset clears it',async t=>{
- t.mock.timers.enable({apis:['Date','setTimeout'],now:NOW});
- const f=entryFixture();await f.login();
- assert.equal(f.admin['pair-status'].hidden,true);
- const p=f.start();
- assert.match(f.admin['pair-status'].textContent,/Confirm workspace owner access/);
- assert.equal(f.admin['pair-status'].hidden,false);
- f.attempts[0].reject(new PairingAccessError('disabled'));
- await p;
- assert.equal(f.admin['pair-status'].hidden,false);
- assert.match(f.admin['pair-status'].textContent,/not configured yet/);
- assert.match(f.admin['pair-status'].textContent,/No question was sent/);
- assert.equal(f.area.hidden,true);
- f.admin.end.handlers.click();
- assert.equal(f.admin['pair-status'].hidden,true);
- assert.equal(f.admin['pair-status'].textContent,'');
- assert.match(adminContent('/'),/<p data-admin-pair-status hidden><\/p>/);
+ const doc={hidden:true,getElementById:()=>null,querySelector:()=>panel,querySelectorAll:()=>[{getAttribute:()=>META}]};
+ let reads=0;const latch=deferred();
+ mountAdminEntry(doc,new URL('https://crewward-c4ba92.midaslab.app/admin'),async(_m,_p,_s,receive)=>{
+   receive(BEARER);return {kind:'accepted',expiresInSeconds:300};
+ },{pairOwner(){assert.fail('Obsolete pairing callback invoked');},connectMailbox(){return {read:()=>{reads++;return latch.promise;},end:noop};}});
+ admin.code.value='synthetic';const pending=admin.form.handlers.submit({preventDefault(){}});await tick();
+ assert.equal(reads,1);admin.end.handlers.click();
+ latch.resolve({kind:'ready',data:{state:'empty'}});await pending;
+ assert.equal(area.hidden,true);assert.equal(admin.form.hidden,false);
 });

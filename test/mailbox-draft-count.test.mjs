@@ -73,7 +73,7 @@ test('signed-in mailbox field keeps both count and privacy guidance accessible w
   const html = adminContent('/');
   assert.match(html, /maxlength="600"[^>]*aria-describedby="cw-mailbox-count cw-mailbox-privacy"/);
   assert.match(html, /<p id="cw-mailbox-count" data-mailbox-count>0 of 600 characters used<\/p>/);
-  assert.match(html, /id="cw-mailbox-privacy">Do not include passwords/);
+  assert.match(html, /id="cw-mailbox-privacy">Anyone with this site's administrator password can read and ask in this inbox\. Do not include passwords/);
 });
 
 test('typing updates the native-length count, does not submit and is cleared on sign-out', async () => {

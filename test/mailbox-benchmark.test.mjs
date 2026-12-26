@@ -8,7 +8,7 @@ test('offline transport trace measures real client behavior, not modeled quota',
     t.mock.timers.tick(ms);
     await new Promise(resolve=>setImmediate(resolve));
   });
-  assert.deepEqual(report.crewWard.transport,{adminSignIn:1,ownerPairingFixture:1,mailboxRead:7,mailboxPost:2,mailboxClear:2});
+  assert.deepEqual(report.crewWard.transport,{adminSignIn:1,ownerPairingFixture:0,mailboxRead:7,mailboxPost:2,mailboxClear:2});
   assert.equal(report.crewWard.mailboxHttpRequests,11);
   assert.equal(report.crewWard.actualModelInvocations,0);
   assert.equal(report.crewWard.actualQuotaDelta,null);
@@ -20,7 +20,7 @@ test('offline transport trace measures real client behavior, not modeled quota',
   assert.deepEqual(report.safety.deliberateRetry,{automaticPosts:0,totalPosts:2,
     matchingIdempotencyTuple:true,fixtureAcceptedUniqueAsks:1});
   assert.deepEqual(report.safety.lostAcknowledgement,{additionalPosts:0,fixtureAcceptedUniqueAsks:1,questionHidden:true});
-  assert.deepEqual(report.safety.localExpiry,{additionalRequests:0,signInShown:false,reconfirmShown:true,privateViewHidden:true});
+  assert.deepEqual(report.safety.localExpiry,{additionalRequests:0,signInShown:true,reconfirmShown:false,privateViewHidden:true});
   assert.doesNotMatch(JSON.stringify(report),/synthetic\.fixture|benchmark-receipt|Synthetic first question|Synthetic reply/);
 });
 

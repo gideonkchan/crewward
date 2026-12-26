@@ -1,4 +1,4 @@
-import {rememberMidasStaff, trustedStaffSessionUrl} from './midas-build-policy.mjs';
+import {rememberMidasStaff, trustedStaffSessionUrl, beginMidasStaffCheck} from './midas-build-policy.mjs';
 
 export const staffSessionUrl = trustedStaffSessionUrl;
 
@@ -6,6 +6,7 @@ export async function checkAdminCode(meta, code, send = globalThis.fetch, receiv
   const url = staffSessionUrl(meta);
   if (!url) return {kind:'unavailable'};
   if (typeof code !== 'string' || !code) return {kind:'rejected'};
+  const epoch = typeof receiveSession === 'function' ? beginMidasStaffCheck() : undefined;
   try {
     const result = await send(url,{
       method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code}),
@@ -22,7 +23,7 @@ export async function checkAdminCode(meta, code, send = globalThis.fetch, receiv
     // in memory for the server-authorized mailbox; callers without it discard the bearer.
     const expiresInSeconds = Math.min(received.expiresInSeconds,1800);
     if (typeof receiveSession === 'function') {
-      if (!(await rememberMidasStaff(meta,received.token,expiresInSeconds))) return {kind:'unavailable'};
+      if (!(await rememberMidasStaff(meta,received.token,expiresInSeconds,epoch))) return {kind:'unavailable'};
       receiveSession(received.token);
     }
     return {kind:'accepted',expiresInSeconds};

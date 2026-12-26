@@ -9,10 +9,6 @@ export function adminContent(home) {
   <p data-admin-status role="status" aria-live="polite">Sign-in is not available. The site owner must configure it in Midas on the published site.</p>
   <button type="button" data-admin-end hidden>End this session</button>
   <section class="cw-desk" data-private-desk hidden aria-label="CrewWard operations desk"></section>
-  <div class="cw-owner-pair-actions"><button type="button" data-admin-pair hidden>Connect Codex Manager</button>
-  <button type="button" data-admin-pair-cancel hidden>Cancel owner confirmation</button></div>
-  <p data-admin-pair-status hidden></p>
-  <p data-admin-request-code role="status" aria-live="polite" hidden></p>
   <section data-mailbox aria-labelledby="cw-mailbox" hidden>
     <h2 id="cw-mailbox">Ask Codex Manager</h2>
     <p data-mailbox-status role="status" aria-live="polite"></p>
@@ -28,7 +24,7 @@ export function adminContent(home) {
       <label for="cw-mailbox-input">Your question</label>
       <textarea id="cw-mailbox-input" data-mailbox-input required maxlength="600" rows="4" aria-describedby="cw-mailbox-count cw-mailbox-privacy"></textarea>
       <p id="cw-mailbox-count" data-mailbox-count>0 of 600 characters used</p>
-      <p id="cw-mailbox-privacy">Do not include passwords, keys, or sensitive client details.</p>
+      <p id="cw-mailbox-privacy">Anyone with this site's administrator password can read and ask in this inbox. Do not include passwords, keys, or sensitive client details.</p>
       <button type="submit" data-mailbox-send>Send question</button>
     </form>
     <button type="button" data-mailbox-refresh>Check for a reply</button>

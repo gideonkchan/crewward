@@ -33,7 +33,9 @@ export function trustedStaffSessionUrl(meta) {
   return build.origin === PRODUCTION && meta.startsWith(PRODUCTION+'/') && EXACT_SITE_DATA.test(path) ? meta+'/session' : null;
 }
 
-let currentStaff, currentPair;
+let currentStaff, currentPair, staffEpoch = 0;
+export function forgetMidasStaff() {staffEpoch++;currentStaff=currentPair=undefined;}
+export function beginMidasStaffCheck() {forgetMidasStaff();return staffEpoch;}
 async function digest(token) {
   if (typeof token !== 'string' || !token || !globalThis.crypto?.subtle) return;
   const value=await globalThis.crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));
@@ -41,10 +43,10 @@ async function digest(token) {
 }
 
 // Instance-local provenance for both issuers. Retain only transient digests, not credentials.
-export async function rememberMidasStaff(endpoint,bearer,expiresInSeconds) {
-  if (!trustedStaffSessionUrl(endpoint)) return false;
+export async function rememberMidasStaff(endpoint,bearer,expiresInSeconds,epoch=beginMidasStaffCheck()) {
+  if (!trustedStaffSessionUrl(endpoint) || epoch !== staffEpoch) return false;
   const fingerprint=await digest(bearer);
-  if (!fingerprint) return false;
+  if (!fingerprint || epoch !== staffEpoch) return false;
   currentStaff={endpoint,fingerprint,expiresAt:Date.now()+expiresInSeconds*1000};
   currentPair=undefined;
   return true;

@@ -54,7 +54,7 @@ async function limitedJson(res) {
 }
 
 // In-memory session only. Redirects, other API origins, and absent server authorization fail closed.
-export function createMailboxSession(meta, initialBearer, initialOwnerProof, send = globalThis.fetch) {
+function createSession(meta, initialBearer, initialOwnerProof, send, needsProof) {
   const url = mailboxUrl(meta);
   let bearer = typeof initialBearer === 'string' && TOKEN.test(initialBearer) ? initialBearer : null;
   let ownerProof = typeof initialOwnerProof === 'string' && TOKEN.test(initialOwnerProof) ? initialOwnerProof : null;
@@ -62,14 +62,14 @@ export function createMailboxSession(meta, initialBearer, initialOwnerProof, sen
   let active;
   const end = () => {bearer = ownerProof = null; active?.abort();};
   async function request(body) {
-    if (!url || !bearer || !ownerProof) return rejected('disabled');
+    if (!url || !bearer || (needsProof && !ownerProof)) return rejected('disabled');
     if (active) return rejected('busy');
     const ctrl = active = new AbortController();
     const timeout = setTimeout(() => ctrl.abort(), 7000);
     try {
       const res = await send(url,{
         method:body ? 'POST' : 'GET',
-        headers:{authorization:'Bearer ' + bearer,'X-CrewWard-Owner-Proof':ownerProof,...(body ? {'content-type':'application/json'} : {})},
+        headers:{authorization:'Bearer ' + bearer,...(needsProof ? {'X-CrewWard-Owner-Proof':ownerProof} : {}),...(body ? {'content-type':'application/json'} : {})},
         ...(body ? {body:JSON.stringify(body)} : {}),
         signal:ctrl.signal,
         credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
@@ -111,4 +111,14 @@ export function createMailboxSession(meta, initialBearer, initialOwnerProof, sen
       ? request({action:'clear',receipt}) : Promise.resolve(rejected('invalid')),
     end,
   };
+}
+
+ // Legacy pairing prototype remains separately testable, not used by the page.
+export function createMailboxSession(meta,bearer,ownerProof,send=globalThis.fetch) {
+  return createSession(meta,bearer,ownerProof,send,true);
+}
+// Password-only pilot backend still verifies the exact site's current admin
+// bearer and authorized project on every request. Never attach an owner proof.
+export function createAdminMailboxSession(meta,bearer,send=globalThis.fetch) {
+  return createSession(meta,bearer,undefined,send,false);
 }

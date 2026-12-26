@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createMailboxSession,mailboxState,mailboxUrl} from '../site/midas-mailbox.mjs';
+import {createMailboxSession,createAdminMailboxSession,mailboxState,mailboxUrl} from '../site/midas-mailbox.mjs';
 import {mountAdminEntry} from '../site/admin-route.mjs';
 import {mountMailboxView} from '../site/mailbox-view.mjs';
 
@@ -119,7 +119,7 @@ function fixture() {
   return {doc,panel,area,ui:clearControl,admin};
 }
 
-test('admin password acceptance alone never opens or even checks a mailbox', async () => {
+test('admin password without configured adapter never opens or checks a mailbox', async () => {
   const {doc,area,admin}=fixture();
   let attempts=0;
   const check=async (_meta,_code,_fetch,receive)=>{
@@ -136,38 +136,17 @@ test('admin password acceptance alone never opens or even checks a mailbox', asy
   admin.end.handlers.click();
 });
 
-test('missing separate owner proof preserves password-only behavior; 404 is disabled even with both inputs', async () => {
-  const {doc,area,ui,admin}=fixture();
-  const check=async (_meta,_code,_fetch,receive)=>{
-    receive(STAFF);
-    return {kind:'accepted',expiresInSeconds:30};
-  };
-  let reads=0;
-  let proof=null;
-  mountAdminEntry(doc,new URL('https://crew.example/admin'),check,{
-    pairOwner:async()=>proof && {proof,expiresAt:Date.now()+25000},
-    connectMailbox:(m,t,o)=>createMailboxSession(m,t,o,async()=>{reads++;return denied(404);}),
-  });
-  admin.code.value='synthetic-password';
-  await admin.form.handlers.submit(event);
-  assert.equal(reads,0);
-  await admin.pair.handlers.click();
-  assert.equal(reads,0);
-  assert.equal(area.hidden,true);
-  admin.end.handlers.click();
-  proof=OWNER;
-  admin.code.value='synthetic-password';
-  await admin.form.handlers.submit(event);
-  assert.equal(reads,0);
-  await admin.pair.handlers.click();
-  assert.equal(reads,1);
-  assert.match(ui.status.textContent,/not set up yet/);
-  assert.equal(ui.form.hidden,true);
-  assert.equal(ui.exchange.hidden,true);
-  admin.end.handlers.click();
-  assert.equal(area.hidden,true);
+test('accepted password automatically checks enabled mailbox; 404 disables it', async () => {
+ const {doc,area,ui,admin}=fixture();let reads=0;
+ mountAdminEntry(doc,new URL('https://crew.example/admin'),async (_m,_p,_f,receive)=>{receive(STAFF);return {kind:'accepted',expiresInSeconds:30};},{
+   connectMailbox:(m,t)=>createAdminMailboxSession(m,t,async (_url,opts)=>{reads++;assert.equal(Object.hasOwn(opts.headers,'X-CrewWard-Owner-Proof'),false);return denied(404);}),
+ });
+ admin.code.value='synthetic-password';await admin.form.handlers.submit(event);
+ assert.equal(reads,1);assert.match(ui.status.textContent,/not set up yet/);assert.equal(ui.form.hidden,true);assert.equal(ui.exchange.hidden,true);
+ ui.refresh.handlers.click();await new Promise(r=>setImmediate(r));assert.equal(reads,1);
+ admin.end.handlers.click();assert.equal(area.hidden,true);
 });
-
+ 
 test('authorized view renders exact reply as data, clears only after explicit confirmation, erases content on revocation', async () => {
   const {doc,panel,area,ui}=fixture();
   const responses=[ok(empty),ok(waiting),ok(answered),ok(empty),ok(answered),denied(403)];
@@ -398,28 +377,16 @@ test('hiding cancels the pending timer; returning immediately rechecks access wi
   inbox.end();
 });
 
-test('late owner confirmation after sign-out cannot connect or expose the inbox', async () => {
-  const {doc,area,admin}=fixture();
-  let finish, signal, connections=0;
-  mountAdminEntry(doc,new URL('https://crew.example/admin'),async (_meta,_code,_fetch,receive)=>{
-    receive(STAFF);
-    return {kind:'accepted',expiresInSeconds:30};
-  },{
-    pairOwner: args => {signal=args.signal; return new Promise(resolve=>{finish=resolve;});},
-    connectMailbox:()=>{connections++; assert.fail('Must not connect after sign-out');},
-  });
-  admin.code.value='synthetic-password';
-  await admin.form.handlers.submit(event);
-  const waiting=admin.pair.handlers.click();
-  admin.end.handlers.click();
-  assert.equal(signal.aborted,true);
-  finish({proof:OWNER,expiresAt:Date.now()+25000});
-  await waiting;
-  assert.equal(connections,0);
-  assert.equal(area.hidden,true);
-  assert.equal(admin.pair.hidden,true);
+test('late admin receipt after sign-out cannot connect or expose inbox', async () => {
+ const {doc,area,admin}=fixture();let finish,connections=0;
+ mountAdminEntry(doc,new URL('https://crew.example/admin'),(_m,_p,_f,receive)=>new Promise(resolve=>{finish=()=>{receive(STAFF);resolve({kind:'accepted',expiresInSeconds:30});};}),{
+   connectMailbox:()=>{connections++;assert.fail('Must not connect after sign-out');},
+ });
+ admin.code.value='synthetic-password';const pending=admin.form.handlers.submit(event);
+ admin.end.handlers.click();finish();await pending;
+ assert.equal(connections,0);assert.equal(area.hidden,true);
 });
-
+ 
 test('the signed-in page serves two separate synthetic exchanges and clears them on sign-out', async () => {
   const {doc,area,ui,admin}=fixture();
   const secondQuestion='Second fixture question';
@@ -433,16 +400,13 @@ test('the signed-in page serves two separate synthetic exchanges and clears them
     receive(STAFF);
     return {kind:'accepted',expiresInSeconds:30};
   },{
-    pairOwner:async ({endpoint,bearer})=>{assert.equal(endpoint,META); assert.equal(bearer,STAFF); return {proof:OWNER,expiresAt:Date.now()+25000};},
-    connectMailbox:(m,t,o)=>createMailboxSession(m,t,o,async (_url,opts)=>{
+    connectMailbox:(m,t)=>createAdminMailboxSession(m,t,async (_url,opts)=>{
       if(opts.body) sends.push(JSON.parse(opts.body));
       return responses.shift();
     }),
   });
   admin.code.value='synthetic-password';
   await admin.form.handlers.submit(event);
-  assert.equal(area.hidden,true);
-  await admin.pair.handlers.click();
   assert.equal(area.hidden,false);
   ui.input.value=Q;
   await ui.form.handlers.submit(event);
@@ -468,7 +432,7 @@ test('the signed-in page serves two separate synthetic exchanges and clears them
   assert.equal(ui.question.textContent,'');
 });
 
-test('the answered view disappears on owner-proof expiry without waiting for admin expiry',async t=>{
+test('the answered view remains after two minutes and disappears at admin expiry',async t=>{
   t.mock.timers.enable({apis:['Date','setTimeout'],now: new Date('2026-12-18T22:00:00Z')});
   const {doc,area,ui,admin}=fixture();
   let reads=0;
@@ -476,20 +440,19 @@ test('the answered view disappears on owner-proof expiry without waiting for adm
     receive(STAFF);
     return {kind:'accepted',expiresInSeconds:300};
   },{
-    pairOwner:async()=>({proof:OWNER,expiresAt:Date.now()+10_000}),
-    connectMailbox:(m,t,o)=>createMailboxSession(m,t,o,async()=>{reads++; return ok(answered);}),
+    connectMailbox:(m,t)=>createAdminMailboxSession(m,t,async()=>{reads++; return ok(answered);}),
   });
   admin.code.value='synthetic-password';
   await admin.form.handlers.submit(event);
-  await admin.pair.handlers.click();
   assert.equal(ui.answer.textContent,R);
-  t.mock.timers.tick(10_000);
+  t.mock.timers.tick(120_000);
   assert.equal(reads,1);
+  assert.equal(area.hidden,false);
+  t.mock.timers.tick(180_000);
   assert.equal(area.hidden,true);
   assert.equal(ui.answer.textContent,'');
   assert.equal(ui.question.textContent,'');
-  assert.equal(admin.form.hidden,true);
-  assert.equal(admin.pair.hidden,false);
+  assert.equal(admin.form.hidden,false);
 });
 
 test('an answered view is revalidated and clears if its owner proof is revoked',async t=>{
