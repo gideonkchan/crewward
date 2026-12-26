@@ -11,6 +11,7 @@ export function adminContent(home) {
   <section class="cw-desk" data-private-desk hidden aria-label="CrewWard operations desk"></section>
   <div class="cw-owner-pair-actions"><button type="button" data-admin-pair hidden>Connect Codex Manager</button>
   <button type="button" data-admin-pair-cancel hidden>Cancel owner confirmation</button></div>
+  <p data-admin-pair-status hidden></p>
   <p data-admin-request-code role="status" aria-live="polite" hidden></p>
   <section data-mailbox aria-labelledby="cw-mailbox" hidden>
     <h2 id="cw-mailbox">Ask Codex Manager</h2>

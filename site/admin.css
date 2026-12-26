@@ -21,6 +21,7 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 .cw-admin button {color:#0d1727;background:#9af7e8;font-weight:700}
 .cw-owner-pair-actions {display:flex;gap:16px;flex-wrap:wrap;min-inline-size:0}
 .cw-owner-pair-actions button {max-width:100%;white-space:normal}
+.cw-admin [data-admin-pair-status]:not([hidden]) {margin:.65rem 0;padding:.65rem .8rem;border:1px solid #7599b5;border-radius:.5rem;overflow-wrap:anywhere}
 .cw-admin :disabled {opacity:.55}
 .cw-admin a {color:#9af7e8}
 .cw-admin :focus-visible {outline:3px solid #f6d895;outline-offset:4px}

@@ -5,7 +5,7 @@ import {adminContent} from '../site/admin.mjs';
 import {mountAdminEntry} from '../site/admin-route.mjs';
 import {checkAdminCode} from '../site/midas-admin.mjs';
 import {buildOwnerMailboxAdapters} from '../site/midas-owner-wiring.mjs';
-import {pairingRequestCode,prototypePairOwner,channelPrefix} from '../site/owner-pairing-prototype.mjs';
+import {pairingRequestCode,prototypePairOwner,channelPrefix,PairingAccessError} from '../site/owner-pairing-prototype.mjs';
 
 const NONCE='0123456789abcdef'.repeat(4);
 const ORIGIN='https://www.midasapp.ai';
@@ -185,7 +185,7 @@ test('required bearer digest failure still stops pairing before begin',async()=>
 
 function entryFixture(){
  const control=()=>({handlers:{},hidden:true,textContent:'',focus:noop,addEventListener(k,v){this.handlers[k]=v;}});
- const admin=Object.fromEntries(['back','form','code','submit','end','status','pair','pair-cancel','request-code'].map(k=>[k,control()]));
+ const admin=Object.fromEntries(['back','form','code','submit','end','status','pair','pair-cancel','request-code','pair-status'].map(k=>[k,control()]));
  const ui=Object.fromEntries(['status','exchange','question','answer','sent','replied','refresh','form','input','send','clear','confirm','cancel'].map(k=>[k,control()]));
  const area={hidden:true,querySelector:s=>ui[s.slice(14,-1)]};
  const panel={querySelector:s=>s==='[data-mailbox]'?area:admin[s.slice(12,-1)]};
@@ -232,4 +232,23 @@ test('entry lifecycle: malformed callback and expired visibility are cleared, pa
  f.doc.defaultView.handlers.pagehide();emptyTag(f);
  cfg.resolve({proof:'late.proof',expiresAt:NOW+10_000});await p;emptyTag(f);
  assert.match(adminContent('/'),/<p data-admin-request-code role="status" aria-live="polite" hidden><\/p>/);
+});
+
+test('failed popup connection leaves a visible adjacent receipt, and reset clears it',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:NOW});
+ const f=entryFixture();await f.login();
+ assert.equal(f.admin['pair-status'].hidden,true);
+ const p=f.start();
+ assert.match(f.admin['pair-status'].textContent,/Confirm workspace owner access/);
+ assert.equal(f.admin['pair-status'].hidden,false);
+ f.attempts[0].reject(new PairingAccessError('disabled'));
+ await p;
+ assert.equal(f.admin['pair-status'].hidden,false);
+ assert.match(f.admin['pair-status'].textContent,/not configured yet/);
+ assert.match(f.admin['pair-status'].textContent,/No question was sent/);
+ assert.equal(f.area.hidden,true);
+ f.admin.end.handlers.click();
+ assert.equal(f.admin['pair-status'].hidden,true);
+ assert.equal(f.admin['pair-status'].textContent,'');
+ assert.match(adminContent('/'),/<p data-admin-pair-status hidden><\/p>/);
 });

@@ -38,6 +38,10 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {pairOwner, c
   const pair = panel.querySelector('[data-admin-pair]');
   const cancelPair = panel.querySelector('[data-admin-pair-cancel]');
   const requestCode = panel.querySelector('[data-admin-request-code]');
+  const pairStatus = panel.querySelector('[data-admin-pair-status]');
+  function setPairStatus(text='') {
+    if(pairStatus){pairStatus.textContent=text;pairStatus.hidden=!text;}
+  }
   // No implicit connection, even when the shared Midas password is accepted.
   // The host must supply both a reviewed owner-pairing adapter and transport.
   const mailbox = pair && typeof pairOwner === 'function' && typeof connectMailbox === 'function'
@@ -90,6 +94,7 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {pairOwner, c
     code.disabled = submit.disabled = false;
     end.hidden = true;
     status.textContent = text;
+    setPairStatus();
   }
   end.addEventListener('click', () => { reset('Signed out of this page.'); code.focus(); });
   const expire = () => {
@@ -105,6 +110,7 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {pairOwner, c
       pair.textContent = confirmedBefore ? 'Re-confirm owner access' : 'Connect Codex Manager';
     }
     status.textContent = text;
+    setPairStatus(text);
   }
   function expireOwner() {
     const active = doc.activeElement;
@@ -123,6 +129,7 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {pairOwner, c
       bearer = undefined;
       if (pair) pair.hidden = true;
       status.textContent = signInOnly;
+      setPairStatus('The live inbox is not configured yet. Your administrator session is still active. No question was sent.');
       return;
     }
     // A server refusal cannot distinguish a revoked bearer from an expired
@@ -146,6 +153,7 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {pairOwner, c
     pair.disabled = true;
     if (cancelPair) cancelPair.hidden = false;
     status.textContent = 'Confirm workspace owner access in the separate window, or cancel here.';
+    setPairStatus(status.textContent);
     let waitingForConfirmation = true;
     try {
       let confirmation = await pairOwner({endpoint, bearer, signal:request.signal, deadline,
@@ -189,6 +197,7 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {pairOwner, c
       if (Date.now() >= proofDeadline) return expireOwner();
       pair.hidden = true;
       status.textContent = 'Midas accepted your administrator sign-in. See the inbox below for the current connection status. No previous question was resent.';
+      setPairStatus(status.textContent);
     } catch (error) {
       if (!stillCurrent()) return;
       if (Date.now() >= deadline) return expire();
