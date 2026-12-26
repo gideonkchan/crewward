@@ -24,7 +24,7 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 .cw-admin :disabled {opacity:.55}
 .cw-admin a {color:#9af7e8}
 .cw-admin :focus-visible {outline:3px solid #f6d895;outline-offset:4px}
-.cw-admin.cw-signed-in {width:min(calc(100% - 1rem),64rem);margin:clamp(.5rem,5vh,2rem) auto}
+.cw-admin.cw-signed-in,.cw-admin.cw-demo-open {width:min(calc(100% - 1rem),64rem);margin:clamp(.5rem,5vh,2rem) auto}
 .cw-desk {margin-top:1.25rem;min-width:0;overflow-wrap:anywhere}
 .cw-desk nav,.cw-desk [role="status"],.cw-desk form,.cw-desk .cw-desk-card {margin-block:.8rem}
 .cw-desk nav {display:flex;flex-wrap:wrap;gap:.5rem}
