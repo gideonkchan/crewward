@@ -116,7 +116,7 @@ export function mountWorkloadBaseline(root,doc,{clock=()=>Date.now()}={}){
  const box=node('details');box.className='cw-workload-baseline';
  if(box.style)Object.assign(box.style,{padding:'8px',minInlineSize:'0',overflowWrap:'anywhere',marginBlock:'16px',border:'1px solid #7599b5',borderRadius:'.75rem'});
  const summary=node('summary','Workload baseline and changes');if(summary.style)summary.style.fontWeight='700';
- const help=node('p','Capture one baseline of all recorded task IDs in this workspace session, including completed tasks, regardless of inbox filters. Compare later against the current records. Times are from this device clock in UTC. The baseline is temporary; it cannot survive session end or a page reload.');
+ const help=node('p','Capture one baseline of all recorded task IDs in this sign-in session, including completed tasks, regardless of inbox filters. Compare later against the current records. Times are from this device clock in UTC. The baseline is temporary; it cannot survive sign-out or a page reload.');
  const privacy=node('p','This compares two recorded states only, not activity, intermediate history, assignments sent, verified identities, acceptance, merge, release or evidence proof. Disappearing records are not counted as completed. Only evidence link presence is retained, never its URL. Owner labels are exact, not identities.');
  const review=button('Review workload baseline'),capture=button('Capture reviewed baseline'),compare=button('Compare current records'),clear=button('Clear baseline');
  const actions=node('div');if(actions.style)Object.assign(actions.style,{display:'flex',flexWrap:'wrap',gap:'16px',marginBlock:'12px',minInlineSize:'0'});
@@ -172,7 +172,7 @@ export function mountWorkloadBaseline(root,doc,{clock=()=>Date.now()}={}){
    if(disposed||!current||baseline||!reviewed||reviewed.signature!==signature)return;
    const time=clock();if(!iso(time)){clearPreview();setText(status,'Device clock unavailable. No baseline captured.');buttons();return;}
    baseline={at:time,rows:current.map(strip)};clearPreview();clearReport();baselineLabel();
-   setText(status,'Baseline captured. Keep this workspace session open and compare when ready.');buttons();
+   setText(status,'Baseline captured. Keep this sign-in session open and compare when ready.');buttons();
  });
  function renderReport(r){
    report.hidden=false;comparedSignature=signature;const c=r.changes;

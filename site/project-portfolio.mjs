@@ -107,7 +107,7 @@ export function mountProjectPortfolio(root,doc,{readTasks,openTask}){
   const button=(value)=>{const el=node('button',value);el.type='button';return el;};
   const panel=node('section');panel.className='cw-project-portfolio';panel.setAttribute('aria-labelledby','cw-projects-heading');
   const heading=node('h3','Project portfolio');heading.id='cw-projects-heading';
-  const note=node('p','Register project labels and explicitly tag recorded tasks. Each task has at most one project tag. Tags do not change task ownership, handoffs, evidence or completion and do not link a repository or provider. Everything is local to this workspace session; project labels and tags are not included in task backups or spreadsheets. Use non-sensitive names.');
+  const note=node('p','Register project labels and explicitly tag recorded tasks. Each task has at most one project tag. Tags do not change task ownership, handoffs, evidence or completion and do not link a repository or provider. Everything is local to this sign-in; project labels and tags are not included in task backups or spreadsheets. Use non-sensitive names.');
   const register=node('form');register.autocomplete='off';
   const nameLabel=node('label','Project name ');
   const name=node('input');name.name='project-name';name.autocomplete='off';name.required=true;

@@ -129,7 +129,7 @@ export function mountTaskDependencies(root,doc,{readTasks,openTask,canUseSession
   const panel=node('details');panel.className='cw-task-dependencies';
   const summary=node('summary','Task dependencies (recorded)');
   const body=node('div');Object.assign(body.style,{display:'grid',gap:'16px',minInlineSize:'0',padding:'8px',overflowWrap:'anywhere'});
-  const note=node('p','Link existing task records to their predecessors and review downstream work. Links reflect your records, not verified provider or agent status. They last in this workspace session only, are omitted from backups and exports, and never change task status, ownership, handoffs or evidence.');
+  const note=node('p','Link existing task records to their predecessors and review downstream work. Links reflect your records, not verified provider or agent status. They last in this sign-in only, are omitted from backups and exports, and never change task status, ownership, handoffs or evidence.');
   const selected=node('select');selected.name='dependency-task';selected.autocomplete='off';
   const predecessor=node('select');predecessor.name='dependency-predecessor';predecessor.autocomplete='off';
   function choice(caption,select){

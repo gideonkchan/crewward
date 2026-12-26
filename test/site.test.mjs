@@ -5,9 +5,8 @@ import {mkdtempSync, readFileSync, readdirSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {render} from '../site/build.mjs';
-import {isDemoPath,mountDemoEntry} from '../site/demo-entry.mjs';
 import {checkAdminCode, staffSessionUrl} from '../site/midas-admin.mjs';
-import {isAdminPath, mountAdminEntry} from '../site/admin-route.mjs';
+import {isAdminPath, mountAdminEntry, ownerMailboxBuildSettings} from '../site/admin-route.mjs';
 import config from '../vite.config.mjs';
 import {rowMatches, handoffNote} from '../site/interactions.mjs';
 
@@ -15,34 +14,38 @@ const snapshot = JSON.parse(readFileSync('fixtures/preview-snapshot.json','utf8'
 test('the Midas build serves a relocatable static dashboard file set', () => {
   execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--base=./']);
   assert.equal(config.publicDir, false, 'Do not copy a general-purpose public directory into the sample site');
-  assert.deepEqual(readdirSync('dist').sort(), ['admin','assets','index.html','sign-in']);
-  assert.equal(readdirSync('dist/assets').length,4);
-  // The public build must not ship the pairing receiver or private transport.
-  for(const asset of readdirSync('dist/assets').filter(x=>x.endsWith('.js'))) {
-    const content=readFileSync(join('dist/assets',asset),'utf8');
-    assert.doesNotMatch(content,/crewward-mailbox|crewward-pairing|data-admin-code|data-admin-form|X-CrewWard-Owner-Proof|rememberMidasStaff/);
-  }
+  assert.deepEqual(readdirSync('dist').sort(), ['admin', 'assets', 'index.html', 'midas-crewward-receiver.html', 'sign-in']);
+  assert.equal(readdirSync('dist/assets').length, 5);
+  const receiver=readFileSync('dist/midas-crewward-receiver.html','utf8');
+  const src=readFileSync('site/midas-crewward-receiver.html','utf8');
+  assert.equal(receiver,src,'receiver HTML emitted without transformation');
+  const receiverPath='assets/midas-crewward-receiver-Tbu8EV8R.js';
+  const receiverBytes=readFileSync(join('dist',receiverPath));
+  assert.deepEqual(receiverBytes,readFileSync('site/midas-crewward-receiver-Tbu8EV8R.js'));
+  assert.ok(receiver.includes('src="./'+receiverPath+'" integrity="sha256-Tbu8EV8RYRW+LRORBZGv47MCbUCP5noZY24iUu7Bf60="'));
+  assert.ok(receiver.includes("script-src 'sha256-Tbu8EV8RYRW+LRORBZGv47MCbUCP5noZY24iUu7Bf60='"));
+  assert.equal(new URL('./'+receiverPath,'https://fixture.invalid/midas-crewward-receiver.html').origin,'https://fixture.invalid');
+  assert.equal(new URL('./'+receiverPath,'https://fixture.invalid/preview/midas-crewward-receiver.html').pathname,'/preview/'+receiverPath);
   const html = readFileSync('dist/index.html','utf8');
   const css = html.match(/href="(\.\/assets\/dashboard[^"]+\.css)"/)?.[1];
   assert.ok(css, "The CSS link must be relative to the preview");
   assert.ok(readFileSync(join("dist", css), "utf8").includes(".run"));
   assert.match(html, /<title>CrewWard/);
   assert.match(html, /No live connections or real team data are shown in the preview/);
-  assert.match(html, /href="\.\/admin">Try workspace/);
-  assert.match(html, /<template id="cw-demo-entry">/);
-  assert.doesNotMatch(html, /type="password"|data-admin-form|data-mailbox-form/);
+  assert.match(html, /href="\.\/admin">Sign in/);
+  assert.match(html, /<template id="cw-admin-entry">/);
   for (const route of ['admin','sign-in']) {
-    const entry=readFileSync(`dist/${route}/index.html`,'utf8');
-    assert.match(entry, /<h1>CrewWard workspace<\/h1>/);
-    assert.match(entry, /public, local-only demo/);
-    assert.match(entry, /data-demo-desk/);
-    assert.doesNotMatch(entry, /type="password"|data-admin-form|data-mailbox-form|data-admin-pair/);
-    const back=entry.match(/data-demo-back href="([^"]+)"/)?.[1];
+    const entry = readFileSync(`dist/${route}/index.html`,'utf8');
+    assert.match(entry, /<h1>Sign in to CrewWard<\/h1>/);
+    assert.match(entry, /Sign-in is not available/);
+    const back = entry.match(/data-admin-back href="([^"]+)"/)?.[1];
     assert.ok(back);
     for (const pagePath of [`/${route}`, `/${route}/`]) {
-      assert.equal(new URL(back, 'https://crew.example'+pagePath).href, 'https://crew.example/');
+      assert.equal(new URL(back, 'https://crew.example' + pagePath).href, 'https://crew.example/');
     }
-    assert.match(entry, /src="\.\.\/assets\/demo-entry-[^"]+\.js"/);
+    assert.match(entry, /type="password" autocomplete="current-password" required disabled/);
+    assert.doesNotMatch(entry, /<script(?![^>]*src=)|<form[^>]*action|<input[^>]*name=|Continue with GitHub|Sample data only/i);
+    assert.match(entry, /src="\.\.\/assets\/admin-route-[^"]+\.js"/);
   }
   const js = html.match(/src="(\.\/assets\/dashboard[^"]+\.js)"/)?.[1];
   assert.ok(js, 'The interaction bundle must be relative to the preview');
@@ -127,7 +130,7 @@ test('Midas approves admin only and the client never returns a credential or bea
   assert.deepEqual(await checkAdminCode(META,credential,async () => { throw new Error(credential); }),{kind:'unavailable'});
 });
 
-test('source-only authenticated prototype retains the original protected entry behavior', () => {
+test('static-host root fallback swaps the demo for sign-in only at entry paths', () => {
   const home = {};
   const controls = {'[data-admin-back]':home};
   const panel = {querySelector: selector => controls[selector]};
@@ -187,4 +190,17 @@ test('admin UI clears the entered value before the request resolves', async () =
   assert.equal(form.hidden,false);
   assert.equal(input.value,'');
   assert.match(status.textContent,/Signed out of this page/);
+});
+
+test('only the exact owner-approved production pilot may opt into the owner mailbox',()=>{
+  const origin='https://crewward-c4ba92.midaslab.app';
+  const enabled={enabled:'true',origin:'https://www.midasapp.ai'};
+  assert.deepEqual(ownerMailboxBuildSettings(origin),enabled);
+  assert.deepEqual(ownerMailboxBuildSettings(origin,{VITE_CREWWARD_OWNER_MAILBOX:'false'}),{});
+  for(const other of ['https://crewward-ae2320.midaslab.app','https://wrong.midaslab.app','http://crewward-c4ba92.midaslab.app',origin+'.example.test',origin+':443']){
+    assert.deepEqual(ownerMailboxBuildSettings(other),{});
+    assert.deepEqual(ownerMailboxBuildSettings(other,{VITE_CREWWARD_OWNER_MAILBOX:'true',VITE_CREWWARD_MIDAS_ORIGIN:'https://www.midasapp.ai'}),{});
+  }
+  const stage={VITE_CREWWARD_OWNER_MAILBOX:'true',VITE_CREWWARD_MIDAS_ORIGIN:'https://staging.midasapp.ai'};
+  assert.deepEqual(ownerMailboxBuildSettings('https://fixture.midaslab-staging.app',stage),{enabled:'true',origin:'https://staging.midasapp.ai'});
 });
