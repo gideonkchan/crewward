@@ -9,7 +9,8 @@ const text = (v,n) => typeof v === 'string' && v.trim() && v.length <= n &&
   !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(v) ? v : null;
 const instant = v => typeof v === 'string' && DATE.test(v) &&
   Number.isFinite(Date.parse(v)) ? v : null;
-const rejected = kind => ({kind});
+const rejected = (kind,httpStatus) => Number.isInteger(httpStatus) && httpStatus >= 400 && httpStatus <= 599
+  ? {kind,httpStatus} : {kind};
 
 export function mailboxUrl(meta) {
   return staffSessionUrl(meta) ? meta + '/crewward-mailbox' : null;
@@ -74,17 +75,20 @@ export function createMailboxSession(meta, initialBearer, initialOwnerProof, sen
         credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
       });
       if (!bearer) return rejected('ended');
+      // Only explicit failed sends expose a classified HTTP status. Keep the
+      // existing read and clear result contracts unchanged.
+      const rejectResponse = kind => rejected(kind,body?.action === 'ask' ? res.status : undefined);
       if (res.status === 401 || res.status === 403) {
         end();
-        return rejected('denied');
+        return rejectResponse('denied');
       }
       if (res.status === 404) {
         end();
-        return rejected('disabled');
+        return rejectResponse('disabled');
       }
-      if (res.status === 409) return rejected('conflict');
-      if (res.status === 429) return rejected('limited');
-      if (!res.ok) return rejected('unavailable');
+      if (res.status === 409) return rejectResponse('conflict');
+      if (res.status === 429) return rejectResponse('limited');
+      if (!res.ok) return rejectResponse('unavailable');
       const data = mailboxState(await limitedJson(res));
       if (!bearer) return rejected('ended');
       if (!data) return rejected('unavailable');
