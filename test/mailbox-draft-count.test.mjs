@@ -125,6 +125,7 @@ test('confirmed clear keeps pending focus and moves to the new draft only if sti
   for (const moveAway of [false,true]) {
     let finish;
     const {ui, view, doc, submitClear} = fixture([answered],() => new Promise(resolve => {finish=resolve;}));
+    doc.hidden=false;
     t.after(() => view.end());
     await view.start('local stub');
     ui.clear.handlers.click();
@@ -143,6 +144,7 @@ test('confirmed clear keeps pending focus and moves to the new draft only if sti
 
 test('uncertain clear keeps focus in the mailbox, and only confirmed readback opens the draft', async t => {
   const {ui, view, doc} = fixture([answered,empty],() => ({kind:'unavailable'}));
+  doc.hidden=false;
   t.after(() => view.end());
   await view.start('local stub');
   ui.clear.handlers.click();
@@ -190,10 +192,12 @@ test('an ordinary explicit Refresh does not autofocus the draft', async t => {
 
 test('a visibility-driven confirmation does not autofocus the draft', async t => {
   const {ui, view, doc} = fixture([answered,empty],() => ({kind:'unavailable'}));
+  doc.hidden=false;
   t.after(() => view.end());
   await view.start('local stub');
   ui.clear.handlers.click();
   await ui.confirm.handlers.submit({preventDefault() {}});
+  doc.hidden=true;doc.handlers.visibilitychange();
   doc.hidden = false;
   doc.handlers.visibilitychange();
   await new Promise(setImmediate);
@@ -284,4 +288,13 @@ test('pending layout observation ends on sign-out', async () => {
   await new Promise(setImmediate);
   assert.deepEqual(scrolls,[]);
   assert.equal(ui.form.hidden,true);
+});
+test('failed clear never takes focus back into a hidden agent pane',async t=>{
+ let finish;const {ui,area,view,doc,submitClear}=fixture([answered],()=>new Promise(r=>{finish=r;}));
+ doc.hidden=false;let hiddenPane=false;area.closest=()=>hiddenPane?{}:null;
+ await view.start('local stub');t.after(()=>view.end());
+ ui.clear.handlers.click();assert.equal(doc.activeElement,submitClear);
+ const clearing=ui.confirm.handlers.submit({preventDefault(){}});hiddenPane=true;
+ finish({kind:'unavailable'});await clearing;
+ assert.notEqual(doc.activeElement,ui.refresh);
 });

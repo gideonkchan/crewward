@@ -144,7 +144,7 @@ test('accepted password automatically checks enabled mailbox; 404 disables it', 
    mountDesk:slots.mountDesk,connectMailbox:(m,t)=>createAdminMailboxSession(m,t,async (_url,opts)=>{reads++;assert.equal(Object.hasOwn(opts.headers,'X-CrewWard-Owner-Proof'),false);return denied(404);}),
  });
  admin.code.value='synthetic-password';await admin.form.handlers.submit(event);
- assert.equal(reads,1);assert.match(ui.status.textContent,/not set up yet/);assert.equal(ui.form.hidden,true);assert.equal(ui.exchange.hidden,true);
+ assert.equal(reads,1);assert.match(ui.status.textContent,/inbox is not available for this site/);assert.equal(ui.form.hidden,true);assert.equal(ui.exchange.hidden,true);
  ui.refresh.handlers.click();await new Promise(r=>setImmediate(r));assert.equal(reads,1);
  admin.end.handlers.click();assert.equal(area.hidden,true);
 });
@@ -152,10 +152,10 @@ test('accepted password automatically checks enabled mailbox; 404 disables it', 
 test('authorized view renders exact reply as data, clears only after explicit confirmation, erases content on revocation', async () => {
   const {doc,panel,area,ui}=fixture();
   const responses=[ok(empty),ok(waiting),ok(answered),ok(empty),ok(answered),denied(403)];
-  const calls=[];
+  const calls=[],states=[];
   const inbox=mountMailboxView(panel,doc,(m,t,o)=>createMailboxSession(m,t,o,async (url,opts)=>{
     calls.push(opts.body && JSON.parse(opts.body)); return responses.shift();
-  }));
+  }),{onState:v=>states.push(v)});
   await inbox.start(META,STAFF,OWNER);
   assert.equal(area.hidden,false);
   assert.equal(ui.form.hidden,false);
@@ -186,6 +186,7 @@ test('authorized view renders exact reply as data, clears only after explicit co
   assert.equal(ui.question.textContent,'');
   assert.equal(ui.exchange.hidden,true);
   assert.match(ui.status.textContent,/not verified/);
+  assert.deepEqual(states,['checking','empty','checking','waiting','answered','checking','empty','answered','unavailable']);
   inbox.end();
   assert.equal(area.hidden,true);
 });
@@ -543,4 +544,33 @@ test('failed reads and clears retain the existing result contract without send H
       session.end();
     }
   }
+});
+
+test('successful ask restores focus only when the selected mailbox remains in place',async()=>{
+  for(const moved of ['none','hidden-pane','focus','pointer','hidden-tab']){
+    const {doc,panel,area,ui}=fixture();
+    const events=new Map();doc.hidden=false;doc.body={};doc.addEventListener=(name,fn,opts)=>{events.set(name,fn);opts?.signal?.addEventListener('abort',()=>{if(events.get(name)===fn)events.delete(name);});};
+    let hiddenPane=false;area.closest=()=>hiddenPane?{}:null;let focused=0,finish;
+    ui.status.focus=()=>{focused++;doc.activeElement=ui.status;};
+    const view=mountMailboxView(panel,doc,()=>({read:async()=>({kind:'ready',data:{state:'empty'}}),
+      ask:()=>new Promise(resolve=>{finish=resolve;}),end(){}}));
+    await view.start(META,STAFF,OWNER);ui.input.value=Q;doc.activeElement=ui.send;
+    const pending=ui.form.handlers.submit(event);doc.activeElement=doc.body;
+    if(moved==='hidden-pane')hiddenPane=true;
+    if(moved==='focus'){doc.activeElement={outside:true};events.get('focusin')?.({target:doc.activeElement});}
+    if(moved==='pointer')events.get('pointerdown')?.({});
+    if(moved==='hidden-tab')doc.hidden=true;
+    finish({kind:'ready',data:waiting});await pending;
+    assert.equal(focused,moved==='none'?1:0,moved);
+    view.end();
+  }
+});
+test('failed current read invalidates answer projection without retaining private text',async()=>{
+ const {doc,panel,ui}=fixture();const states=[],calls=[];
+ const replies=[{kind:'ready',data:answered},{kind:'unavailable'},{kind:'ready',data:answered}];
+ const view=mountMailboxView(panel,doc,()=>({read:async()=>{calls.push('GET');return replies.shift();},end(){}}),{onState:v=>states.push(v)});
+ await view.start(META,STAFF,OWNER);assert.equal(states.at(-1),'answered');assert.equal(ui.answer.textContent,R);
+ ui.refresh.handlers.click();await new Promise(setImmediate);assert.equal(states.at(-1),'unknown');assert.equal(ui.answer.textContent,'');
+ ui.refresh.handlers.click();await new Promise(setImmediate);assert.equal(states.at(-1),'answered');assert.equal(ui.answer.textContent,R);
+ assert.deepEqual(calls,['GET','GET','GET']);view.end();assert.equal(states.at(-1),'unavailable');
 });

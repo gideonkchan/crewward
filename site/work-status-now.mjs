@@ -63,32 +63,32 @@ export function countsOnlyWorkBrief(counts){
   if(!counts||[...briefKeys,'pendingHandoffs'].some(k=>!Number.isSafeInteger(counts[k])||counts[k]<0||counts[k]>200))return null;
   const total=briefKeys.reduce((sum,key)=>sum+counts[key],0);
   if(total>200||counts.pendingHandoffs>total-counts.done)return null;
-  return ['CrewWard — operator-recorded session status (not live verified)',
-    `Total: ${total}`,`Unfinished: ${total-counts.done}`,`In progress (operator-reported): ${counts.current}`,
-    `Waiting: ${counts.waiting}`,`Ready / not reported in progress: ${counts.ready}`,`Stale / activity unknown: ${counts.unknown}`,`Done: ${counts.done}`,
-    `Pending handoffs: ${counts.pendingHandoffs} (overlaps status counts; not activity proof)`].join('\n');
+  return ['CrewWard — work recorded in this session (not checked with the agents)',
+    `Total: ${total}`,`Unfinished: ${total-counts.done}`,`In progress (reported here, not verified): ${counts.current}`,
+    `Waiting: ${counts.waiting}`,`Ready / no update yet: ${counts.ready}`,`No current work update: ${counts.unknown}`,`Done (recorded here, not verified): ${counts.done}`,
+    `Pending handoffs: ${counts.pendingHandoffs} (separate from task counts; not proof of work)`].join('\n');
 }
 
-export function mountWorkStatusNow(section,doc,{refresh,canUseSession=()=>true}={}){
+export function mountWorkStatusNow(section,doc,{refresh,canUseSession=()=>true,isVisible=()=>!section.hidden}={}){
   const node=(tag,text)=>{const el=doc.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
   const box=node('section');box.setAttribute('aria-labelledby','cw-work-status-now-heading');
   const heading=node('h4','Work status now');heading.id='cw-work-status-now-heading';
-  const note=node('p','Session records only, not live verified agent activity. In-progress reports expire after five minutes. Each task is counted once below.');
+  const note=node('p','Work recorded here, not checked with the agents. In-progress reports expire after five minutes. Each task is counted once.');
   const status=node('div');status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.setAttribute('aria-atomic','true');
   const list=node('ul');
-  const descriptions={current:'In progress (operator-reported)',waiting:'Waiting',ready:'Ready / not reported in progress',unknown:'Stale / activity unknown',done:'Done'};
+  const descriptions={current:'In progress (reported here, not verified)',waiting:'Waiting',ready:'Ready / no update yet',unknown:'No current work update',done:'Done (recorded here, not verified)'};
   const items=new Map(Object.keys(descriptions).map(key=>[key,node('li')]));
   list.append(...items.values());
   const total=node('p');
   const handoffs=node('p');
   status.append(total,list,handoffs);
-  const prepare=node('button','Prepare counts-only status brief');prepare.type='button';
+  const prepare=node('button','Prepare work summary');prepare.type='button';
   const review=node('div');review.hidden=true;
-  const guide=node('p','Review these aggregate counts before copying manually. Nothing is sent or saved.');
-  const label=node('label','Counts-only status brief ');
+  const guide=node('p','Review these counts before copying manually. Nothing is sent or saved.');
+  const label=node('label','Work summary (counts only) ');
   const preview=node('textarea');preview.name='status-brief';preview.readOnly=true;preview.autocomplete='off';preview.rows=9;
   label.append(preview);
-  const clear=node('button','Clear status brief');clear.type='button';
+  const clear=node('button','Clear work summary');clear.type='button';
   review.append(guide,label,clear);
   box.append(heading,note,status,prepare,review);
   section.append(box);
@@ -96,19 +96,19 @@ export function mountWorkStatusNow(section,doc,{refresh,canUseSession=()=>true}=
   function reset(restore=false){
     const focused=doc.activeElement===preview||doc.activeElement===clear;
     preview.value='';review.hidden=true;clear.disabled=true;
-    if(restore&&focused&&!disposed&&!section.hidden&&!prepare.disabled)prepare.focus();
+    if(restore&&focused&&!disposed&&isVisible()&&!prepare.disabled)prepare.focus();
   }
   function onPrepare(){
-    if(disposed||section.hidden||prepare.disabled)return;
+    if(disposed||!isVisible()||prepare.disabled)return;
     if(!canUseSession()){reset(false);return;}
     // Reclassify immediately; a suspended timer must not leak stale counts.
     refresh?.();
-    if(disposed||section.hidden||latestBrief===null||!canUseSession()){reset(false);return;}
+    if(disposed||!isVisible()||latestBrief===null||!canUseSession()){reset(false);return;}
     preview.value=latestBrief;review.hidden=false;clear.disabled=false;preview.focus();
     // Focus can scroll a textarea to its last line. Start every manual review at the totals.
     preview.setSelectionRange?.(0,0);preview.scrollTop=0;
   }
-  function onClear(){if(!disposed&&!section.hidden&&!review.hidden)reset(true);}
+  function onClear(){if(!disposed&&isVisible()&&!review.hidden)reset(true);}
   prepare.addEventListener('click',onPrepare);clear.addEventListener('click',onClear);
   prepare.disabled=true;clear.disabled=true;
   return {
