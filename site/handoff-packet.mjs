@@ -11,7 +11,7 @@ export function formatHandoffPacket(task, {includeEvidence=false}={}) {
     criterion=plain(task.doneWhen,1000), next=plain(task.nextAction,300), note=plain(task.handoff.note,600);
   if(!title||!owner||!to||!criterion) return null;
   const lines=[
-    'CrewWard • Handoff request (operator-recorded; not sent or accepted)',
+    'CrewWard • Handoff request (from your notes; not sent or accepted)',
     'Task: '+title,
     'Current owner: '+owner,
     'Proposed recipient: '+to,

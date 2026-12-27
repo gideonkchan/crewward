@@ -39,5 +39,5 @@ export function cleanImportedRole(raw){
 
 export const CAPABILITIES=Object.freeze({'unknown':'Not recorded / unknown','build':'Build / code','review':'Review / QA',
  'research':'Research / exploration','coordination':'Coordination / planning','content':'Content / marketing','other':'Other recorded capability'});
-export const AVAILABILITY=Object.freeze({'unknown':'Not recorded / unknown','manual-available':'Operator says existing provider session available',
- 'setup-needed':'Operator says setup needed','unavailable':'Operator says unavailable'});
+export const AVAILABILITY=Object.freeze({'unknown':'Not recorded / unknown','manual-available':'Your notes say an existing provider session is available',
+ 'setup-needed':'Your notes say setup is needed','unavailable':'Your notes say unavailable'});

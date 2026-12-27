@@ -140,7 +140,7 @@ const redact=value=>value.replace(/(?:\b(?:https?:\/\/|www\.|mailto:)|(?<![\w:/]
 export function formatDecisionRequest(record){
   if(record?.status!=='pending'||record.freshness!=='current')return '';
   return [
-    'Decision request for review (operator prepared; not sent or approved).',
+    'Decision request for review (prepared by you; not sent or approved).',
     'Task: '+redact(record.taskTitle)+' (session task #'+number(record.taskId)+')',
     'Recorded task owner: '+redact(record.taskOwner),
     'Requested decision owner (recorded label): '+redact(record.decisionOwner),

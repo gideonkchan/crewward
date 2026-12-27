@@ -63,7 +63,7 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {connectMailb
   // and current owner on every operation. No second confirmation or window.
   // This presentation does not grant access when the server refuses it.
   const mailbox = desk && agentHome && mailboxNode && typeof connectMailbox === 'function'
-    ? mountMailboxView(panel, doc, connectMailbox, {onExpiry:expire,onAccessLost:expireAccess,onState:observeMailboxState}) : null;
+    ? mountMailboxView(panel, doc, connectMailbox, {onExpiry:expire,onAccessLost:expireAccess,onState:observeMailboxState,allowRejectedEdit:true}) : null;
   const signInOnly = 'Midas accepted your administrator sign-in. Live agent connections are not set up yet.';
   const signInInbox = 'Midas accepted your administrator sign-in. Open Talk to an agent to view the inbox.';
   const initialCheckFailed = 'Midas accepted your administrator sign-in. The inbox check failed. Open Talk to an agent to retry.';

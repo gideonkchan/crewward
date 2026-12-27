@@ -599,3 +599,67 @@ test('initial read failure is visible without implying empty or enabling the com
     assert.deepEqual(calls,['GET','GET']);view.end();assert.equal(ui['reply-heading'].hidden,true);
   }
 });
+
+test('protected pre-forward 400 permits deliberate revised question; unchanged keeps original request',async()=>{
+  const {doc,panel,ui}=fixture(),calls=[];
+  const edited=Q+' revised';
+  const steps=[ok(empty),denied(400),ok(empty),denied(400),ok(empty),ok(empty),ok({...waiting,question:edited})];
+  const inbox=mountMailboxView(panel,doc,(m,t,o)=>createMailboxSession(m,t,o,async(_url,opts)=>{
+    calls.push({method:opts.method,body:opts.body&&JSON.parse(opts.body)});return steps.shift();
+  }),{allowRejectedEdit:true});
+  await inbox.start(META,STAFF,OWNER);ui.input.value=Q;await ui.form.handlers.submit(event);
+  assert.equal(ui.input.disabled,false);assert.equal(ui.send.textContent,'Retry same question');
+  await ui.form.handlers.submit(event);assert.deepEqual(calls[3],calls[1]);
+  for(const invalid of ['', 'x'.repeat(601), 'x\x01']){
+    ui.input.value=invalid;ui.input.handlers.input();const before=calls.length;
+    await ui.form.handlers.submit(event);assert.equal(calls.length,before);assert.match(ui.status.textContent,/Enter a question/);
+  }
+  ui.input.value=edited;ui.input.handlers.input();assert.equal(ui.send.textContent,'Send revised question');
+  ui.refresh.handlers.click();await new Promise(setImmediate);
+  assert.equal(ui.input.value,edited);assert.equal(calls.at(-1).method,'GET');
+  await ui.form.handlers.submit(event);const revised=calls.at(-1).body;
+  assert.equal(revised.question,edited);assert.notEqual(revised.idempotencyKey,calls[1].body.idempotencyKey);
+  assert.equal(calls.filter(c=>c.method==='POST').length,3);assert.equal(ui.question.textContent,edited);
+  inbox.end();
+});
+test('429, 409, 503 and network failure never allow revised text or a fresh ID; legacy view stays locked',async()=>{
+  for(const [code,opt] of [[429,true],[409,true],[503,true],[undefined,true],[400,false]]){
+    const {doc,panel,ui}=fixture(),calls=[];
+    const view=mountMailboxView(panel,doc,(m,t,o)=>createMailboxSession(m,t,o,async(_url,opts)=>{
+      calls.push(opts.method);if(opts.method==='GET')return ok(empty);
+      if(code===undefined)throw Error('synthetic network failure');return denied(code);
+    }),{allowRejectedEdit:opt});
+    await view.start(META,STAFF,OWNER);ui.input.value=Q;await ui.form.handlers.submit(event);
+    assert.equal(ui.input.disabled,true);ui.input.value=Q+' changed';ui.input.handlers.input();
+    await ui.form.handlers.submit(event);assert.equal(ui.input.value,Q);
+    assert.deepEqual(calls,['GET','POST','GET']);view.end();
+  }
+});
+test('a later 400 never unlocks an earlier ambiguous same-receipt submission',async()=>{
+  const {doc,panel,ui}=fixture(),calls=[];
+  const steps=[ok(empty),denied(503),ok(empty),denied(400),ok(empty)];
+  const view=mountMailboxView(panel,doc,(m,t,o)=>createMailboxSession(m,t,o,async(_url,opts)=>{calls.push({method:opts.method,body:opts.body});return steps.shift();}),{allowRejectedEdit:true});
+  await view.start(META,STAFF,OWNER);ui.input.value=Q;await ui.form.handlers.submit(event);
+  await ui.form.handlers.submit(event);assert.equal(calls[1].body,calls[3].body);assert.equal(ui.input.disabled,true);
+  ui.input.value=Q+' changed';await ui.form.handlers.submit(event);assert.equal(calls.length,5);
+  assert.equal(ui.input.value,Q);assert.match(ui.status.textContent,/Could not confirm the send/);view.end();
+});
+test('definitive rejection edit eligibility expires with the authorized session',async()=>{
+  const {doc,panel,area,ui}=fixture(),calls=[];let current=true,expired=0;
+  const steps=[ok(empty),denied(400),ok(empty)];
+  const view=mountMailboxView(panel,doc,(m,t,o)=>createMailboxSession(m,t,o,async(_url,opts)=>{calls.push(opts.method);return steps.shift();}),{allowRejectedEdit:true,onExpiry:()=>expired++});
+  await view.start(META,STAFF,OWNER,()=>current);ui.input.value=Q;await ui.form.handlers.submit(event);
+  assert.equal(ui.input.disabled,false);current=false;ui.input.value=Q+' changed';await ui.form.handlers.submit(event);
+  assert.equal(expired,1);assert.equal(area.hidden,true);assert.equal(ui.input.value,'');assert.deepEqual(calls,['GET','POST','GET']);
+});
+
+test('revised question UUID collision cannot send or discard the edit',async t=>{
+  t.mock.method(crypto,'randomUUID',()=>ID);
+  const {doc,panel,ui}=fixture(),calls=[];
+  const steps=[ok(empty),denied(400),ok(empty)];
+  const view=mountMailboxView(panel,doc,(m,t,o)=>createMailboxSession(m,t,o,async(_url,opts)=>{calls.push(opts.method);return steps.shift();}),{allowRejectedEdit:true});
+  await view.start(META,STAFF,OWNER);ui.input.value=Q;await ui.form.handlers.submit(event);
+  ui.input.value=Q+' changed';await ui.form.handlers.submit(event);
+  assert.deepEqual(calls,['GET','POST','GET']);assert.equal(ui.input.value,Q+' changed');
+  assert.match(ui.status.textContent,/Could not prepare a new question/);view.end();
+});

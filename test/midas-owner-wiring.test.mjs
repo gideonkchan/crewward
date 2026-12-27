@@ -154,7 +154,7 @@ test('protected server can deny a locally accepted receipt; 400 ask returns no s
 });
 
 
-function passwordController(status=200,{projection={enabled:true,state:'empty'},failMount=false,lateRead,recoverProjection}={}) {
+function passwordController(status=200,{projection={enabled:true,state:'empty'},failMount=false,lateRead,recoverProjection,mailboxSteps}={}) {
   const control=()=>({handlers:{},focus(){},addEventListener(k,v){this.handlers[k]=v;}});
   const admin=Object.fromEntries(['back','form','code','submit','end','status','heading','help'].map(k=>[k,control()]));
   const ui=Object.fromEntries(['status','exchange','question','answer','sent','replied','refresh','form','input','send','clear','confirm','cancel'].map(k=>[k,control()]));
@@ -177,6 +177,12 @@ function passwordController(status=200,{projection={enabled:true,state:'empty'},
     calls.push({url,opts});
     if(url===META+'/session')return json({role:'admin',token:BEARER,expiresInSeconds:300});
     assert.equal(url,META+'/crewward-mailbox');
+    if(mailboxSteps){
+      assert(['GET','POST'].includes(opts.method));
+      assert.deepEqual(opts.headers,{authorization:'Bearer '+BEARER,...(opts.method==='POST'?{'content-type':'application/json'}:{})});
+      assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,'error');
+      return mailboxSteps.shift();
+    }
     assert.equal(opts.method,'GET');
     assert.deepEqual(opts.headers,{authorization:'Bearer '+BEARER});
     assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,'error');
@@ -329,4 +335,24 @@ test('initial inbox failure reports failed check in both selected pane and signe
   assert.equal(x.current.agentPanels[0].status.get(),'empty');assert.match(x.admin.status.textContent,/Open Talk to an agent to view the inbox/);
   assert.equal(x.ui.status.textContent,'No current question.');assert.equal(x.ui.form.hidden,false);
   assert.equal(x.calls.length,3);x.current.onEndSession();
+});
+
+test('protected page retains revised draft across pane navigation and scrubs it on sign-out or expiry',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:NOW});
+  const empty=()=>json({enabled:true,state:'empty'});
+  for(const expire of [false,true]){
+    const x=passwordController(200,{mailboxSteps:[empty(),json({error:'invalidRequest'},400),empty(),empty()]});
+    await x.signIn();x.select('codex-manager');
+    x.ui.input.value='Synthetic question';await x.ui.form.handlers.submit({preventDefault(){}});
+    assert.equal(x.ui.input.disabled,false);assert.equal(x.calls.length,4);
+    x.ui.input.value='Synthetic revised question';x.ui.input.handlers.input();
+    x.overview();x.select('codex-manager');assert.equal(x.ui.input.value,'Synthetic revised question');
+    assert.equal(x.ui.send.textContent,'Send revised question');assert.equal(x.calls.length,4);
+    const staleSubmit=x.ui.form.handlers.submit;
+    if(expire)t.mock.timers.tick(300_000);else x.current.onEndSession();
+    assert.equal(x.area.hidden,true);assert.equal(x.ui.input.value,'');
+    await staleSubmit({preventDefault(){}});assert.equal(x.calls.length,4);
+    await x.signIn();assert.equal(x.ui.input.value,'');assert.equal(x.ui.send.textContent,'Send question');
+    assert.equal(x.calls.length,6);x.current.onEndSession();
+  }
 });

@@ -43,7 +43,7 @@ test('filters preserve full roster, pending guidance and editor; stale hidden ro
  field(r,'team').parent.parent.dispatch('submit');assert.ok(field(r,'find').focused);assert.match(r.textContent,/1 setup needed/);
  button(r,'Clear role filters').dispatch('click');assert.ok(row(r,'Builder'));assert.match(r.textContent,/Showing 3 of 3 recorded roles/);
  set(r,'find','core','input');assert.ok(row(r,'Builder'));assert.equal(row(r,'Reviewer'),undefined);
- set(r,'find-availability','unavailable');assert.match(r.textContent,/No matches/);assert.match(r.textContent,/Entire roster \(operator-recorded, not live\): 0 session available; 1 setup needed; 0 unavailable; 2 unknown/);
+ set(r,'find-availability','unavailable');assert.match(r.textContent,/No matches/);assert.match(r.textContent,/Entire roster \(from your notes, not live verified\): 0 session available; 1 setup needed; 0 unavailable; 2 unknown/);
  const query=field(r,'find'),staleQuery=query.events.input[0],retainedSummary=walk(r).find(n=>n.textContent.startsWith('Entire roster (')).firstChild;
  dispose();assert.equal(query.value,'');assert.equal(retainedSummary.data,'');staleQuery();assert.equal(field(r,'guide').value,'');
 });

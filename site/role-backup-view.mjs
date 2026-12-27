@@ -22,7 +22,7 @@ export function mountRoleBackup(root,doc,{roles,restore}){
  const node=(tag,text)=>{const el=doc.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
  const details=node('details');details.style.paddingInline='8px';details.style.minInlineSize='0';
  const heading=node('summary','Back up and restore recorded role roster');heading.style.marginBlockEnd='12px';
- const warning=node('p','Optional local roster file only. Not encrypted: keep it private. It contains recorded role labels, provider, team, manager/backup labels, capability and operator-described availability. No internal, user or provider IDs, credential fields, guidance, messages, evidence, tasks or verified connection data. Include only non-sensitive labels; review the file because this is not a secret scanner. Nothing is uploaded or automatically saved.');
+ const warning=node('p','Optional local roster file only. Not encrypted: keep it private. It contains recorded role labels, provider, team, manager/backup labels, capability and availability from your notes. No internal, user or provider IDs, credential fields, guidance, messages, evidence, tasks or verified connection data. Include only non-sensitive labels; review the file because this is not a secret scanner. Nothing is uploaded or automatically saved.');
  const status=node('p');status.setAttribute('role','status');
  const prepare=node('button','Prepare roster backup');prepare.type='button';
  const outputBox=node('label'),output=node('textarea');output.name='roster-backup-output';output.readOnly=true;output.rows=8;output.autocomplete='off';
