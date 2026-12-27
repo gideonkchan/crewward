@@ -609,6 +609,7 @@ test('protected pre-forward 400 permits deliberate revised question; unchanged k
   }),{allowRejectedEdit:true});
   await inbox.start(META,STAFF,OWNER);ui.input.value=Q;await ui.form.handlers.submit(event);
   assert.equal(ui.input.disabled,false);assert.equal(ui.send.textContent,'Retry same question');
+  assert.equal(ui.status.textContent,'Not sent. You can change your question or try again.');
   await ui.form.handlers.submit(event);assert.deepEqual(calls[3],calls[1]);
   for(const invalid of ['', 'x'.repeat(601), 'x\x01']){
     ui.input.value=invalid;ui.input.handlers.input();const before=calls.length;
@@ -662,4 +663,66 @@ test('revised question UUID collision cannot send or discard the edit',async t=>
   ui.input.value=Q+' changed';await ui.form.handlers.submit(event);
   assert.deepEqual(calls,['GET','POST','GET']);assert.equal(ui.input.value,Q+' changed');
   assert.match(ui.status.textContent,/Could not prepare a new question/);view.end();
+});
+
+test('ten-minute window blocks same-ID retry but permits a deliberate, eligible revision',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse(TIME)});
+  const {doc,panel,ui}=fixture(),calls=[],edited=Q+' after ten minutes';
+  const steps=[ok(empty),denied(400),ok(empty),ok({...waiting,question:edited})];
+  const view=mountMailboxView(panel,doc,(m,t,o)=>createMailboxSession(m,t,o,async(_url,opts)=>{
+    calls.push({method:opts.method,body:opts.body&&JSON.parse(opts.body)});return steps.shift();
+  }),{allowRejectedEdit:true});
+  await view.start(META,STAFF,OWNER);ui.input.value=Q;await ui.form.handlers.submit(event);
+  assert.equal(ui.status.textContent,'Not sent. You can change your question or try again.');
+  t.mock.timers.setTime(Date.parse(TIME)+600_001);
+  await ui.form.handlers.submit(event);assert.equal(calls.length,3);
+  assert.equal(ui.status.textContent,'This retry is too old. Change your question to send a new submission.');
+  ui.input.value=edited;ui.input.handlers.input();assert.equal(calls.length,3);
+  await ui.form.handlers.submit(event);
+  assert.deepEqual(calls.map(c=>c.method),['GET','POST','GET','POST']);
+  assert.equal(calls[3].body.question,edited);assert.notEqual(calls[3].body.idempotencyKey,calls[1].body.idempotencyKey);
+  assert.equal(calls[3].body.requestedAt,Date.parse(TIME)+600_001-5000);
+  assert.equal(ui.question.textContent,edited);view.end();
+});
+test('backward clock still blocks an eligible edited question',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse(TIME)});
+  const {doc,panel,ui}=fixture(),calls=[];
+  const steps=[ok(empty),denied(400),ok(empty)];
+  const view=mountMailboxView(panel,doc,(m,t,o)=>createMailboxSession(m,t,o,async(_url,opts)=>{calls.push(opts.method);return steps.shift();}),{allowRejectedEdit:true});
+  await view.start(META,STAFF,OWNER);ui.input.value=Q;await ui.form.handlers.submit(event);
+  t.mock.timers.setTime(Date.parse(TIME)-1);ui.input.value=Q+' changed';await ui.form.handlers.submit(event);
+  assert.deepEqual(calls,['GET','POST','GET']);assert.match(ui.status.textContent,/device clock changed/);view.end();
+});
+test('aged ambiguous or unauthorized revision remains locked despite later 400',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse(TIME)});
+  for(const [responses,allowRejectedEdit] of [
+    [[ok(empty),denied(503),ok(empty),denied(400),ok(empty)],true],
+    [[ok(empty),denied(400),ok(empty)],false],
+    [[ok(empty),denied(429),ok(empty)],true],
+  ]){
+    t.mock.timers.setTime(Date.parse(TIME));
+    const {doc,panel,ui}=fixture(),calls=[];
+    const view=mountMailboxView(panel,doc,(m,t,o)=>createMailboxSession(m,t,o,async(_url,opts)=>{calls.push(opts.method);return responses.shift();}),{allowRejectedEdit});
+    await view.start(META,STAFF,OWNER);ui.input.value=Q;await ui.form.handlers.submit(event);
+    if(responses.length)await ui.form.handlers.submit(event);
+    assert.equal(ui.input.disabled,true);assert.doesNotMatch(ui.status.textContent,/can change your question/);
+    const before=calls.length;t.mock.timers.setTime(Date.parse(TIME)+600_001);
+    ui.input.value=Q+' changed';await ui.form.handlers.submit(event);
+    assert.equal(calls.length,before);assert.match(ui.status.textContent,/too old to retry or the device clock changed/);view.end();
+  }
+});
+test('aged eligible revision preserves collision and session expiry guards',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse(TIME)});t.mock.method(crypto,'randomUUID',()=>ID);
+  for(const expired of [false,true]){
+    t.mock.timers.setTime(Date.parse(TIME));
+    const {doc,panel,area,ui}=fixture(),calls=[];let current=true;
+    const steps=[ok(empty),denied(400),ok(empty)];
+    const view=mountMailboxView(panel,doc,(m,t,o)=>createMailboxSession(m,t,o,async(_url,opts)=>{calls.push(opts.method);return steps.shift();}),{allowRejectedEdit:true});
+    await view.start(META,STAFF,OWNER,()=>current);ui.input.value=Q;await ui.form.handlers.submit(event);
+    t.mock.timers.setTime(Date.parse(TIME)+600_001);current=!expired;ui.input.value=Q+' changed';
+    await ui.form.handlers.submit(event);assert.deepEqual(calls,['GET','POST','GET']);
+    if(expired){assert.equal(area.hidden,true);assert.equal(ui.input.value,'');}
+    else {assert.match(ui.status.textContent,/Could not prepare a new question/);assert.equal(ui.input.value,Q+' changed');}
+    view.end();
+  }
 });

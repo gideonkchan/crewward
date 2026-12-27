@@ -14,6 +14,8 @@ const messages = {
   unavailable:'Could not verify the mailbox right now. Check again to retry.',
   initialCheckFailed:'Inbox check failed. Check again to retry.',
   notSent:'Not sent. Try again.',
+  notSentEditable:'Not sent. You can change your question or try again.',
+  expiredEditable:'This retry is too old. Change your question to send a new submission.',
   uncertainSend:'Could not confirm the send. Retry the same question or end this session.',
   conflict:'The exchange changed before your request could finish. Check again before submitting.',
   limited:'Too many requests. Wait a moment before checking again.',
@@ -203,15 +205,22 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
         return;
       }
       const now = Date.now();
-      if (retry && (now < retry.createdAt || now - retry.createdAt >= ASK_WINDOW_MS ||
-          now - retry.requestedAt >= ASK_WINDOW_MS)) {
+      const edited = Boolean(retry && draft!==retry.text);
+      const revised = edited && canEditRejected();
+      // The old request window protects same-ID retries, not a deliberately
+      // revised question after a proven pre-forward rejection. A backward
+      // device clock or expired administrator session still refuses either.
+      const clockChanged = Boolean(retry && now < retry.createdAt);
+      const retryTooOld = Boolean(retry && (now - retry.createdAt >= ASK_WINDOW_MS ||
+          now - retry.requestedAt >= ASK_WINDOW_MS));
+      if (clockChanged || (retryTooOld && !revised)) {
         busy = false;
         observer?.abort();if(readAnchorController===observer)readAnchorController=undefined;
-        render('This submission is too old to retry or the device clock changed. End this session and sign in again before sending a new question.');
+        render(!clockChanged && canEditRejected() ? messages.expiredEditable :
+          'This submission is too old to retry or the device clock changed. End this session and sign in again before sending a new question.');
         return;
       }
-      const revised = Boolean(retry && draft!==retry.text);
-      if (revised && !canEditRejected()) {
+      if (edited && !revised) {
         // A disabled composer cannot turn an uncertain retry into a new ask.
         busy=false; observer?.abort();if(readAnchorController===observer)readAnchorController=undefined;
         input.value=retry.text;
@@ -296,7 +305,8 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
       // Layout can move the viewport while waiting. Only deliberate input or
       // changed focus vetoes restoring a previously visible keyboard anchor.
       const keepAnchor = readAnchor && !userMoved && result.state === 'empty' && form.hidden;
-      render(retry && result.state === 'empty' ? (['rejected','rejected400'].includes(askFailure) ? messages.notSent : messages.uncertainSend) : undefined);
+      render(retry && result.state === 'empty' ? (canEditRejected() ? messages.notSentEditable :
+        (['rejected','rejected400'].includes(askFailure) ? messages.notSent : messages.uncertainSend)) : undefined);
       if (focusComposer&&visibleAgent())input.focus();
       else if(action==='ask'&&sendAnchor&&!userMoved&&visibleAgent()&&
           (doc.activeElement===sendAnchor||doc.activeElement===doc.body||!doc.activeElement))status.focus();
