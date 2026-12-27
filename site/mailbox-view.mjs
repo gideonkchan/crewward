@@ -4,12 +4,17 @@ import {clearRenderedMeetingText} from './private-meetings.mjs';
 const OUTAGE_READ_DELAYS = [15_000, 30_000, 60_000];
 const ASK_WIRE_MARGIN_MS = 5_000;
 const ASK_WINDOW_MS = 600_000;
-const askStatusNote = code => Number.isInteger(code) && code >= 400 && code <= 599 ? ` Last send HTTP status: ${code}.` : '';
+// Only explicit rejections are known not sent; an earlier ambiguous attempt
+// with the same request ID remains ambiguous until a matching confirmation.
+const explicitlyRejected = code => code === 400 || code === 429;
 
 const messages = {
   denied:'Mailbox access was not verified. Sign in again to retry.',
   disabled:'The Codex Manager inbox is not available for this site.',
   unavailable:'Could not verify the mailbox right now. Check again to retry.',
+  initialCheckFailed:'Inbox check failed. Check again to retry.',
+  notSent:'Not sent. Try again.',
+  uncertainSend:'Could not confirm the send. Retry the same question or end this session.',
   conflict:'The exchange changed before your request could finish. Check again before submitting.',
   limited:'Too many requests. Wait a moment before checking again.',
   pendingUnavailable:'Delivery status is unavailable. Your question was accepted, but its current status is unknown. Do not send it again.',
@@ -23,13 +28,13 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
   if (!area) return null;
   const read = name => area.querySelector(`[data-mailbox-${name}]`);
   const status = read('status'), exchange = read('exchange'), question = read('question');
-  const answer = read('answer'), sent = read('sent'), replied = read('replied');
+  const answer = read('answer'), sent = read('sent'), replied = read('replied'), replyHeading=read('reply-heading');
   const refresh = read('refresh'), form = read('form'), input = read('input');
   const send = read('send'), clear = read('clear'), confirm = read('confirm');
   const cancel = read('cancel'), count = read('count');
   let session, sessionCurrent, result, retry, timer, pendingExchange, clearingReceipt, generation = 0, busy = false;
   let consecutiveReadFailures = 0;
-  let lastAskStatus;
+  let askFailure;
   let permitted = false, confirming = false;
   let retainRefreshFocus = false, restoreDraftAfterRead = false, readAnchorController;
   area.hidden = true;
@@ -111,13 +116,13 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
     renderDraftCount();
     const waiting = result?.state === 'waiting';
     const answered = result?.state === 'answered';
-    status.textContent = (message ?? (waiting ? 'Waiting for the Codex Manager.' : answered ?
-      'Reply received.' : result?.state === 'empty' ? 'No current question.' : '')) +
-      askStatusNote(lastAskStatus);
+    status.textContent = message ?? (waiting ? 'Waiting for the Codex Manager.' : answered ?
+      'Reply received.' : result?.state === 'empty' ? 'No current question.' : '');
     exchange.hidden = !waiting && !answered;
     privateText(question,result?.question ?? '');
     privateText(answer,result?.answer ?? '');
     answer.hidden = !answered;
+    if (replyHeading) replyHeading.hidden = !answered;
     stamp(sent,result?.askedAt);
     stamp(replied,result?.answeredAt);
     form.hidden = result?.state !== 'empty';
@@ -148,7 +153,7 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
     session = sessionCurrent = result = retry = pendingExchange = clearingReceipt = undefined;
     permitted = confirming = busy = retainRefreshFocus = restoreDraftAfterRead = false;
     consecutiveReadFailures = 0;
-    lastAskStatus = undefined;
+    askFailure = undefined;
     input.value = '';
     area.hidden = true;
     clearTimeout(timer);
@@ -199,7 +204,7 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
       }
       // Keep the actual local start separately. A small past-only wire margin
       // tolerates a fast device clock without extending the server window.
-      if (!retry) retry = {text:draft,id:crypto.randomUUID(),createdAt:now,requestedAt:now-ASK_WIRE_MARGIN_MS};
+      if (!retry) { askFailure = undefined; retry = {text:draft,id:crypto.randomUUID(),createdAt:now,requestedAt:now-ASK_WIRE_MARGIN_MS}; }
       reportState('checking');
       pending = session.ask(retry.text,retry.id,retry.requestedAt);
     } else if (action === 'clear') {
@@ -219,7 +224,7 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
     if (revision !== generation || !permittedSession()) return;
     const restoreFocus = restoreDraftAfterRead && doc.activeElement === refresh;
     busy = retainRefreshFocus = restoreDraftAfterRead = false;
-    if (action === 'ask') lastAskStatus = reply.kind === 'ready' ? undefined : reply.httpStatus;
+    if (action === 'ask') askFailure = reply.kind === 'ready' ? undefined : (askFailure === 'uncertain' || !explicitlyRejected(reply.httpStatus) ? 'uncertain' : 'rejected');
     if (reply.kind === 'ready') {
       permitted = true;
       area.hidden = false;
@@ -259,6 +264,7 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
       else pendingExchange = undefined;
       if (result.state !== 'empty' || action === 'ask') {
         retry = undefined;
+        askFailure = undefined;
         input.value = '';
       }
       confirming = false;
@@ -266,8 +272,7 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
       // Layout can move the viewport while waiting. Only deliberate input or
       // changed focus vetoes restoring a previously visible keyboard anchor.
       const keepAnchor = readAnchor && !userMoved && result.state === 'empty' && form.hidden;
-      render(retry && result.state === 'empty' ?
-        'No current question was found. You can retry the same submission or end this session.' : undefined);
+      render(retry && result.state === 'empty' ? (askFailure === 'rejected' ? messages.notSent : messages.uncertainSend) : undefined);
       if (focusComposer&&visibleAgent())input.focus();
       else if(action==='ask'&&sendAnchor&&!userMoved&&visibleAgent()&&
           (doc.activeElement===sendAnchor||doc.activeElement===doc.body||!doc.activeElement))status.focus();
@@ -277,11 +282,10 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
     }
     if (reply.kind === 'denied' || reply.kind === 'disabled') {
       const hadSession = Boolean(session);
-      const note = action === 'ask' ? askStatusNote(lastAskStatus) : '';
       end();
       if (hadSession) {
         area.hidden = false;
-        render(messages[reply.kind]+note);
+        render(messages[reply.kind]);
         refresh.disabled = true;
       }
       onAccessLost?.(reply.kind);
@@ -292,10 +296,9 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
     result = undefined;
     confirming = false;
     reportState('unknown');
-    if (permitted || reply.kind === 'unavailable' || reply.kind === 'limited') {
+    if (permitted || action === 'read' || reply.kind === 'unavailable' || reply.kind === 'limited') {
       area.hidden = false;
-      render(pendingExchange && (reply.kind === 'unavailable' || reply.kind === 'limited') ?
-        messages.pendingUnavailable : messages[reply.kind] ?? messages.unavailable);
+      render(!permitted && action === 'read' ? messages.initialCheckFailed : pendingExchange && (reply.kind === 'unavailable' || reply.kind === 'limited') ? messages.pendingUnavailable : messages[reply.kind] ?? messages.unavailable);
     }
     if (focusRefresh && visibleAgent()) refresh.focus();
     if (action === 'ask') {

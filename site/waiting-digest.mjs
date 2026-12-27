@@ -72,12 +72,12 @@ export function mountWaitingDigest(root,doc){
   label.style.paddingInline='8px';label.style.paddingBlockEnd='8px';
   const preview=node('textarea');preview.readOnly=true;preview.autocomplete='off';preview.rows=9;
   preview.style.display='block';preview.style.width='100%';preview.style.minInlineSize='0';preview.style.resize='vertical';
-  preview.style.scrollMarginBlock=preview.style.scrollMarginInline='8px';label.append(labelText,preview);
+  preview.style.scrollMarginBlockStart='var(--cw-focus-scroll-start, 8px)';preview.style.scrollMarginBlockEnd=preview.style.scrollMarginInline='8px';label.append(labelText,preview);
   const warning=node('p','Nothing is sent or copied automatically. Check every line before relaying it to your lead or Chief Advisor. Evidence links and meeting transcripts are not included; explicit http/https, www and scheme-relative web links in selected text are omitted. Do not share private details.');
   review.append(label,warning);
   const actions=node('div');actions.style.display='flex';actions.style.flexWrap='wrap';actions.style.gap='16px';
   actions.style.padding='8px';actions.style.minInlineSize='0';
-  for(const b of [prepare,clear]){b.style.margin='0';b.style.scrollMarginBlock=b.style.scrollMarginInline='8px';}
+  for(const b of [prepare,clear]){b.style.margin='0';b.style.scrollMarginBlockStart='var(--cw-focus-scroll-start, 8px)';b.style.scrollMarginBlockEnd=b.style.scrollMarginInline='8px';}
   actions.append(prepare,clear);
   details.append(heading,info,counts,blockedList,handoffHeading,handoffNote,handoffList,selectedCount,actions,feedback,review);
   root.append(details);
@@ -132,7 +132,7 @@ export function mountWaitingDigest(root,doc){
         const li=node('li'),choice=node('label'),check=node('input');check.type='checkbox';check.checked=selected.has(row.id);
         choice.style.display='grid';choice.style.gridTemplateColumns='max-content minmax(0, 1fr)';
         choice.style.alignItems='start';choice.style.columnGap='12px';choice.style.padding='8px';choice.style.minInlineSize='0';
-        check.style.margin='0';check.style.scrollMarginBlock=check.style.scrollMarginInline='8px';
+        check.style.margin='0';check.style.scrollMarginBlockStart='var(--cw-focus-scroll-start, 8px)';check.style.scrollMarginBlockEnd=check.style.scrollMarginInline='8px';
         check.setAttribute('aria-label','Include blocked task '+(index+1)+': '+display(row.title)+' (recorded owner: '+display(row.owner)+')');
         const mountedRevision=revision;
         const change=()=>{

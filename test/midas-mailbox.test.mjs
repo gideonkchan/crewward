@@ -110,7 +110,7 @@ function element() {
 }
 
 function fixture() {
-  const mailboxNames=['status','exchange','question','answer','sent','replied','refresh','form','input','send','clear','confirm','cancel'];
+  const mailboxNames=['status','exchange','question','answer','sent','replied','reply-heading','refresh','form','input','send','clear','confirm','cancel'];
   const adminNames=['back','form','code','submit','end','status','pair'];
   const clearControl=Object.fromEntries(mailboxNames.map(k=>[k,element()]));
   const admin=Object.fromEntries(adminNames.map(k=>[k,element()]));
@@ -162,11 +162,13 @@ test('authorized view renders exact reply as data, clears only after explicit co
   ui.input.value=Q;
   await ui.form.handlers.submit(event);
   assert.match(ui.status.textContent,/Waiting/);
+  assert.equal(ui['reply-heading'].hidden,true);
   assert.equal(ui.question.textContent,Q);
   await ui.refresh.handlers.click();
   // Click callback is non-blocking, so allow the bounded JSON reader to finish.
   await new Promise(r=>setImmediate(r));
   assert.equal(ui.answer.textContent,R);
+  assert.equal(ui['reply-heading'].hidden,false);
   assert.equal(ui.replied.dateTime,END);
   const before=calls.length;
   ui.clear.handlers.click();
@@ -177,6 +179,7 @@ test('authorized view renders exact reply as data, clears only after explicit co
   await ui.confirm.handlers.submit(event);
   assert.deepEqual(calls.at(-1),{action:'clear',receipt:RECEIPT});
   assert.equal(ui.question.textContent,'');
+  assert.equal(ui['reply-heading'].hidden,true);
   ui.refresh.handlers.click();
   await new Promise(r=>setImmediate(r));
   assert.equal(ui.answer.textContent,R);
@@ -203,8 +206,7 @@ test('uncertain ask performs a readback; deliberate same-session retry preserves
   ui.input.value=Q;
   await ui.form.handlers.submit(event);
   assert.deepEqual(calls.map(c=>c.method),['GET','POST','GET']);
-  assert.match(ui.status.textContent,/retry the same submission/);
-  assert.match(ui.status.textContent,/Last send HTTP status: 503/);
+  assert.match(ui.status.textContent,/Could not confirm the send. Retry the same question/);assert.doesNotMatch(ui.status.textContent,/HTTP status/);
   assert.equal(ui.input.disabled,true);
   assert.equal(ui.send.textContent,'Retry same question');
   await ui.form.handlers.submit(event);
@@ -505,7 +507,7 @@ test('past-only margin never extends either deadline; expired and clock-backward
       calls.push(opts.method);return steps.shift();
     }));
     await inbox.start(META,STAFF,OWNER);ui.input.value=Q;await ui.form.handlers.submit(event);
-    assert.match(ui.status.textContent,/HTTP status: 400/);
+    assert.equal(ui.status.textContent,'Not sent. Try again.');
     t.mock.timers.setTime(Date.parse(TIME)+elapsed);
     await ui.form.handlers.submit(event);
     assert.match(ui.status.textContent,/too old to retry or the device clock changed/);
@@ -513,7 +515,7 @@ test('past-only margin never extends either deadline; expired and clock-backward
     assert.doesNotMatch(ui.status.textContent,/HTTP status/);
   }
 });
-test('failed ask status reveals only the HTTP code, not private response body or request fields',async()=>{
+test('failed ask status uses truthful plain words, not private response body, request fields or HTTP code',async()=>{
   for(const code of [400,401,403,404,409,429,503]){
     let reads=0;
     const {doc,panel,ui}=fixture();
@@ -522,7 +524,7 @@ test('failed ask status reveals only the HTTP code, not private response body or
       return new Response('PRIVATE RESPONSE '+STAFF+' '+OWNER+' '+ID+' '+Q,{status:code});
     }));
     await inbox.start(META,STAFF,OWNER);ui.input.value=Q;await ui.form.handlers.submit(event);
-    assert.match(ui.status.textContent,new RegExp('Last send HTTP status: '+code));
+    const expected=code===400||code===429?'Not sent. Try again.':code===401||code===403?'Mailbox access was not verified. Sign in again to retry.':code===404?'The Codex Manager inbox is not available for this site.':'Could not confirm the send. Retry the same question or end this session.';assert.equal(ui.status.textContent,expected);assert.doesNotMatch(ui.status.textContent,/HTTP status/);
     for(const value of ['PRIVATE RESPONSE',STAFF,OWNER,ID,Q])assert.equal(ui.status.textContent.includes(value),false);
     assert.equal(reads,[401,403,404].includes(code)?1:2);
     inbox.end();
@@ -573,4 +575,27 @@ test('failed current read invalidates answer projection without retaining privat
  ui.refresh.handlers.click();await new Promise(setImmediate);assert.equal(states.at(-1),'unknown');assert.equal(ui.answer.textContent,'');
  ui.refresh.handlers.click();await new Promise(setImmediate);assert.equal(states.at(-1),'answered');assert.equal(ui.answer.textContent,R);
  assert.deepEqual(calls,['GET','GET','GET']);view.end();assert.equal(states.at(-1),'unavailable');
+});
+
+test('later explicit rejection cannot resolve an earlier ambiguous same-ID attempt',async()=>{
+  const {doc,panel,ui}=fixture(),calls=[];
+  const steps=[ok(empty),denied(503),ok(empty),denied(400),ok(empty)];
+  const view=mountMailboxView(panel,doc,(m,t,o)=>createMailboxSession(m,t,o,async(_url,opts)=>{calls.push({method:opts.method,body:opts.body});return steps.shift();}));
+  await view.start(META,STAFF,OWNER);ui.input.value=Q;await ui.form.handlers.submit(event);
+  assert.match(ui.status.textContent,/Could not confirm the send/);
+  await ui.form.handlers.submit(event);assert.equal(calls[1].body,calls[3].body);
+  assert.match(ui.status.textContent,/Could not confirm the send/);assert.doesNotMatch(ui.status.textContent,/Not sent|HTTP status/);
+  assert.deepEqual(calls.map(c=>c.method),['GET','POST','GET','POST','GET']);view.end();
+});
+test('initial read failure is visible without implying empty or enabling the composer',async()=>{
+  for(const code of [400,409,429,503]){
+    const {doc,panel,area,ui}=fixture(),states=[],calls=[];
+    const steps=[denied(code),ok(empty)];
+    const view=mountMailboxView(panel,doc,(m,t,o)=>createMailboxSession(m,t,o,async(_url,opts)=>{calls.push(opts.method);return steps.shift();}),{onState:v=>states.push(v)});
+    await view.start(META,STAFF,OWNER);assert.equal(area.hidden,false);assert.equal(ui.status.textContent,'Inbox check failed. Check again to retry.');
+    assert.equal(ui.form.hidden,true);assert.equal(ui['reply-heading'].hidden,true);assert.equal(states.at(-1),'unknown');assert.deepEqual(calls,['GET']);
+    ui.refresh.handlers.click();await new Promise(setImmediate);
+    assert.equal(ui.status.textContent,'No current question.');assert.equal(ui.form.hidden,false);assert.equal(states.at(-1),'empty');
+    assert.deepEqual(calls,['GET','GET']);view.end();assert.equal(ui['reply-heading'].hidden,true);
+  }
 });

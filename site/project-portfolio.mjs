@@ -205,7 +205,7 @@ export function mountProjectPortfolio(root,doc,{readTasks,openTask}){
           const li=node('li'),id=row.id,version=row.version,projectId=row.projectId;
           const taskTitle=node('p',row.title);taskTitle.id='cw-portfolio-title-'+id;taskTitle.className='cw-portfolio-task-title';
           const owner=node('p','Owner: '+row.owner);
-          const label=node('p',row.label+' (operator recorded)'+(row.handoff?' · handoff pending':''));
+          const label=node('p',row.label+' (recorded here)'+(row.handoff?' · handoff pending':''));
           const actionRow=node('div');actionRow.className='cw-portfolio-row-actions';
           const open=button('Open task #'+number(id));open.setAttribute('aria-describedby',taskTitle.id);
           const tag=button('Choose tag #'+number(id));tag.setAttribute('aria-describedby',taskTitle.id);

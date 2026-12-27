@@ -17,7 +17,7 @@ export function adminContent(home) {
       <h3>Your question</h3>
       <time data-mailbox-sent></time>
       <p data-mailbox-question class="mailbox-message"></p>
-      <h3>Reply</h3>
+      <h3 data-mailbox-reply-heading hidden>Reply</h3>
       <time data-mailbox-replied></time>
       <p data-mailbox-answer class="mailbox-message" hidden></p>
     </div>

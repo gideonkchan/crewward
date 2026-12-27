@@ -170,7 +170,7 @@ test('a clipped UTC keyboard focus outline gets one scoped nearest reveal',t=>{
  field('title').parent.parent.dispatch('submit');
  const summary=find(desk,'textContent','Prepare a UTC closure plan');
  const date=field('closure-date');
- assert.equal(summary.style.scrollMarginBlock,'8px');
+ assert.equal(summary.style.scrollMarginBlockStart,'var(--cw-focus-scroll-start, 8px)');assert.equal(summary.style.scrollMarginBlockEnd,'8px');assert.equal(summary.style.scrollMarginInline,'8px');
  const reveals=[];let rect={top:810,bottom:843,left:30,right:220};
  date.matches=selector=>selector===':focus-visible';
  date.getBoundingClientRect=()=>rect;

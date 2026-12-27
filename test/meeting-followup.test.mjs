@@ -152,7 +152,7 @@ test('clipped enlarged keyboard outline is revealed once, unless pointer, wheel,
  let ended=false;
  control.getBoundingClientRect=()=>({left:10,right:300,top:705,bottom:739.2});
  keepMeetingFocusVisible(control,()=>ended);
- assert.equal(control.style.scrollMarginBlock,'8px');
+ assert.equal(control.style.scrollMarginBlockStart,'var(--cw-focus-scroll-start, 8px)');assert.equal(control.style.scrollMarginBlockEnd,'8px');assert.equal(control.style.scrollMarginInline,'8px');
  control.dispatch('focus');next.shift()();
  assert.deepEqual(control.scrollCalls,[{block:'nearest',inline:'nearest',behavior:'instant'}]);
  control.dispatch('pointerdown');control.dispatch('focus');assert.equal(next.length,0);

@@ -82,7 +82,7 @@ export function mountMeetingProgress(doc,openTask,scrub){
         const title=node('p',row.title);
         title.id='cw-linked-title-'+number+'-'+id;
         title.className='cw-linked-task-title';
-        const label=node('p',row.label+' (operator recorded)'+(row.handoff?' · handoff pending':''));
+        const label=node('p',row.label+' (recorded here)'+(row.handoff?' · handoff pending':''));
         label.id='cw-linked-status-'+number+'-'+id;
         const button=node('button','Open linked task #'+id.slice('task-'.length));
         button.type='button';

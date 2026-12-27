@@ -120,8 +120,8 @@ test('signed-in flow links only manual follow-ups, updates counts and opens the 
  press(card(desk,'First action'),'Mark done');
  press(card(desk,'Second action'),'Mark done');
  count(firstProgress,'2 linked · 0 open · 0 waiting · 1 done (no link) · 1 done (link unverified) · 0 pending handoffs');
- assert.match(firstProgress.textContent,/Done · no evidence link \(operator recorded\)/);
- assert.match(firstProgress.textContent,/Done · link unverified \(operator recorded\)/);
+ assert.match(firstProgress.textContent,/Done · no evidence link \(recorded here\)/);
+ assert.match(firstProgress.textContent,/Done · link unverified \(recorded here\)/);
  assert.doesNotMatch(firstProgress.textContent,/proof\.example|Private decision|Private summary|Private transcript|Private done condition|Reviewer/);
  // Navigation intentionally resets a filter, even if the requested completed task is hidden.
  const filter=walk(desk).find(n=>n.tag==='select'&&n.children.some(c=>c.value==='completion-no-evidence'));filter.value='completion-no-evidence';filter.dispatch('change');

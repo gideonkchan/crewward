@@ -176,8 +176,9 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
   .cw-desk-shell {display:block}
   /* Keep the collapsed menu reachable during pane and form focus/scroll. */
   .cw-desk-sidebar {box-sizing:border-box;position:sticky;top:0;z-index:2;max-block-size:calc(100vh - .5rem);max-block-size:calc(100dvh - .5rem);overflow:auto;padding:6px 4px;background:#15243b;margin-block-end:12px}
-  .cw-desk-main > section {scroll-margin-block-start:6rem}
-  .cw-desk-main .cw-desk-import-area,.cw-desk-main :is(input,textarea,select,button,summary,a,[tabindex]) {scroll-margin-block-start:6rem}
+  .cw-desk-main {--cw-focus-scroll-start:6rem}
+  .cw-desk-main > section {scroll-margin-block-start:var(--cw-focus-scroll-start)}
+  .cw-desk-main .cw-desk-import-area,.cw-desk-main :is(input,textarea,select,button,summary,a,[tabindex]) {scroll-margin-block-start:var(--cw-focus-scroll-start)}
   .cw-desk-sidebar h2 {display:none}
   .cw-desk .cw-desk-menu-title {display:list-item;border:1px solid #7599b5;border-radius:.5rem;padding:0 .6rem;min-block-size:44px}
   .cw-desk .cw-desk-menu[open] nav {padding:8px 4px 4px}

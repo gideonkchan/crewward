@@ -9,7 +9,7 @@ export function prepareAgenda(topics) {
   if(!Array.isArray(topics)||!topics.length||topics.length>MAX_TOPICS)return '';
   return ['MEETING AGENDA DRAFT — NOT SENT OR ACCEPTED',
     'Operator-recorded unfinished topics. Confirm current status during the meeting.',
-    ...topics.map((topic,i)=>(i+1)+'. '+topic.title+' — '+statusLabel(topic)+' (operator recorded)'),
+    ...topics.map((topic,i)=>(i+1)+'. '+topic.title+' — '+statusLabel(topic)+' (recorded here)'),
     '', 'For each topic: confirm the blocker or next action, who will own it, and any deadline.',
     'No meeting, assignment, acceptance, or approval has been recorded by this draft.'].join('\n');
 }
@@ -65,7 +65,7 @@ export function mountMeetingAgenda(root,doc) {
     for(const [id] of selected){
       const t=available.get(id);
       if(!t)continue;
-      const row=node('li',t.title+' — '+statusLabel(t)+' (operator recorded)');row.dir='auto';rows.append(row);
+      const row=node('li',t.title+' — '+statusLabel(t)+' (recorded here)');row.dir='auto';rows.append(row);
     }
     count.textContent=selected.size+' of '+MAX_TOPICS+' agenda topics selected.';
     prepare.disabled=!selected.size;clear.disabled=!selected.size;
@@ -75,7 +75,7 @@ export function mountMeetingAgenda(root,doc) {
     const t=available.get(choice.value),already=selected.has(choice.value);
     // Clear the old real Text node before replacing it, including on refresh.
     clearRenderedMeetingText(preview);
-    preview.textContent=t?'Chosen title: '+t.title+' — '+statusLabel(t)+' (operator recorded)':'No topic chosen.';
+    preview.textContent=t?'Chosen title: '+t.title+' — '+statusLabel(t)+' (recorded here)':'No topic chosen.';
     add.disabled=!t||already||selected.size>=MAX_TOPICS;
     remove.disabled=!t||!already;
   }

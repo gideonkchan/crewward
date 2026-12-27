@@ -25,7 +25,7 @@ export function closurePlanView(task,drafts,{node,button,field}){
   // Native keyboard scrolling sometimes reveals the control but clips its 7px outline.
   // Use one post-focus visibility check, not a global scroll/resize listener.
   for(const control of [summary,date.input,time.input,noDeadline.input,submit,output,select]){
-    control.style.scrollMarginBlock=control.style.scrollMarginInline='8px';
+    control.style.scrollMarginBlockStart='var(--cw-focus-scroll-start, 8px)';control.style.scrollMarginBlockEnd=control.style.scrollMarginInline='8px';
     let pointerFocus=false;
     control.addEventListener('pointerdown',()=>{pointerFocus=true;});
     control.addEventListener('blur',()=>{pointerFocus=false;});

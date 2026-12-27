@@ -15,7 +15,7 @@ export function disposeMeetingFollowUp(root){
 
 // Only controls introduced by this flow get an outline-clearance correction.
 export function keepMeetingFocusVisible(control,isDisposed){
-  control.style.scrollMarginBlock=control.style.scrollMarginInline='8px';
+  control.style.scrollMarginBlockStart='var(--cw-focus-scroll-start, 8px)';control.style.scrollMarginBlockEnd=control.style.scrollMarginInline='8px';
   let pointerFocus=false;
   control.addEventListener('pointerdown',()=>{pointerFocus=true;});
   control.addEventListener('blur',()=>{pointerFocus=false;});
