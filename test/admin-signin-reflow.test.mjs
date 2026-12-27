@@ -21,3 +21,9 @@ test('mobile workspace navigation remains sticky and reserves space for pane foc
   assert.match(mobile,/\.cw-desk-main > section\s*\{scroll-margin-block-start:6rem\}/);
   assert.match(mobile,/\.cw-desk \.cw-desk-menu-title\s*\{[^}]*min-block-size:44px/);
 });
+test('sidebar height includes padding and mobile form controls have clearance',()=>{
+  assert.match(css,/\.cw-desk-sidebar \{box-sizing:border-box;[^}]*max-block-size:calc\(100vh - 7rem\)/);
+  const mobile=css.slice(css.lastIndexOf('@media(max-width:700px)'));
+  assert.match(mobile,/\.cw-desk-sidebar \{box-sizing:border-box;position:sticky;[^}]*max-block-size:calc\(100dvh - \.5rem\)/);
+  assert.match(mobile,/\.cw-desk-main \.cw-desk-import-area,\.cw-desk-main :is\(input,textarea,select,button,summary,a,\[tabindex\]\) \{scroll-margin-block-start:6rem\}/);
+});

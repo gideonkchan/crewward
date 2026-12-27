@@ -664,3 +664,22 @@ test('Overview does not offer an invented agent or mailbox state when no descrip
  assert.equal(walk(root).find(n=>n.tag==='button'&&n.textContent==='Answer available'),undefined);
  close();
 });
+test('mobile menu closes on Escape, import aligns heading, and obscured focus is revealed',()=>{
+ const root=new Node('section'),doc=new Node('document');doc.createElement=t=>new Node(t);
+ doc.defaultView=new Node('window');doc.defaultView.performance={now:()=>Date.now()};
+ const media={matches:true,addEventListener(){},removeEventListener(){}};doc.defaultView.matchMedia=()=>media;
+ const close=mountPrivateDesk(root,doc);
+ const btn=text=>walk(root).find(n=>n.tag==='button'&&n.textContent===text);
+ const aside=find(root,'className','cw-desk-sidebar'),main=find(root,'className','cw-desk-main');
+ const menu=find(root,'className','cw-desk-menu'),summary=find(root,'className','cw-desk-menu-title');
+ menu.open=true;let prevented=0;menu.events.keydown({key:'Escape',preventDefault(){prevented++;}});
+ assert.equal(prevented,1);assert.equal(menu.open,false);assert.deepEqual(summary.focusOptions,{preventScroll:true});
+ btn('Import task list').dispatch('click');
+ const area=find(root,'className','cw-desk-import-area');assert.deepEqual(area.scrollOptions,{block:'start',inline:'nearest'});
+ const field=find(root,'name','task-import-input');
+ menu.open=true;aside.getBoundingClientRect=()=>({bottom:menu.open?620:72});field.getBoundingClientRect=()=>({top:40,bottom:80});
+ main.events.focusin({target:field});assert.equal(menu.open,false);assert.deepEqual(field.scrollOptions,{block:'start',inline:'nearest'});
+ field.scrollOptions=undefined;field.getBoundingClientRect=()=>({top:90,bottom:130});main.events.focusin({target:field});assert.equal(field.scrollOptions,undefined);
+ media.matches=false;field.getBoundingClientRect=()=>({top:40,bottom:80});main.events.focusin({target:field});assert.equal(field.scrollOptions,undefined);
+ close();assert.equal(menu.events.keydown,undefined);assert.equal(main.events.focusin,undefined);
+});

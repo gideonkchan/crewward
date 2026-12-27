@@ -99,6 +99,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
   let activeView='overview';
   function show(name,active=name){
     if(disposed||!canUseSession()||!sections[name]||!navBtns.has(active))return false;
+    if(activeView!==active)status.textContent='';
     activeView=active;
     const setup=active==='bring'||active==='start',importing=active==='import';
     workTools.hidden=setup||importing;importArea.hidden=!importing;addArea.hidden=importing;
@@ -147,12 +148,26 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
   setupMenu.append(node('summary','Get started'));
   route('bring','Bring your team','work',()=>choose(true,'bring'),setupMenu);
   route('start','Start from scratch','work',()=>choose(false,'start'),setupMenu);
-  route('import','Import task list','work',()=>{if(show('work','import'))taskImport.open();},setupMenu);
+  route('import','Import task list','work',()=>{if(show('work','import')){taskImport.open();if(narrow?.matches)importArea.scrollIntoView?.({block:'start',inline:'nearest'});}},setupMenu);
   nav.append(setupMenu);
   let endRequested=false;
-  if(typeof onEndSession==='function')nav.append(button('End this session',()=>{
-    if(!disposed&&!endRequested){endRequested=true;onEndSession();}
-  }));
+  if(typeof onEndSession==='function'){
+    const endButton=button('End this session',()=>{if(!disposed&&!endRequested){endRequested=true;onEndSession();}});
+    endButton.className='cw-desk-end';nav.append(endButton);
+  }
+  const closeMobileMenu=event=>{
+    if(event.key==='Escape'&&narrow?.matches&&menu.open){event.preventDefault();menu.open=false;menuTitle.focus({preventScroll:true});}
+  };
+  menu.addEventListener('keydown',closeMobileMenu);
+  const revealMobileFocus=event=>{
+    if(disposed||!narrow?.matches||!canUseSession())return;
+    if(menu.open)menu.open=false;
+    if(!sidebar.getBoundingClientRect||!event.target?.getBoundingClientRect)return;
+    const bar=sidebar.getBoundingClientRect(),field=event.target.getBoundingClientRect();
+    if(bar.bottom>0&&field.top<bar.bottom+8&&field.bottom>0)
+      event.target.scrollIntoView?.({block:'start',inline:'nearest'});
+  };
+  main.addEventListener('focusin',revealMobileFocus);
   const syncMenu=()=>{menu.open=!narrow?.matches;};
   narrow?.addEventListener?.('change',syncMenu);
   function field(label,name,attrs={}){
@@ -209,7 +224,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
     render();
   });
   const rows=node('div');rows.className='cw-desk-rows';
-  const workTools=node('div'),importArea=node('section'),addArea=node('section');
+  const workTools=node('div'),importArea=node('section'),addArea=node('section');importArea.className='cw-desk-import-area';
   workTools.append(node('h3','Work inbox'),count,toolbar);
   const taskFinder=mountTaskFinder(workTools,doc,resetStatus=>{if(resetStatus)filter.value='all';render();});
   function clearWorkFilters(){filter.value='all';taskFinder.reset();}
@@ -719,6 +734,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
   return ()=>{try { try { decisionQueue.dispose(); } finally { closeMeetings?.(); } } finally {
     disposed=true;
     closeManagerOverview();
+    menu.removeEventListener('keydown',closeMobileMenu);main.removeEventListener('focusin',revealMobileFocus);
     narrow?.removeEventListener?.('change',syncMenu);
     for(const agent of configuredAgents){
       if(typeof agent.restore==='function'){

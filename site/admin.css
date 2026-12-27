@@ -158,13 +158,14 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 
 /* Signed-in workspace navigation: one desktop sidebar, one mobile disclosure. */
 .cw-desk-shell {display:grid;grid-template-columns:minmax(10rem,15rem) minmax(0,1fr);gap:clamp(12px,2vw,24px);align-items:start;min-inline-size:0}
-.cw-desk-sidebar {min-inline-size:0;position:sticky;top:1rem;max-block-size:calc(100vh - 2rem);overflow:auto;align-self:start;padding:8px}
+.cw-desk-sidebar {box-sizing:border-box;min-inline-size:0;position:sticky;top:1rem;max-block-size:calc(100vh - 7rem);overflow:auto;align-self:start;padding:8px}
 .cw-desk-sidebar h2 {font-size:1.15rem;margin:0 0 .5rem}
 .cw-desk .cw-desk-menu {margin:0;min-inline-size:0}
 .cw-desk .cw-desk-menu-title {display:none}
 .cw-desk .cw-desk-sidebar nav {display:grid;gap:6px;margin:0;min-inline-size:0}
 .cw-desk .cw-desk-sidebar button {box-sizing:border-box;display:block;width:100%;min-height:44px;min-inline-size:0;margin:0;text-align:start;overflow-wrap:anywhere}
 .cw-desk .cw-desk-sidebar button[aria-current="page"] {background:#9af7e8;color:#0d1727;font-weight:700}
+.cw-desk .cw-desk-sidebar .cw-desk-end {background:transparent;color:#f6faff;border-color:#7599b5}
 .cw-desk .cw-desk-agent-menu {border:1px solid #405572;border-radius:.5rem;padding:0 .4rem;margin:0;min-inline-size:0}
 .cw-desk .cw-desk-agent-menu summary {overflow-wrap:anywhere;min-block-size:44px}
 .cw-desk .cw-desk-agent-menu button {margin-block:6px}
@@ -174,8 +175,9 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 @media(max-width:700px){
   .cw-desk-shell {display:block}
   /* Keep the collapsed menu reachable during pane and form focus/scroll. */
-  .cw-desk-sidebar {position:sticky;top:0;z-index:2;max-block-size:calc(100vh - .5rem);max-block-size:calc(100dvh - .5rem);overflow:auto;padding:6px 4px;background:#15243b;margin-block-end:12px}
+  .cw-desk-sidebar {box-sizing:border-box;position:sticky;top:0;z-index:2;max-block-size:calc(100vh - .5rem);max-block-size:calc(100dvh - .5rem);overflow:auto;padding:6px 4px;background:#15243b;margin-block-end:12px}
   .cw-desk-main > section {scroll-margin-block-start:6rem}
+  .cw-desk-main .cw-desk-import-area,.cw-desk-main :is(input,textarea,select,button,summary,a,[tabindex]) {scroll-margin-block-start:6rem}
   .cw-desk-sidebar h2 {display:none}
   .cw-desk .cw-desk-menu-title {display:list-item;border:1px solid #7599b5;border-radius:.5rem;padding:0 .6rem;min-block-size:44px}
   .cw-desk .cw-desk-menu[open] nav {padding:8px 4px 4px}
