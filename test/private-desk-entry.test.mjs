@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mountAdminEntry} from '../site/admin-route.mjs';
 import {mountTaskDependencies} from '../site/task-dependencies.mjs';
+import {mountPrivateDesk} from '../site/private-desk.mjs';
 
 class Node {
  constructor(tag){this.tag=tag;this.children=[];this.events={};this.style={};this.value='';this.hidden=false;}
@@ -137,7 +138,7 @@ test('owner overview shows exact owner, handoff recipient and meeting summary, b
  await signIn();
  const button=text=>walk(desk).find(n=>n.tag==='button'&&n.textContent===text);
  const field=name=>find(desk,'name',name);
- assert.equal(button('Owner overview')['aria-pressed'],'true');
+ assert.equal(button('Overview')['aria-pressed'],'true');
  button('Start from scratch').dispatch('click');
  field('title').value='Accept fixture';
  field('owner').value='Writer';
@@ -146,12 +147,12 @@ test('owner overview shows exact owner, handoff recipient and meeting summary, b
  field('edit-next').value='Check the updated receipt';
  field('edit-due').value='2026-12-21';
  field('edit-next').parent.parent.dispatch('submit');
- button('Owner overview').dispatch('click');
+ button('Overview').dispatch('click');
  assert.ok(find(desk,'textContent','Next action: Check the updated receipt'));
  button('Open task: Accept fixture').dispatch('click');
  field('next').value='Reviewer';
  find(desk,'textContent','Propose handoff').parent.children.find(n=>n.tag==='button').dispatch('click');
- button('Owner overview').dispatch('click');
+ button('Overview').dispatch('click');
  assert.ok(find(desk,'textContent','Handoff pending · Accept fixture'));
  assert.ok(find(desk,'textContent','Owner: Writer · Due: 2026-12-21'));
  assert.ok(find(desk,'textContent','Awaiting decision from: Reviewer'));
@@ -164,7 +165,7 @@ test('owner overview shows exact owner, handoff recipient and meeting summary, b
  field('summary').value='Review the receipt first.';
  field('transcript').value='Transcript is not in the overview.';
  meetingForm.dispatch('submit');
- button('Owner overview').dispatch('click');
+ button('Overview').dispatch('click');
  const ownerPanel=find(desk,'textContent','Latest recorded meeting').parent;
  assert.ok(find(ownerPanel,'textContent','Review the receipt first.'));
  assert.equal(find(ownerPanel,'textContent','Transcript is not in the overview.'),undefined);
@@ -421,14 +422,14 @@ test('counts-only brief refreshes reports and clears retained preview on change,
  const field=n=>find(desk,'name',n),btn=n=>find(desk,'textContent',n);
  btn('Work inbox').dispatch('click');field('title').value='private project';field('owner').value='secret owner';field('doneWhen').value='internal evidence';field('title').parent.parent.dispatch('submit');
  field('work-status').value='in-progress';btn('Record status').dispatch('click');
- btn('Owner overview').dispatch('click');const prepare=btn('Prepare counts-only status brief');prepare.dispatch('click');
+ btn('Overview').dispatch('click');const prepare=btn('Prepare counts-only status brief');prepare.dispatch('click');
  const preview=field('status-brief');assert.equal(preview.scrollTop,0);assert.match(preview.value,/In progress \(operator-reported\): 1/);assert.doesNotMatch(preview.value,/private project|secret owner|internal evidence/);
  t.mock.timers.setTime(900000); // move time without firing scheduled timeout first
  preview.scrollTop=200;preview.setSelectionRange=(start,end)=>{preview.selection=[start,end];};
  prepare.dispatch('click');assert.equal(preview.scrollTop,0);assert.deepEqual(preview.selection,[0,0]);assert.match(preview.value,/Stale \/ activity unknown: 1/);assert.match(preview.value,/In progress \(operator-reported\): 0/);
  btn('Clear status brief').dispatch('click');assert.equal(preview.value,'');prepare.dispatch('click');assert.ok(preview.value);
  btn('Work inbox').dispatch('click');assert.equal(preview.value,'');prepare.dispatch('click');assert.equal(preview.value,'');
- btn('Owner overview').dispatch('click');prepare.dispatch('click');assert.ok(preview.value);const stale=prepare.events.click;
+ btn('Overview').dispatch('click');prepare.dispatch('click');assert.ok(preview.value);const stale=prepare.events.click;
  nodes.end.dispatch('click');assert.equal(preview.value,'');assert.equal(prepare.disabled,true);stale({preventDefault(){}});assert.equal(preview.value,'');
 });
 
@@ -496,7 +497,7 @@ test('dependency impact and exact task navigation count distinct records, reset 
  const retained=field('dependency-task').children.slice(),closed=btn('Open predecessor task #1'),closedCallback=closed.events.click;
  panel.open=false;panel.dispatch('toggle');assert.equal(field('dependency-task').children.length,0);assert.ok(retained.every(n=>!n.textContent&&!n.value));assert.equal(closed.textContent,'');closedCallback({preventDefault(){}});
  panel.open=true;panel.dispatch('toggle');assert.equal(field('dependency-task').value,'task-3');assert.ok(btn('2 direct dependency link(s) recorded.'));
- const hidden=btn('Open predecessor task #2'),hiddenCallback=hidden.events.click;btn('Owner overview').dispatch('click');assert.equal(field('dependency-task').children.length,0);assert.equal(hidden.textContent,'');hiddenCallback({preventDefault(){}});
+ const hidden=btn('Open predecessor task #2'),hiddenCallback=hidden.events.click;btn('Overview').dispatch('click');assert.equal(field('dependency-task').children.length,0);assert.equal(hidden.textContent,'');hiddenCallback({preventDefault(){}});
  btn('Work inbox').dispatch('click');assert.equal(field('dependency-task').value,'task-3');const ended=btn('Open predecessor task #2'),endedCallback=ended.events.click;nodes.end.dispatch('click');assert.equal(ended.textContent,'');assert.equal(ended.disabled,true);endedCallback({preventDefault(){}});assert.equal(desk.children.length,0);
 });
 
@@ -537,7 +538,7 @@ test('fill missing completed link without reopen, invalid draft retained for cor
  proof.value='https://example.invalid/proof';panel.open=false;panel.dispatch('toggle');assert.equal(proof.value,'');panel.open=true;proof.value='https://example.invalid/proof';form.dispatch('submit');
  assert.equal(proof.value,'');assert.equal(proof.disabled,true);assert.ok(btn('Completion recorded · link unverified'));assert.ok(btn('Reopen work'));assert.equal(btn('Add missing completion evidence link'),undefined);
  const anchor=btn('Open unverified evidence at example.invalid');assert.equal(anchor.href,'https://example.invalid/proof');assert.equal(anchor.rel,'noopener noreferrer');assert.equal(anchor.referrerPolicy,'no-referrer');
- submit({preventDefault(){}});assert.equal(proof.value,'');btn('Owner overview').dispatch('click');assert.equal(anchor.href,'');assert.equal(anchor.textContent,'');assert.equal(anchor.hidden,true);
+ submit({preventDefault(){}});assert.equal(proof.value,'');btn('Overview').dispatch('click');assert.equal(anchor.href,'');assert.equal(anchor.textContent,'');assert.equal(anchor.hidden,true);
  btn('Work inbox').dispatch('click');assert.equal(anchor.href,'https://example.invalid/proof');assert.equal(anchor.hidden,false);
  const filter=find(desk,'aria-describedby','cw-desk-completion-evidence-count');filter.value='completion-no-evidence';filter.dispatch('change');assert.equal(anchor.href,'');assert.equal(anchor.textContent,'');assert.ok(btn('No completed tasks are missing an evidence link.'));
  nodes.end.dispatch('click');assert.equal(desk.children.length,0);
@@ -564,4 +565,67 @@ test('completed evidence link refuses click/auxclick/context after elapsed deadl
  t.mock.timers.setTime(645000);for(const cb of callbacks)cb({preventDefault(){prevented++;}});
  assert.equal(prevented,3);assert.equal(link.href,'');assert.equal(link.textContent,'');assert.equal(link.hidden,true);
  nodes.end.dispatch('click');callbacks[0]({preventDefault(){prevented++;}});assert.equal(prevented,4);assert.equal(link.href,'');
+});
+
+test('sidebar shows one selected pane and retains the configured agent node',()=>{
+ const root=new Node('section'),doc=new Node('document');doc.createElement=t=>new Node(t);
+ doc.defaultView=new Node('window');doc.defaultView.performance={now:()=>Date.now()};
+ let narrow=true,listener,ended=0,restored=0,allowed=true;
+ const media={get matches(){return narrow;},addEventListener(k,fn){listener=fn;},removeEventListener(k,fn){if(listener===fn)listener=undefined;}};
+ doc.defaultView.matchMedia=()=>media;
+ const supplied=new Node('section');supplied.nodeType=1;supplied.hidden=true;
+ const parking=new Node('div');
+ const close=mountPrivateDesk(root,doc,{canUseSession:()=>allowed,onEndSession:()=>ended++,
+  agentPanels:[{id:'codex-manager',label:'Codex Manager',content:supplied,restore:node=>{assert.equal(node,supplied);parking.append(node);restored++;}}]});
+ const btn=text=>walk(root).find(n=>n.tag==='button'&&n.textContent===text),pane=id=>find(root,'id','cw-desk-pane-'+id);
+ const menu=find(root,'className','cw-desk-menu'),agentMenu=find(root,'className','cw-desk-agent-menu');
+ assert.equal(menu.open,false);assert.equal(agentMenu.open,true);assert.equal(btn('Overview')['aria-current'],'page');assert.equal(pane('overview').hidden,false);
+ assert.equal(pane('work').hidden,true);assert.equal(pane('overview').focused,true);assert.deepEqual(pane('overview').focusOptions,{preventScroll:true});
+ menu.open=true;btn('Bring your team').dispatch('click');assert.equal(menu.open,false);assert.equal(btn('Bring your team')['aria-current'],'page');
+ assert.equal(pane('work').hidden,false);assert.equal(pane('work').children[0].hidden,true);assert.equal(pane('work').children[1].hidden,true);assert.equal(pane('work').children[2].hidden,false);
+ assert.equal(find(root,'name','key').parent.hidden,false);assert.equal(find(root,'name','title').focused,true);
+ find(root,'name','key').value='unsaved-task-key';
+ btn('Start from scratch').dispatch('click');assert.equal(btn('Start from scratch')['aria-current'],'page');assert.equal(find(root,'name','key').parent.hidden,true);
+ btn('Bring your team').dispatch('click');assert.equal(find(root,'name','key').value,'unsaved-task-key');
+ btn('Start from scratch').dispatch('click');
+ btn('Import task list').dispatch('click');assert.equal(btn('Import task list')['aria-current'],'page');assert.equal(pane('work').children[0].hidden,true);assert.equal(pane('work').children[1].hidden,false);assert.equal(pane('work').children[2].hidden,true);
+ assert.equal(find(root,'name','task-import-input').focused,true);
+ btn('Work inbox').dispatch('click');assert.equal(btn('Work inbox')['aria-current'],'page');assert.equal(pane('work').children[0].hidden,false);assert.equal(pane('work').children[1].hidden,true);assert.equal(pane('work').children[2].hidden,false);
+ btn('Codex Manager').dispatch('click');assert.equal(btn('Codex Manager')['aria-current'],'page');assert.equal(pane('agent-codex-manager').hidden,false);
+ assert.equal(pane('agent-codex-manager').children[0],supplied);assert.equal(supplied.hidden,true);assert.equal(pane('work').hidden,true);
+ assert.deepEqual(pane('agent-codex-manager').focusOptions,{preventScroll:true});assert.deepEqual(pane('agent-codex-manager').scrollOptions,{block:'start',inline:'nearest'});
+ assert.equal(btn('Claude'),undefined);
+ btn('Connections').dispatch('click');assert.ok(find(root,'textContent','Codex Manager is configured for Talk to an agent; current inbox availability appears there.'));
+ narrow=false;listener();assert.equal(menu.open,true);
+ const stale=btn('End this session').events.click;assert.equal(ended,0);btn('End this session').dispatch('click');assert.equal(ended,1);
+ allowed=false;stale({});assert.equal(ended,1);close();assert.equal(restored,1);assert.equal(listener,undefined);assert.equal(root.children.length,0);
+ stale({});assert.equal(ended,1);assert.equal(parking.children[0],supplied);
+});
+test('no agent or end callback never creates fake destinations',()=>{
+ const root=new Node('section'),doc=new Node('document');doc.createElement=t=>new Node(t);
+ doc.defaultView=new Node('window');doc.defaultView.performance={now:()=>Date.now()};
+ const close=mountPrivateDesk(root,doc);
+ assert.ok(find(root,'textContent','No configured agents in this session.'));
+ assert.equal(walk(root).find(n=>n.tag==='button'&&n.textContent==='Codex Manager'),undefined);
+ assert.equal(walk(root).find(n=>n.tag==='button'&&n.textContent==='End this session'),undefined);
+ close();
+});
+test('explicit End can scrub an elapsed session but cannot repeat',()=>{
+ const root=new Node('section'),doc=new Node('document');doc.createElement=t=>new Node(t);
+ doc.defaultView=new Node('window');doc.defaultView.performance={now:()=>Date.now()};
+ let allowed=true,ended=0;const close=mountPrivateDesk(root,doc,{canUseSession:()=>allowed,onEndSession:()=>ended++});
+ const end=walk(root).find(n=>n.tag==='button'&&n.textContent==='End this session');allowed=false;end.dispatch('click');end.dispatch('click');
+ assert.equal(ended,1);close();end.dispatch('click');assert.equal(ended,1);
+});
+test('multiple configured agents are individually selectable and duplicate descriptors ignored',()=>{
+ const root=new Node('section'),doc=new Node('document');doc.createElement=t=>new Node(t);
+ doc.defaultView=new Node('window');doc.defaultView.performance={now:()=>Date.now()};
+ const a=new Node('section'), b=new Node('section');a.nodeType=b.nodeType=1;
+ const close=mountPrivateDesk(root,doc,{agentPanels:[{id:'one',label:'First test agent',content:a},{id:'two',label:'Second test agent',content:b},{id:'one',label:'Duplicate',content:b}]});
+ const btn=text=>walk(root).find(n=>n.tag==='button'&&n.textContent===text),pane=id=>find(root,'id','cw-desk-pane-'+id);
+ assert.equal(btn('Duplicate'),undefined);
+ assert.equal(pane('agent-one').hidden,true);assert.equal(pane('agent-two').hidden,true);
+ btn('First test agent').dispatch('click');assert.equal(pane('agent-one').children[0],a);assert.equal(pane('agent-two').hidden,true);
+ btn('Second test agent').dispatch('click');assert.equal(pane('agent-two').children[0],b);assert.equal(pane('agent-one').hidden,true);
+ close();
 });

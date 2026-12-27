@@ -1,3 +1,4 @@
+import {createAdminAgentSlots} from '../fixtures/admin-agent-slot-fixture.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {mountAdminEntry} from '../site/admin-route.mjs';
@@ -24,12 +25,13 @@ function fixture() {
   const admin = Object.fromEntries(['back','form','code','submit','end','status'].map(k => [k,control()]));
   const ui = Object.fromEntries(['status','exchange','question','answer','sent','replied','refresh','form','input','send','clear','confirm','cancel'].map(k => [k,control()]));
   const area = {hidden:true, querySelector:s => ui[s.slice(14,-1)]};
-  const panel = {querySelector:s => s === '[data-mailbox]' ? area : admin[s.slice(12,-1)]};
+  const slots=createAdminAgentSlots(area);
+  const panel = {querySelector:s => s==='[data-mailbox]'?area:s==='[data-private-desk]'?slots.desk:s==='[data-admin-agent-home]'?slots.home:admin[s.slice(12,-1)]};
   const listeners=new Map();
   const listen=(name,fn)=>listeners.set(name,[...(listeners.get(name)??[]),fn]);
   const doc={hidden:true,getElementById:()=>null,querySelector:()=>panel,querySelectorAll:()=>[{getAttribute:()=>META}],addEventListener:listen,defaultView:{addEventListener:listen}};
   const event=name=>{for(const fn of listeners.get(name)??[])fn();};
-  return {doc,area,admin,ui,event};
+  return {doc,area,admin,ui,event,slots};
 }
 
 function service() {
@@ -102,14 +104,14 @@ function mount(server) {
     receive(issued.bearer);
     return {kind:'accepted',expiresInSeconds:(issued.expiresAt-Date.now())/1000};
   },{
-    connectMailbox:(meta,bearer)=>createAdminMailboxSession(meta,bearer,server.send),
+    mountDesk:view.slots.mountDesk,connectMailbox:(meta,bearer)=>createAdminMailboxSession(meta,bearer,server.send),
   });
   return {
     ...view,
     async signIn(ttl) {
       issued = server.issue(OWNER,ttl);
       view.admin.code.value = 'synthetic-admin-password';
-      await view.admin.form.handlers.submit(click);
+      await view.admin.form.handlers.submit(click);view.slots.select();
       assert.equal(view.admin.code.value,'');
       assert.equal(view.area.hidden,false);
       return issued;
@@ -203,7 +205,7 @@ test('late initial read after sign-out cannot revive private content',async t=>{
   const x=fixture();let resolveRead,ended=0;
   mountAdminEntry(x.doc,new URL('https://crew.example/admin'),async (_m,_p,_s,receive)=>{
     receive('fixture.bearer');return {kind:'accepted',expiresInSeconds:60};
-  },{connectMailbox(){return {read:()=>new Promise(resolve=>{resolveRead=resolve;}),end(){ended++;}};}});
+  },{mountDesk:x.slots.mountDesk,connectMailbox(){return {read:()=>new Promise(resolve=>{resolveRead=resolve;}),end(){ended++;}};}});
   x.admin.code.value='fixture';
   const pending=x.admin.form.handlers.submit(click);await flush();
   x.admin.end.handlers.click();
@@ -217,7 +219,7 @@ test('expired session with suspended timer cannot render late answer',async t=>{
   const x=fixture();let resolveRead;
   mountAdminEntry(x.doc,new URL('https://crew.example/admin'),async (_m,_p,_s,receive)=>{
     receive('fixture.bearer');return {kind:'accepted',expiresInSeconds:1};
-  },{connectMailbox(){return {read:()=>new Promise(resolve=>{resolveRead=resolve;}),end(){}};}});
+  },{mountDesk:x.slots.mountDesk,connectMailbox(){return {read:()=>new Promise(resolve=>{resolveRead=resolve;}),end(){}};}});
   x.admin.code.value='fixture';const pending=x.admin.form.handlers.submit(click);await flush();
   t.mock.timers.setTime(NOW.getTime()+2000);
   resolveRead({kind:'ready',data:{state:'answered',receipt:'synthetic-receipt',question:'fixture question',answer:'fixture answer',askedAt:NOW.toISOString(),answeredAt:NOW.toISOString()}});

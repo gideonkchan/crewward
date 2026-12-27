@@ -115,7 +115,7 @@ test('actual signed-in desk imports existing plans only after confirmation, neve
  assert.equal(walk(d).filter(n=>n.className==='cw-desk-card').length,0);
  confirm(d).dispatch('click');assert.equal(walk(d).filter(n=>n.className==='cw-desk-card').length,2);
  assert.match(d.textContent,/2 unfinished · 0 awaiting handoff/);assert.match(d.textContent,/Task ID: issue-1/);
- btn(d,'Owner overview').dispatch('click');assert.match(d.textContent,/Waiting/);
+ btn(d,'Overview').dispatch('click');assert.match(d.textContent,/Waiting/);
  btn(d,'Work inbox').dispatch('click');paste(d,row(3));review(d);assert.equal(confirm(d).disabled,false);
  const retained=find(d,'textContent','Row 1: Task 3').firstChild;const retainedInput=input(d);f.nodes.end.dispatch('click');
  assert.equal(retained.data,'');assert.equal(retainedInput.value,'');assert.equal(d.children.length,0);

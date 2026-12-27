@@ -122,7 +122,7 @@ test('signed-in owner digest reflects task edits and handoff decisions without i
  const a=card(desk,'Blocked A');find(a,'name','edit-next').value='Check https://private.invalid/secret';
  find(a,'name','edit-due').value='2026-12-25';find(a,'name','edit-next').parent.parent.dispatch('submit');
  const c=card(desk,'Ready C');find(c,'name','next').value='Reviewer';button(c,'Propose handoff').dispatch('click');
- button(desk,'Owner overview').dispatch('click');
+ button(desk,'Overview').dispatch('click');
  const d=area(desk);assert.match(d.textContent,/2 blocked · 1 pending handoffs/);assert.match(d.textContent,/Ready C · Not recorded as blocked/);
  assert.match(d.textContent,/Missing details: next action \/ unblock step, due date/);
  choose(desk,'Blocked A');prepare(desk);
@@ -133,17 +133,17 @@ test('signed-in owner digest reflects task edits and handoff decisions without i
  const oldA=card(desk,'Blocked A');find(oldA,'name','edit-next').value='Confirm dependency owner';
  find(oldA,'name','edit-next').parent.parent.dispatch('submit');
  assert.equal(preview(desk).value,'');assert.equal(button(d,'Prepare waiting digest').disabled,true);
- button(desk,'Owner overview').dispatch('click');choose(desk,'Blocked A');prepare(desk);
+ button(desk,'Overview').dispatch('click');choose(desk,'Blocked A');prepare(desk);
  assert.match(preview(desk).value,/Confirm dependency owner/);
  button(desk,'Work inbox').dispatch('click');
  const a2=card(desk,'Blocked A');find(a2,'name','next').value='Recipient';button(a2,'Propose handoff').dispatch('click');
  assert.equal(preview(desk).value,'');
- button(desk,'Owner overview').dispatch('click');choose(desk,'Blocked A');prepare(desk);
+ button(desk,'Overview').dispatch('click');choose(desk,'Blocked A');prepare(desk);
  assert.match(preview(desk).value,/Pending handoff to: Recipient/);assert.match(preview(desk).value,/Recorded owner: Synthetic owner/);
  button(desk,'Work inbox').dispatch('click');
  const a3=card(desk,'Blocked A');find(a3,'name','recipient').value='Recipient';button(a3,'Record acceptance').dispatch('click');
  assert.equal(preview(desk).value,'');
- button(desk,'Owner overview').dispatch('click');choose(desk,'Blocked A');prepare(desk);
+ button(desk,'Overview').dispatch('click');choose(desk,'Blocked A');prepare(desk);
  assert.match(preview(desk).value,/Recorded owner: Recipient/);assert.doesNotMatch(preview(desk).value,/Pending handoff to/);
  button(desk,'Work inbox').dispatch('click');record(desk,'Blocked A','ready');
  assert.equal(preview(desk).value,'');assert.equal(button(d,'Prepare waiting digest').disabled,true);
@@ -153,7 +153,7 @@ for(const ending of ['signout','expiry','pagehide'])test('signed-in waiting note
  t.mock.timers.enable({apis:['Date','setTimeout'],now:600000});
  const f=fixture(async()=>({kind:'accepted',expiresInSeconds:45}));await f.signIn();
  button(f.desk,'Start from scratch').dispatch('click');add(f.desk,'Blocked fixture');record(f.desk,'Blocked fixture','waiting');
- button(f.desk,'Owner overview').dispatch('click');
+ button(f.desk,'Overview').dispatch('click');
  const oldCheck=choose(f.desk,'Blocked fixture'),oldText=oldCheck.parent.children[1].firstChild;
  prepare(f.desk);const box=preview(f.desk),oldPrepare=button(area(f.desk),'Prepare waiting digest');
  assert.match(box.value,/Blocked fixture/);
@@ -170,7 +170,7 @@ test('waiting digest scrub runs before a different private panel disposer can th
  t.mock.timers.enable({apis:['Date','setTimeout'],now:600000});
  const f=fixture(async()=>({kind:'accepted',expiresInSeconds:45}));await f.signIn();
  button(f.desk,'Start from scratch').dispatch('click');add(f.desk,'Blocked fixture');record(f.desk,'Blocked fixture','waiting');
- button(f.desk,'Owner overview').dispatch('click');const oldCheck=choose(f.desk,'Blocked fixture');
+ button(f.desk,'Overview').dispatch('click');const oldCheck=choose(f.desk,'Blocked fixture');
  const retained=oldCheck.parent.children[1].firstChild;prepare(f.desk);const note=preview(f.desk);
  assert.match(note.value,/Blocked fixture/);
  const usage=find(f.desk,'className','cw-usage-overhead');

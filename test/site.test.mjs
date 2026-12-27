@@ -36,7 +36,7 @@ test('the Midas build serves a relocatable static dashboard file set', () => {
   assert.match(html, /<template id="cw-admin-entry">/);
   for (const route of ['admin','sign-in']) {
     const entry = readFileSync(`dist/${route}/index.html`,'utf8');
-    assert.match(entry, /<h1>Sign in to CrewWard<\/h1>/);
+    assert.match(entry, /<h1 data-admin-heading>Sign in to CrewWard<\/h1>/);
     assert.match(entry, /Sign-in is not available/);
     const back = entry.match(/data-admin-back href="([^"]+)"/)?.[1];
     assert.ok(back);

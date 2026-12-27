@@ -49,7 +49,7 @@ test('meeting saves update the summary without replacing unfinished task handoff
  click('Work inbox');
  assert.equal(field('next'),recipient); assert.equal(field('why'),note);
  assert.equal(recipient.value,'Reviewer'); assert.equal(note.value,'Unsubmitted handoff draft');
- click('Owner overview');
+ click('Overview');
  assert.ok(find(desk,'textContent','Synthetic executive summary'));
  assert.equal(find(find(desk,'textContent','Latest recorded meeting').parent,'textContent','Nonpublic fixture text'),undefined);
 });
@@ -67,10 +67,10 @@ test('full-inbox shortcut resets only the shortcut filter and exposes the overdu
  }
  const filter=find(desk,'tag','select');
  filter.value='blocked';filter.dispatch('change');
- click('Owner overview');click('Work inbox');
+ click('Overview');click('Work inbox');
  assert.equal(filter.value,'blocked');
  assert.equal(find(desk,'textContent','Overdue: 2026-12-16'),undefined);
- click('Owner overview');click('Open full work inbox');
+ click('Overview');click('Open full work inbox');
  assert.equal(filter.value,'all');
  assert.ok(find(desk,'textContent','Overdue: 2026-12-16'));
 });

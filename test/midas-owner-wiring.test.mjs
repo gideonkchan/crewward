@@ -154,14 +154,25 @@ test('protected server can deny a locally accepted receipt; 400 ask returns no s
 });
 
 
-function passwordController(status=200) {
+function passwordController(status=200,{projection={enabled:true,state:'empty'},failMount=false,lateRead}={}) {
   const control=()=>({handlers:{},focus(){},addEventListener(k,v){this.handlers[k]=v;}});
-  const admin=Object.fromEntries(['back','form','code','submit','end','status'].map(k=>[k,control()]));
+  const admin=Object.fromEntries(['back','form','code','submit','end','status','heading','help'].map(k=>[k,control()]));
   const ui=Object.fromEntries(['status','exchange','question','answer','sent','replied','refresh','form','input','send','clear','confirm','cancel'].map(k=>[k,control()]));
   const area={hidden:true,querySelector:s=>ui[s.slice(14,-1)]};
-  const panel={querySelector:s=>s==='[data-mailbox]'?area:admin[s.slice(12,-1)]};
-  const doc={hidden:true,getElementById:()=>null,querySelector:()=>panel,querySelectorAll:()=>[{getAttribute:()=>META}]};
-  const calls=[];
+  const container=()=>({hidden:true,append(node){if(node.parentNode)node.parentNode.content=undefined;this.content=node;node.parentNode=this;},replaceChildren(){this.content=undefined;}});
+  const home=container(),desk=container();home.append(area);
+  let current,slot;
+  const mounts=[];
+  const mountDesk=(root,_doc,options)=>{
+    assert.equal(root,desk);current=options;mounts.push(options);
+    slot=container();if(options.agentPanels.length)slot.append(options.agentPanels[0].content);
+    if(failMount)throw Error('synthetic desk mount failure');
+    return ()=>{current=undefined;slot.hidden=true;};
+  };
+  const panel={querySelector:s=>s==='[data-mailbox]'?area:s==='[data-private-desk]'?desk:s==='[data-admin-agent-home]'?home:admin[s.slice(12,-1)]};
+  const pagehide=[];
+  const doc={hidden:true,getElementById:()=>null,querySelector:()=>panel,querySelectorAll:()=>[{getAttribute:()=>META}],defaultView:{addEventListener(k,fn){if(k==='pagehide')pagehide.push(fn);}}};
+  const calls=[];let markRead;const readStarted=new Promise(resolve=>{markRead=resolve;});
   const send=async(url,opts)=>{
     calls.push({url,opts});
     if(url===META+'/session')return json({role:'admin',token:BEARER,expiresInSeconds:300});
@@ -169,23 +180,40 @@ function passwordController(status=200) {
     assert.equal(opts.method,'GET');
     assert.deepEqual(opts.headers,{authorization:'Bearer '+BEARER});
     assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,'error');
-    return json(status===200?{enabled:true,state:'empty'}:{untrusted:'fixture body must not render'},status);
+    markRead();
+    return lateRead ? await lateRead : json(status===200?projection:{untrusted:'fixture body must not render'},status);
   };
   const adapters=buildAdminMailboxAdapters({enabled:'true',origin:ORIGIN,send});
   mountAdminEntry(doc,new URL('https://crewward-c4ba92.midaslab.app/admin'),
-    (m,p,_s,receive)=>checkAdminCode(m,p,send,receive),adapters);
-  return {admin,ui,area,calls,adapters,signIn:async()=>{admin.code.value='synthetic-password';await admin.form.handlers.submit({preventDefault(){}});}};
+    (m,p,_s,receive)=>checkAdminCode(m,p,send,receive),{...adapters,mountDesk});
+  return {admin,ui,area,calls,adapters,home,mounts,readStarted,hidePage(){for(const fn of pagehide)fn();},get slot(){return slot;},get current(){return current;},
+    select(id){if(current?.canUseSession()&&current.agentPanels.some(a=>a.id===id)){slot.hidden=false;return true;}return false;},
+    overview(){if(slot)slot.hidden=true;},signIn:async()=>{admin.code.value='synthetic-password';await admin.form.handlers.submit({preventDefault(){}});}};
 }
 test('actual protected page uses accepted password then GET only; no pairing controls, popup or owner proof',async()=>{
   const x=passwordController();
-  assert.equal(x.calls.length,0);
+  assert.equal(x.calls.length,0);assert.equal(x.home.hidden,true);assert.equal(x.area.parentNode,x.home);
+  assert.equal(x.admin.heading.textContent,'Sign in to CrewWard');
+  const markup=adminContent('/');assert.match(markup,/<div data-admin-agent-home hidden>/);
   await x.signIn();assert.deepEqual(x.calls.map(c=>c.url),[META+'/session',META+'/crewward-mailbox']);
   assert.equal(x.area.hidden,false);assert.equal(x.ui.form.hidden,false);assert.equal(x.admin.code.value,'');
+  assert.equal(x.admin.end.hidden,true);assert.equal(x.admin.heading.textContent,'CrewWard workspace');
+  assert.deepEqual(x.current.agentPanels,[{id:'codex-manager',label:'Codex Manager',content:x.area}]);
+  assert.equal(x.slot.hidden,true);assert.equal(x.area.parentNode,x.slot);
+  assert.equal(x.select('claude'),false);assert.equal(x.select('codex-manager'),true);
+  assert.equal(x.slot.hidden,false);x.overview();assert.equal(x.slot.hidden,true);
+  assert.equal(x.select('codex-manager'),true);assert.equal(x.calls.length,2);
   assert.doesNotMatch(adminContent('/'),/data-admin-pair|Connect Codex Manager|Re-confirm owner access|Cancel owner confirmation/);
   assert.match(adminContent('/'),/Anyone with this site's administrator password/);
-  x.admin.end.handlers.click();assert.equal(x.area.hidden,true);
+  const oldEnd=x.current.onEndSession;oldEnd();assert.equal(x.area.hidden,true);
+  assert.equal(x.area.parentNode,x.home);assert.equal(x.home.hidden,true);
+  assert.equal(x.admin.heading.textContent,'Sign in to CrewWard');
   assert.deepEqual(await x.adapters.connectMailbox(META,BEARER).read(),{kind:'denied'});
   assert.equal(x.calls.length,2);
+  await x.signIn();assert.equal(x.calls.length,4);assert.equal(x.mounts.length,2);
+  assert.equal(x.area.parentNode,x.slot);assert.equal(x.slot.hidden,true);
+  oldEnd();assert.equal(x.admin.form.hidden,true);assert.equal(x.current.canUseSession(),true);
+  x.current.onEndSession();assert.equal(x.area.parentNode,x.home);
 });
 test('actual password adapter rejects 401/403 and disables 404 without replay or leaking response',async()=>{
   for(const status of [401,403,404]){
@@ -196,7 +224,8 @@ test('actual password adapter rejects 401/403 and disables 404 without replay or
     assert.doesNotMatch(x.ui.status.textContent,/untrusted|fixture body/);
     const before=x.calls.length;x.ui.refresh.handlers.click();await new Promise(r=>setImmediate(r));
     assert.equal(x.calls.length,before);
-    if(status===404)x.admin.end.handlers.click();
+    if(status===404){assert.equal(x.select('codex-manager'),true);assert.equal(x.slot.hidden,false);x.current.onEndSession();}
+    assert.equal(x.area.parentNode,x.home);assert.equal(x.area.hidden,true);
   }
 });
 test('password adapter requires exact issuer and verified matching site/bearer, no popup fallback',async()=>{
@@ -205,7 +234,7 @@ test('password adapter requires exact issuer and verified matching site/bearer, 
   const x=passwordController();await x.signIn();
   for(const [meta,bearer] of [[META,'foreign-bearer'],[ORIGIN+'/api/site-data/different-key',BEARER]])
     assert.deepEqual(await x.adapters.connectMailbox(meta,bearer).read(),{kind:'denied'});
-  assert.equal(x.calls.length,2);x.admin.end.handlers.click();
+  assert.equal(x.calls.length,2);x.current.onEndSession();
 });
 test('forget during asynchronous digest prevents resurrecting staff provenance',async t=>{
   let complete;
@@ -231,4 +260,43 @@ test('production adapter refuses three transplanted bearer/proof combinations be
   assert.equal(f.calls.length,2);
   assert.deepEqual(await f.adapters.connectMailbox(META,BEARER,PROOF).read(),{kind:'ready',data:{state:'empty'}});
   assert.equal(f.calls.length,3);
+});
+
+test('expiry parks the same scrubbed node and stale sidebar controls cannot revive it',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:NOW});
+  const x=passwordController();await x.signIn();assert.equal(x.select('codex-manager'),true);
+  const old=x.current;
+  t.mock.timers.tick(300_000);
+  assert.equal(x.area.parentNode,x.home);assert.equal(x.area.hidden,true);
+  assert.equal(x.home.hidden,true);assert.equal(old.canUseSession(),false);
+  assert.equal(x.select('codex-manager'),false);assert.equal(x.admin.form.hidden,false);
+  assert.equal(x.calls.length,2);old.onEndSession();assert.equal(x.calls.length,2);
+});
+
+test('switching Overview and agent panels retains a matched pending question without a send, clear or extra read',async()=>{
+  const question='Synthetic pending question';
+  const x=passwordController(200,{projection:{enabled:true,state:'waiting',receipt:'synthetic-navigation-receipt',
+    question,askedAt:new Date(NOW).toISOString()}});
+  await x.signIn();assert.equal(x.slot.hidden,true);assert.equal(x.ui.question.textContent,question);
+  x.select('codex-manager');x.overview();x.select('codex-manager');
+  assert.equal(x.ui.question.textContent,question);assert.equal(x.ui.answer.textContent,'');
+  assert.equal(x.calls.length,2);assert.deepEqual(x.calls.map(c=>c.opts.method),['POST','GET']);
+  x.current.onEndSession();assert.equal(x.ui.question.textContent,'');assert.equal(x.area.parentNode,x.home);
+});
+test('partial desk mount failure rolls back and never starts the mailbox',async()=>{
+  const x=passwordController(200,{failMount:true});await x.signIn();
+  assert.equal(x.calls.length,1);assert.equal(x.admin.form.hidden,false);
+  assert.equal(x.area.parentNode,x.home);assert.equal(x.area.hidden,true);
+  assert.equal(x.admin.heading.textContent,'Sign in to CrewWard');
+  assert.match(x.admin.status.textContent,/operations desk could not open/);
+});
+test('pagehide during initial read parks and scrubs; late response cannot expose the inbox',async()=>{
+  let resolve;
+  const lateRead=new Promise(r=>{resolve=r;});
+  const x=passwordController(200,{lateRead});const pending=x.signIn();await x.readStarted;
+  x.hidePage();assert.equal(x.area.parentNode,x.home);assert.equal(x.home.hidden,true);
+  resolve(json({enabled:true,state:'answered',receipt:'synthetic-navigation-receipt',
+    question:'Stale fixture question',answer:'Stale fixture answer',askedAt:new Date(NOW).toISOString(),answeredAt:new Date(NOW).toISOString()}));
+  await pending;assert.equal(x.area.hidden,true);assert.equal(x.ui.answer.textContent,'');
+  assert.equal(x.admin.heading.textContent,'Sign in to CrewWard');assert.equal(x.calls.length,2);
 });

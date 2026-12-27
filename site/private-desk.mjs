@@ -29,8 +29,9 @@ import {mountTaskPlanExport} from './task-plan-export.mjs';
 const completedWithoutEvidence=task=>task.status==='done'&&!task.evidenceUrl;
 const stateNames = {open:'Open tasks',blocked:'Waiting',done:'Done'};
 const failures = {'task-done':'Reopen completed work before changing it.','handoff-pending':'Resolve the handoff before changing this task.','stale-version':'This task changed. Reopen it before trying again.','invalid-task':'Check the required fields and try again.','not-found':'This task is no longer available.','recipient-mismatch':'Enter the named recipient exactly as shown.','invalid-evidence-url':'Enter an HTTPS evidence link without embedded credentials.','invalid-due-date':'Enter a valid due date.','not-completed':'Only a completed task can fill a missing completion link.','evidence-already-recorded':'A completion link is already recorded.'};
-const categories = [['overview','Owner overview'],['work','Work inbox'],['projects','Projects'],['meetings','Agents’ Meeting'],['connections','Connections'],['usage','Usage measurement']];
-export function mountPrivateDesk(root, doc,{canUseSession=()=>true}={}) {
+const categories = [['overview','Overview'],['work','Work inbox'],['projects','Projects'],['meetings','Agents’ Meeting'],['connections','Connections'],['usage','Usage measurement']];
+// Agent content and authorization are supplied by the host.
+export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[],onEndSession}={}) {
   const inbox=createWorkInbox();
   const overviewSession=createSessionOverview();
   // At most one short draft per task in the bounded, signed-in inbox.
@@ -57,35 +58,102 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true}={}) {
   heading.tabIndex=-1;
   const note=node('p','Pilot: changes last only until your sign-in expires, you sign out, or you close or reload this page. Use non-sensitive entries only.');
   note.className='cw-desk-note';
+  const shell=node('div');shell.className='cw-desk-shell';
+  const sidebar=node('aside');sidebar.className='cw-desk-sidebar';
+  const menu=node('details');menu.className='cw-desk-menu';
+  const narrow=doc.defaultView?.matchMedia?.('(max-width:700px)');
+  menu.open=!narrow?.matches;
+  const menuTitle=node('summary','Workspace menu · Overview');menuTitle.className='cw-desk-menu-title';
   const nav=node('nav');nav.setAttribute('aria-label','Workspace sections');
+  menu.append(menuTitle,nav);sidebar.append(heading,menu);
+  const main=node('div');main.className='cw-desk-main';
   const status=node('p');status.setAttribute('role','status');
-  const onboarding=node('div');
   const overview=node('section'), work=node('section'), meetings=node('section'), connections=node('section'), usage=node('section'), projects=node('section');
   const sections={overview,work,projects,meetings,connections,usage};
   registerMeetingFollowUp(meetings,prepareMeetingFollowUp,()=>{
     meetingAgenda.dispose();meetingProgress.dispose();setTaskSource();meetingSources.clear();
   });
-  const navBtns=new Map();
+  const navBtns=new Map(),navLabels=new Map();
   const decisions=node('section');sections.decisions=decisions;
+  const agentMenu=node('details');agentMenu.className='cw-desk-agent-menu';agentMenu.open=true;
+  agentMenu.append(node('summary','Talk to an agent'));
+  const configuredAgents=[];
+  const usedIds=new Set(),usedContent=new Set();
+  if(Array.isArray(agentPanels)&&agentPanels.length<=16)for(const agent of agentPanels){
+    if(!agent||typeof agent.id!=='string'||! /^[a-z0-9][a-z0-9-]{0,39}$/u.test(agent.id)||usedIds.has(agent.id)||
+      typeof agent.label!=='string'||!agent.label.trim()||agent.label.length>80||/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(agent.label)||
+      !agent.content||agent.content.nodeType!==1||agent.content===root||agent.content.contains?.(root)||usedContent.has(agent.content))continue;
+    const id='agent-'+agent.id,section=node('section');
+    const parent=agent.content.parentNode,next=agent.content.nextSibling;
+    usedIds.add(agent.id);usedContent.add(agent.content);
+    section.append(agent.content);sections[id]=section;
+    configuredAgents.push({id,label:agent.label,content:agent.content,parent,next,restore:agent.restore});
+  }
+  for(const [id,section] of Object.entries(sections)){
+    section.id='cw-desk-pane-'+id;section.tabIndex=-1;
+    section.setAttribute('aria-label',([...categories,['decisions','Decisions']].find(x=>x[0]===id)?.[1]??configuredAgents.find(x=>x.id===id)?.label??id));
+  }
   const handoffDrafts=createHandoffDrafts();
   const meetingAgenda=mountMeetingAgenda(meetings,doc);
   const meetingProgress=mountMeetingProgress(doc,openLinkedTask,clearRenderedMeetingText);
-  function show(name){
-    if(name!=='work'){taskPlanExport.hide();clearReadiness();hideCompletionEvidence();}
+  let activeView='overview';
+  function show(name,active=name){
+    if(disposed||!canUseSession()||!sections[name]||!navBtns.has(active))return false;
+    activeView=active;
+    const setup=active==='bring'||active==='start',importing=active==='import';
+    workTools.hidden=setup||importing;importArea.hidden=!importing;addArea.hidden=importing;
+    work.setAttribute('aria-label',name==='work'?navLabels.get(active):'Work inbox');
+    if(name!=='work'||setup||importing){taskPlanExport.hide();clearReadiness();hideCompletionEvidence();}
     if(name!=='overview')workStatusView.hide();
     for(const [id,section] of Object.entries(sections)){
       section.hidden=id!==name;
       if(id==='decisions'){if(section.hidden)decisionQueue.hide();else decisionQueue.render();}
-      navBtns.get(id).setAttribute('aria-pressed',String(id===name));
     }
-    dependencyView.setVisible(name==='work');
-    if(name==='work')refreshCompletionLinks();
+    for(const [id,b] of navBtns){
+      b.setAttribute('aria-pressed',String(id===active));
+      b.setAttribute('aria-current',id===active?'page':'false');
+    }
+    menuTitle.textContent='Workspace menu · '+navLabels.get(active);
+    if(configuredAgents.some(agent=>agent.id===active))agentMenu.open=true;
+    dependencyView.setVisible(name==='work'&&!setup&&!importing);
+    if(name==='work'&&!setup&&!importing)refreshCompletionLinks();
     if(name==='projects')projectPortfolio.render();else projectPortfolio.hide();
     refreshActivity();
+    return true;
   }
-  for(const [id,label] of [...categories,['decisions','Decisions']]){
-    const b=button(label,()=>show(id));navBtns.set(id,b);nav.append(b);
+  function route(id,label,target,action,container=nav){
+    const b=button(label,()=>{
+      if(disposed||!canUseSession())return;
+      if(narrow?.matches)menu.open=false;
+      action();
+    });
+    b.setAttribute('aria-controls',sections[target].id);
+    navBtns.set(id,b);navLabels.set(id,label);container.append(b);
   }
+  function navigate(name){
+    if(!show(name))return;
+    if(narrow?.matches){
+      sections[name].focus({preventScroll:true});
+      sections[name].scrollIntoView?.({block:'start',inline:'nearest'});
+    }else sections[name].focus();
+  }
+  route('overview','Overview','overview',()=>navigate('overview'));
+  for(const agent of configuredAgents)route(agent.id,agent.label,agent.id,()=>navigate(agent.id),agentMenu);
+  if(!configuredAgents.length)agentMenu.append(node('p','No configured agents in this session.'));
+  nav.append(agentMenu);
+  for(const [id,label] of [...categories.slice(1),['decisions','Decisions']])route(id,label,id,()=>navigate(id));
+  const setupMenu=node('details');setupMenu.className='cw-desk-agent-menu';setupMenu.open=true;
+  setupMenu.append(node('summary','Get started'));
+  route('bring','Bring your team','work',()=>choose(true,'bring'),setupMenu);
+  route('start','Start from scratch','work',()=>choose(false,'start'),setupMenu);
+  route('import','Import task list','work',()=>{if(show('work','import'))taskImport.open();},setupMenu);
+  nav.append(setupMenu);
+  let endRequested=false;
+  if(typeof onEndSession==='function')nav.append(button('End this session',()=>{
+    if(!disposed&&!endRequested){endRequested=true;onEndSession();}
+  }));
+  const syncMenu=()=>{menu.open=!narrow?.matches;};
+  narrow?.addEventListener?.('change',syncMenu);
   function field(label,name,attrs={}){
     const box=node('label',label+' ');
     const input=node('input');input.name=name;input.autocomplete='off';
@@ -140,20 +208,23 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true}={}) {
     render();
   });
   const rows=node('div');rows.className='cw-desk-rows';
-  work.append(node('h3','Work inbox'),count,toolbar);
-  const taskFinder=mountTaskFinder(work,doc,resetStatus=>{if(resetStatus)filter.value='all';render();});
+  const workTools=node('div'),importArea=node('section'),addArea=node('section');
+  workTools.append(node('h3','Work inbox'),count,toolbar);
+  const taskFinder=mountTaskFinder(workTools,doc,resetStatus=>{if(resetStatus)filter.value='all';render();});
   function clearWorkFilters(){filter.value='all';taskFinder.reset();}
-  const taskImport=mountTaskImport(work,doc,inbox,()=>{clearWorkFilters();render();});
-  const dependencyView=mountTaskDependencies(work,doc,{readTasks:()=>inbox.list(),openTask:openDependencyTask,canUseSession});
+  importArea.append(node('h3','Import task list'));
+  const taskImport=mountTaskImport(importArea,doc,inbox,()=>{clearWorkFilters();render();});
+  const dependencyView=mountTaskDependencies(workTools,doc,{readTasks:()=>inbox.list(),openTask:openDependencyTask,canUseSession});
   function openDependencyTask(id,version){
-    if(disposed||work.hidden||!canUseSession()||!inbox.list().some(task=>task.id===id&&task.version===version))return false;
+    if(disposed||work.hidden||workTools.hidden||!canUseSession()||!inbox.list().some(task=>task.id===id&&task.version===version))return false;
     clearWorkFilters();render();const target=taskHeadings.get(id);
     if(!target)return false;
     target.focus({preventScroll:true});target.style.scrollMarginBlockStart='16px';
     target.scrollIntoView?.({block:'start',inline:'nearest',behavior:'instant'});return true;
   }
-  work.append(rows,addHeading,form);
-  const closeBackup=mountTaskBackup(work,doc,inbox,()=>{clearWorkFilters();render();});
+  workTools.append(rows);
+  const closeBackup=mountTaskBackup(workTools,doc,inbox,()=>{clearWorkFilters();render();});
+  addArea.append(addHeading,form);work.append(workTools,importArea,addArea);
   const ownerRows=node('ol');
   const latestMeeting=node('div');
   const moreActions=button('Open full work inbox',()=>{
@@ -161,7 +232,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true}={}) {
     openSection('work');
   });
   const ownerSummary=node('p');
-  overview.append(node('h3','Owner overview'), node('p','Session records only. Status and handoffs are recorded by the operator, not verified agent activity.'));
+  overview.append(node('h3','Overview'), node('p','Session records only. Status and handoffs are recorded by the operator, not verified agent activity.'));
   const workStatusView=mountWorkStatusNow(overview,doc,{refresh:refreshActivity,canUseSession});
   overview.append(ownerSummary, ownerRows, moreActions, latestMeeting);
   const ownerWorkloadView=mountOwnerWorkload(overview,doc);
@@ -177,8 +248,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true}={}) {
     target.focus();return true;
   }
   function openSection(name, focus) {
-    show(name);
-    (focus?.()??navBtns.get(name)).focus();
+    if(show(name)) (focus?.()??sections[name]).focus();
   }
   function openLinkedTask(id,number){
     const source=meetingSources.get(id);
@@ -311,7 +381,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true}={}) {
   function registerCompletionAnchor(task,anchor){
     let retired=false;
     const guard=event=>{
-      const current=!retired&&!disposed&&!work.hidden&&canUseSession()&&!anchor.hidden&&inbox.list().find(t=>t.id===task.id&&t.version===task.version&&t.status==='done'&&t.evidenceUrl===task.evidenceUrl);
+      const current=!retired&&!disposed&&!work.hidden&&!workTools.hidden&&canUseSession()&&!anchor.hidden&&inbox.list().find(t=>t.id===task.id&&t.version===task.version&&t.status==='done'&&t.evidenceUrl===task.evidenceUrl);
       if(!current){event?.preventDefault?.();scrubCompletionAnchor(anchor);}
     };
     const events=['click','auxclick','contextmenu','pointerdown','focus'];
@@ -319,7 +389,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true}={}) {
     completionAnchors.push({id:task.id,version:task.version,anchor,dispose(){retired=true;for(const event of events)anchor.removeEventListener(event,guard);scrubCompletionAnchor(anchor);}});
   }
   function refreshCompletionLinks(){
-    const current=canUseSession()&&!disposed&&!work.hidden?new Map(inbox.list().map(t=>[t.id,t])):null;
+    const current=canUseSession()&&!disposed&&!work.hidden&&!workTools.hidden?new Map(inbox.list().map(t=>[t.id,t])):null;
     for(const {id,version,anchor} of completionAnchors){
       const t=current?.get(id);
       if(!t||t.version!==version||t.status!=='done'||!t.evidenceUrl){scrubCompletionAnchor(anchor);continue;}
@@ -346,7 +416,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true}={}) {
     const onToggle=()=>{if(!details.open)proof.input.value='';};
     const onSubmit=event=>{
       event.preventDefault();
-      if(retired||disposed||work.hidden||!canUseSession()||!details.open){clear();refreshCompletionLinks();return;}
+      if(retired||disposed||work.hidden||workTools.hidden||!canUseSession()||!details.open){clear();refreshCompletionLinks();return;}
       const r=inbox.fillCompletionEvidence(task.id,task.version,proof.input.value);
       if(r.ok){activityReports.delete(task.id);clear();}
       if(r.code==='invalid-evidence-url'){status.textContent='Use a plain HTTPS link up to 2048 characters, without query, fragment or embedded credentials.';return;}
@@ -468,7 +538,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true}={}) {
         if(task.handoff.note)card.append(node('p',task.handoff.note));
         const readiness=mountRecipientReadiness(doc,{read:()=>closeRoleRoster.recipientReadiness(task.handoff.to),
           isCurrent:()=>inbox.list().some(t=>t.id===task.id&&t.version===task.version&&t.handoff?.to===task.handoff.to),
-          isVisible:()=>!disposed&&!work.hidden&&canUseSession()});
+          isVisible:()=>!disposed&&!work.hidden&&!workTools.hidden&&canUseSession()});
         readiness.button.setAttribute('aria-describedby',taskHeading.id);
         readinessViews.push(readiness);card.append(readiness.box);
         const packetView=mountHandoffPacket(task,{node,button});packetViews.push(packetView);card.append(packetView.details);
@@ -554,13 +624,14 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true}={}) {
     e.preventDefault();
     const r=inbox.add({title:title.input.value,owner:owner.input.value,doneWhen:doneWhen.input.value,
       ...(dueDate.input.value?{dueDate:dueDate.input.value}:{}),...(evidence.input.value?{evidenceUrl:evidence.input.value}:{}),
-      ...(taskKey.input.value?{key:taskKey.input.value}:{})});
+      ...(!taskKey.box.hidden&&taskKey.input.value?{key:taskKey.input.value}:{})});
     if(r.ok){
       latestAddedId=r.task.id;
       if(taskSource&&taskSource.heading.isConnected!==false) meetingSources.set(r.task.id,taskSource);
       setTaskSource();
       clearWorkFilters();
       form.reset();
+      if(activeView==='bring'||activeView==='start')show('work');
     }
     feedback(r,'Task added.');
   });
@@ -570,17 +641,15 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true}={}) {
       return 'Finish or clear the existing task draft before opening this follow-up.';
     setTaskSource(source);
     taskKey.box.hidden=true;
-    show('work');title.input.focus();
+    if(show('work'))title.input.focus();
   }
   filter.addEventListener('change',render);
-  const choose=(existing)=>{
+  const choose=(existing,active)=>{
     taskKey.box.hidden=!existing;
-    if(!existing)taskKey.input.value='';
     addHeading.textContent=existing?'Record a task from your team':'Add your first task';
-    show('work');title.input.focus();
+    if(show('work',active))title.input.focus();
   };
-  onboarding.append(node('p','Get started'),button('Bring your team',()=>choose(true)),button('Start from scratch',()=>choose(false)),button('Import task list',()=>{show('work');taskImport.open();}));
-  connections.append(node('h3','Agent connections'),node('p','Codex Manager: not connected here yet.'),node('p','You can prepare a question from a task, then paste it into your existing Codex Manager conversation.'),node('p','Claude: not connected.'),node('p','Evidence links are unverified and may be out of date. CrewWard does not contact linked services.'));
+  connections.append(node('h3','Agent connections'),node('p',configuredAgents.some(agent=>agent.id==='agent-codex-manager')?'Codex Manager is configured for Talk to an agent; current inbox availability appears there.':'Codex Manager: not connected here yet.'),node('p','You can prepare a question from a task, then paste it into your existing Codex Manager conversation.'),node('p','Claude: not connected.'),node('p','Evidence links are unverified and may be out of date. CrewWard does not fetch those links.'));
   const decisionQueue=mountDecisionQueue(decisions,doc,{readTasks:()=>inbox.list(),openTask:openDecisionTask});
   function openDecisionTask(id){
     if(disposed||!inbox.list().some(task=>task.id===id))return false;
@@ -599,13 +668,23 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true}={}) {
     showMeeting(snapshot?.meeting);
     meetingProgress.render(inbox.list(),meetingSources);
   },meetingProgress.attach);
-  root.replaceChildren(heading,note,onboarding,nav,status,overview,work,projects,meetings,connections,usage);
-  show('overview');render();heading.focus();
-  root.append(decisions);
+  main.append(note,status,...Object.values(sections));shell.append(sidebar,main);root.replaceChildren(shell);
+  show('overview');render();overview.focus(narrow?.matches?{preventScroll:true}:undefined);
   doc.addEventListener?.('visibilitychange',onVisible);
   function onVisible(){if(!doc.hidden) refreshActivity();}
   return ()=>{try { try { decisionQueue.dispose(); } finally { closeMeetings?.(); } } finally {
     disposed=true;
+    narrow?.removeEventListener?.('change',syncMenu);
+    for(const agent of configuredAgents){
+      if(typeof agent.restore==='function'){
+        try{agent.restore(agent.content);}catch{/* Continue private-desk cleanup. */}
+      }else if(agent.parent){
+        try{
+          if(agent.next?.parentNode===agent.parent)agent.parent.insertBefore(agent.content,agent.next);
+          else agent.parent.append(agent.content);
+        }catch{/* Continue private-desk cleanup. */}
+      }
+    }
     projectPortfolio.dispose();disposeReadiness();retireCompletionEvidence();
     // Clear both private owner tools even if one cleanup throws.
     try { try { dependencyView.dispose(); } finally { closeRoleRoster(); } } finally {

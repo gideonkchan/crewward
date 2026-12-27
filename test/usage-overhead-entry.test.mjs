@@ -58,7 +58,7 @@ test('manual usage view mounts only for signed-in desk, not rejected or public r
  const p=section(pending.desk);assert.ok(p);assert.equal(p.parent.hidden,true);
  locate(pending.desk,'textContent','Usage measurement').dispatch('click');
  assert.equal(p.parent.hidden,false);assert.ok(locate(p,'textContent','Measure CrewWard usage overhead'));
- locate(pending.desk,'textContent','Owner overview').dispatch('click');
+ locate(pending.desk,'textContent','Overview').dispatch('click');
  assert.equal(p.parent.hidden,true);
  pending.nodes.end.dispatch('click');assert.equal(section(pending.desk),undefined);
 });

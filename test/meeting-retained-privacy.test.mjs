@@ -62,7 +62,7 @@ for(const mode of ['signout','expiry','pagehide']) test('retained meeting/overvi
  const overviewRefs=retained(latest,[values.title,values.summary]);
  const transcript=recordRefs.elements.at(-1).parent;
  transcript.open=true;
- find(nav,'textContent','Owner overview').dispatch('click');
+ find(nav,'textContent','Overview').dispatch('click');
  assert.equal(recordRefs.texts.at(-1).data,values.transcript);
  assert.equal(overviewRefs.texts.at(-1).data,values.summary);
  const draft=find(desk,'name','transcript');draft.value='unsaved synthetic transcribed draft';

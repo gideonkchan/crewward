@@ -188,7 +188,7 @@ for(const mode of ['signout','expiry','pagehide'])test('synthetic signed-in admi
   find(desk,'name','doneWhen').value='Observed receipt';find(desk,'name','title').parent.parent.dispatch('submit');
  }
  const filter=find(desk,'tag','select');filter.value='done';filter.dispatch('change');
- button(desk,'Owner overview').dispatch('click');
+ button(desk,'Overview').dispatch('click');
  const box=find(desk,'className','cw-workload-baseline');
  button(box,'Review workload baseline').dispatch('click');
  assert.ok(contains(box,'2 recorded tasks'));
@@ -218,7 +218,7 @@ test('synthetic admin entry compares real recorded edits, includes filtered-out 
  };
  button(desk,'Bring your team').dispatch('click');
  add('Synthetic original','Synthetic builder');
- button(desk,'Owner overview').dispatch('click');
+ button(desk,'Overview').dispatch('click');
  const box=find(desk,'className','cw-workload-baseline');
  button(box,'Review workload baseline').dispatch('click');
  button(box,'Capture reviewed baseline').dispatch('click');
@@ -227,7 +227,7 @@ test('synthetic admin entry compares real recorded edits, includes filtered-out 
  button(desk,'Mark done').dispatch('click');
  add('Synthetic addition','Synthetic reviewer');
  const filter=find(desk,'tag','select');filter.value='done';filter.dispatch('change');
- button(desk,'Owner overview').dispatch('click');
+ button(desk,'Overview').dispatch('click');
  t.mock.timers.tick(10000);
  button(box,'Compare current records').dispatch('click');
  assert.ok(contains(box,'Compared 2026-12-24 15:00:10.000 UTC (device clock, not verified provider time)'));

@@ -1,3 +1,4 @@
+import {createAdminAgentSlots} from '../fixtures/admin-agent-slot-fixture.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createMailboxSession,createAdminMailboxSession,mailboxState,mailboxUrl} from '../site/midas-mailbox.mjs';
@@ -114,20 +115,21 @@ function fixture() {
   const clearControl=Object.fromEntries(mailboxNames.map(k=>[k,element()]));
   const admin=Object.fromEntries(adminNames.map(k=>[k,element()]));
   const area={hidden:true,querySelector:s=>clearControl[s.slice(14,-1)]};
-  const panel={querySelector:s=>s==='[data-mailbox]' ? area : admin[s.slice(12,-1)]};
+  const slots=createAdminAgentSlots(area);
+  const panel={querySelector:s=>s==='[data-mailbox]'?area:s==='[data-private-desk]'?slots.desk:s==='[data-admin-agent-home]'?slots.home:admin[s.slice(12,-1)]};
   const doc={hidden:true,getElementById:()=>null,querySelector:()=>panel,querySelectorAll:()=>[{getAttribute:()=>META}]};
-  return {doc,panel,area,ui:clearControl,admin};
+  return {doc,panel,area,ui:clearControl,admin,slots};
 }
 
 test('admin password without configured adapter never opens or checks a mailbox', async () => {
-  const {doc,area,admin}=fixture();
+  const {doc,area,admin,slots}=fixture();
   let attempts=0;
   const check=async (_meta,_code,_fetch,receive)=>{
     attempts++;
     assert.equal(receive,undefined);
     return {kind:'accepted',expiresInSeconds:30};
   };
-  mountAdminEntry(doc,new URL('https://crew.example/admin'),check);
+  mountAdminEntry(doc,new URL('https://crew.example/admin'),check,{mountDesk:slots.mountDesk});
   admin.code.value='synthetic-password';
   await admin.form.handlers.submit(event);
   assert.equal(attempts,1);
@@ -137,9 +139,9 @@ test('admin password without configured adapter never opens or checks a mailbox'
 });
 
 test('accepted password automatically checks enabled mailbox; 404 disables it', async () => {
- const {doc,area,ui,admin}=fixture();let reads=0;
+ const {doc,area,ui,admin,slots}=fixture();let reads=0;
  mountAdminEntry(doc,new URL('https://crew.example/admin'),async (_m,_p,_f,receive)=>{receive(STAFF);return {kind:'accepted',expiresInSeconds:30};},{
-   connectMailbox:(m,t)=>createAdminMailboxSession(m,t,async (_url,opts)=>{reads++;assert.equal(Object.hasOwn(opts.headers,'X-CrewWard-Owner-Proof'),false);return denied(404);}),
+   mountDesk:slots.mountDesk,connectMailbox:(m,t)=>createAdminMailboxSession(m,t,async (_url,opts)=>{reads++;assert.equal(Object.hasOwn(opts.headers,'X-CrewWard-Owner-Proof'),false);return denied(404);}),
  });
  admin.code.value='synthetic-password';await admin.form.handlers.submit(event);
  assert.equal(reads,1);assert.match(ui.status.textContent,/not set up yet/);assert.equal(ui.form.hidden,true);assert.equal(ui.exchange.hidden,true);
@@ -378,9 +380,9 @@ test('hiding cancels the pending timer; returning immediately rechecks access wi
 });
 
 test('late admin receipt after sign-out cannot connect or expose inbox', async () => {
- const {doc,area,admin}=fixture();let finish,connections=0;
+ const {doc,area,admin,slots}=fixture();let finish,connections=0;
  mountAdminEntry(doc,new URL('https://crew.example/admin'),(_m,_p,_f,receive)=>new Promise(resolve=>{finish=()=>{receive(STAFF);resolve({kind:'accepted',expiresInSeconds:30});};}),{
-   connectMailbox:()=>{connections++;assert.fail('Must not connect after sign-out');},
+   mountDesk:slots.mountDesk,connectMailbox:()=>{connections++;assert.fail('Must not connect after sign-out');},
  });
  admin.code.value='synthetic-password';const pending=admin.form.handlers.submit(event);
  admin.end.handlers.click();finish();await pending;
@@ -388,7 +390,7 @@ test('late admin receipt after sign-out cannot connect or expose inbox', async (
 });
  
 test('the signed-in page serves two separate synthetic exchanges and clears them on sign-out', async () => {
-  const {doc,area,ui,admin}=fixture();
+  const {doc,area,ui,admin,slots}=fixture();
   const secondQuestion='Second fixture question';
   const secondReply='Only reply to the second fixture';
   const secondReceipt='0123456789abcdef0123456789abcdef';
@@ -400,13 +402,14 @@ test('the signed-in page serves two separate synthetic exchanges and clears them
     receive(STAFF);
     return {kind:'accepted',expiresInSeconds:30};
   },{
-    connectMailbox:(m,t)=>createAdminMailboxSession(m,t,async (_url,opts)=>{
+    mountDesk:slots.mountDesk,connectMailbox:(m,t)=>createAdminMailboxSession(m,t,async (_url,opts)=>{
       if(opts.body) sends.push(JSON.parse(opts.body));
       return responses.shift();
     }),
   });
   admin.code.value='synthetic-password';
   await admin.form.handlers.submit(event);
+  slots.select();
   assert.equal(area.hidden,false);
   ui.input.value=Q;
   await ui.form.handlers.submit(event);
@@ -434,13 +437,13 @@ test('the signed-in page serves two separate synthetic exchanges and clears them
 
 test('the answered view remains after two minutes and disappears at admin expiry',async t=>{
   t.mock.timers.enable({apis:['Date','setTimeout'],now: new Date('2026-12-18T22:00:00Z')});
-  const {doc,area,ui,admin}=fixture();
+  const {doc,area,ui,admin,slots}=fixture();
   let reads=0;
   mountAdminEntry(doc,new URL('https://crew.example/admin'),async (_meta,_code,_fetch,receive)=>{
     receive(STAFF);
     return {kind:'accepted',expiresInSeconds:300};
   },{
-    connectMailbox:(m,t)=>createAdminMailboxSession(m,t,async()=>{reads++; return ok(answered);}),
+    mountDesk:slots.mountDesk,connectMailbox:(m,t)=>createAdminMailboxSession(m,t,async()=>{reads++; return ok(answered);}),
   });
   admin.code.value='synthetic-password';
   await admin.form.handlers.submit(event);

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {createAdminAgentSlots} from "../fixtures/admin-agent-slot-fixture.mjs";
 // Offline measurement only. This file is not imported by the browser build.
 import {strict as assert} from 'node:assert';
 import {mock} from 'node:test';
@@ -25,12 +26,13 @@ function view(){
     .map(name=>[name,element()]));
   const admin=Object.fromEntries(['back','form','code','submit','end','status'].map(name=>[name,element()]));
   const area={hidden:true,querySelector:sel=>controls[sel.slice(14,-1)]};
-  const panel={querySelector:sel=>sel==='[data-mailbox]'?area:admin[sel.slice(12,-1)]};
+  const slots=createAdminAgentSlots(area);
+  const panel={querySelector:sel=>sel==='[data-mailbox]'?area:sel==='[data-private-desk]'?slots.desk:sel==='[data-admin-agent-home]'?slots.home:admin[sel.slice(12,-1)]};
   const doc={hidden:false,getElementById:()=>null,querySelector:()=>panel,
     addEventListener(type,fn){((this.listeners??={})[type]??=[]).push(fn);},
     dispatch(type){for(const fn of this.listeners?.[type]??[])fn();},
     querySelectorAll:()=>[{getAttribute:()=>endpoint}]};
-  return {area,doc,controls,admin};
+  return {area,doc,controls,admin,slots};
 }
 function testMailbox({computeDelayMs=20_000,expiresMs=300_000,firstAsk='ok'}={}){
   const ui=view();
@@ -81,11 +83,11 @@ function testMailbox({computeDelayMs=20_000,expiresMs=300_000,firstAsk='ok'}={})
       record('adminSignIn');
       return Response.json({role:'admin',token:adminToken,expiresInSeconds:expiresMs/1000});
     },receive),{
-      connectMailbox:(meta,bearer)=>createAdminMailboxSession(meta,bearer,send),
+      mountDesk:ui.slots.mountDesk,connectMailbox:(meta,bearer)=>createAdminMailboxSession(meta,bearer,send),
     });
   return {
     ...ui,trace,accepted,askAttempts,
-    async open(){ui.admin.code.value='synthetic';await ui.admin.form.listeners.submit(event);},
+    async open(){ui.admin.code.value='synthetic';await ui.admin.form.listeners.submit(event);ui.slots.select();},
     async ask(question){ui.controls.input.value=question;await ui.controls.form.listeners.submit(event);},
     async clear(){ui.controls.clear.listeners.click();await ui.controls.confirm.listeners.submit(event);},
     end(){ui.admin.end.listeners.click();},
