@@ -319,7 +319,7 @@ test('owner work status partitions the full inbox and expires reports behind hid
    const area=card(name);find(area,'name','work-status').value=value;
    button('Record status',area).dispatch('click');
  };
- counts('Total session tasks: 0','In progress (operator-reported): 0','Waiting: 0','Ready / not reported in progress: 0','Stale / activity unknown: 0','Done: 0','Pending handoffs: 0 (separate from status counts; not evidence of activity).');
+ counts('Total session tasks: 0','In progress (reported here, not verified): 0','Waiting: 0','Ready / no update yet: 0','No current work update: 0','Done (recorded here, not verified): 0','Pending handoffs: 0 (separate from status counts; not evidence of activity).');
  button('Start from scratch').dispatch('click');
  for(const name of ['Fixture A','Fixture B','Fixture C','Fixture D','Fixture E']) add(name);
  change('Fixture A','in-progress');change('Fixture B','waiting');button('Mark done',card('Fixture D')).dispatch('click');
@@ -327,28 +327,28 @@ test('owner work status partitions the full inbox and expires reports behind hid
  // Pending handoff does not create activity or transfer the report.
  find(card('Fixture A'),'name','next').value='Receiver';
  button('Propose handoff',card('Fixture A')).dispatch('click');
- counts('Total session tasks: 5','In progress (operator-reported): 2','Waiting: 1','Ready / not reported in progress: 1','Stale / activity unknown: 0','Done: 1','Pending handoffs: 1 (separate from status counts; not evidence of activity).');
+ counts('Total session tasks: 5','In progress (reported here, not verified): 2','Waiting: 1','Ready / no update yet: 1','No current work update: 0','Done (recorded here, not verified): 1','Pending handoffs: 1 (separate from status counts; not evidence of activity).');
  const select=find(desk,'tag','select');select.value='done';select.dispatch('change');
  assert.equal(find(desk,'textContent','Fixture A'),undefined);
  button('Agents’ Meeting').dispatch('click');
- assert.equal(status().parent.hidden,true);
+ assert.equal(status().parent.parent.hidden,true);
  t.mock.timers.tick(298999);
- counts('In progress (operator-reported): 2','Stale / activity unknown: 0');
+ counts('In progress (reported here, not verified): 2','No current work update: 0');
  t.mock.timers.tick(1); // A expires even though hidden by both tab and filter.
- counts('In progress (operator-reported): 1','Stale / activity unknown: 1');
+ counts('In progress (reported here, not verified): 1','No current work update: 1');
  t.mock.timers.tick(1000);
- counts('In progress (operator-reported): 0','Stale / activity unknown: 2');
+ counts('In progress (reported here, not verified): 0','No current work update: 2');
  // A backwards clock correction cannot turn an already expired report into active work.
  t.mock.timers.setTime(601001);doc.hidden=false;doc.dispatch('visibilitychange');
- counts('In progress (operator-reported): 0','Stale / activity unknown: 2');
+ counts('In progress (reported here, not verified): 0','No current work update: 2');
  button('Work inbox').dispatch('click');select.value='all';select.dispatch('change');
  assert.ok(find(card('Fixture A'),'textContent','Activity unknown · operator report no longer current · Owner: Synthetic owner'));
  // Explicit acceptance invalidates old-owner report; not an inferred active run.
  find(card('Fixture A'),'name','recipient').value='Receiver';
  button('Record acceptance',card('Fixture A')).dispatch('click');
- counts('Ready / not reported in progress: 2','Stale / activity unknown: 1','Pending handoffs: 0 (separate from status counts; not evidence of activity).');
+ counts('Ready / no update yet: 2','No current work update: 1','Pending handoffs: 0 (separate from status counts; not evidence of activity).');
  change('Fixture E','in-progress');
- counts('In progress (operator-reported): 1','Stale / activity unknown: 0');
+ counts('In progress (reported here, not verified): 1','No current work update: 0');
  const retained=walk(status()).filter(n=>n.tag==='li'||n.textContent?.startsWith('Total session tasks:')||n.textContent?.startsWith('Pending handoffs:'));
  const cardLine=find(card('Fixture E'),'textContent','In progress · operator reported, not live verified · Owner: Synthetic owner');
  nodes.end.dispatch('click');
@@ -358,7 +358,7 @@ test('owner work status partitions the full inbox and expires reports behind hid
  assert.equal(cardLine.textContent,'');
  t.mock.timers.tick(300000);assert.equal(desk.children.length,0);
  for(const item of retained)assert.equal(item.textContent,'');
- await signIn();counts('Total session tasks: 0','In progress (operator-reported): 0');
+ await signIn();counts('Total session tasks: 0','In progress (reported here, not verified): 0');
  nodes.end.dispatch('click');
 });
 
@@ -373,7 +373,7 @@ test('work status summary and retained private activity line scrub on pagehide a
    field('title').value='Synthetic job';field('owner').value='Synthetic owner';field('doneWhen').value='Proof';
    field('title').parent.parent.dispatch('submit');
    field('work-status').value='in-progress';button('Record status').dispatch('click');
-   const line=find(desk,'textContent','In progress (operator-reported): 1');
+   const line=find(desk,'textContent','In progress (reported here, not verified): 1');
    const cardLine=find(desk,'textContent','In progress · operator reported, not live verified · Owner: Synthetic owner');
    assert.ok(line&&cardLine);
    if(pagehide)doc.defaultView.dispatch('pagehide');else t.mock.timers.tick(30000);
@@ -396,23 +396,23 @@ test('wall rollback before report expiry cannot extend the real elapsed five-min
  field('title').value='Clock fixture';field('owner').value='Owner';field('doneWhen').value='Proof';
  field('title').parent.parent.dispatch('submit');
  field('work-status').value='in-progress';button('Record status').dispatch('click');
- has('In progress (operator-reported): 1');
+ has('In progress (reported here, not verified): 1');
  elapsed=200000;t.mock.timers.tick(200000);
  t.mock.timers.setTime(650000); // Clock moves back 150s but still later than the recorded timestamp.
  doc.hidden=false;doc.dispatch('visibilitychange');
- has('In progress (operator-reported): 1');
+ has('In progress (reported here, not verified): 1');
  elapsed=299999;t.mock.timers.tick(99999);
- has('In progress (operator-reported): 1');
+ has('In progress (reported here, not verified): 1');
  elapsed=300000;t.mock.timers.tick(1);
- has('In progress (operator-reported): 0');has('Stale / activity unknown: 1');
+ has('In progress (reported here, not verified): 0');has('No current work update: 1');
  // A tab suspended without callbacks reclassifies immediately on resume.
- field('work-status').value='in-progress';button('Record status').dispatch('click');has('In progress (operator-reported): 1');
+ field('work-status').value='in-progress';button('Record status').dispatch('click');has('In progress (reported here, not verified): 1');
  elapsed=600000;doc.hidden=false;doc.dispatch('visibilitychange');
- has('In progress (operator-reported): 0');has('Stale / activity unknown: 1');
+ has('In progress (reported here, not verified): 0');has('No current work update: 1');
  // Missing monotonic clock never implies current work.
  delete doc.defaultView.performance;
  field('work-status').value='in-progress';button('Record status').dispatch('click');
- has('In progress (operator-reported): 0');has('Stale / activity unknown: 1');
+ has('In progress (reported here, not verified): 0');has('No current work update: 1');
  nodes.end.dispatch('click');
 });
 
@@ -422,12 +422,12 @@ test('counts-only brief refreshes reports and clears retained preview on change,
  const field=n=>find(desk,'name',n),btn=n=>find(desk,'textContent',n);
  btn('Work inbox').dispatch('click');field('title').value='private project';field('owner').value='secret owner';field('doneWhen').value='internal evidence';field('title').parent.parent.dispatch('submit');
  field('work-status').value='in-progress';btn('Record status').dispatch('click');
- btn('Overview').dispatch('click');const prepare=btn('Prepare counts-only status brief');prepare.dispatch('click');
- const preview=field('status-brief');assert.equal(preview.scrollTop,0);assert.match(preview.value,/In progress \(operator-reported\): 1/);assert.doesNotMatch(preview.value,/private project|secret owner|internal evidence/);
+ btn('Overview').dispatch('click');find(desk,'textContent','Workspace records').parent.open=true;const prepare=btn('Prepare work summary');prepare.dispatch('click');
+ const preview=field('status-brief');assert.equal(preview.scrollTop,0);assert.match(preview.value,/In progress \(reported here, not verified\): 1/);assert.doesNotMatch(preview.value,/private project|secret owner|internal evidence/);
  t.mock.timers.setTime(900000); // move time without firing scheduled timeout first
  preview.scrollTop=200;preview.setSelectionRange=(start,end)=>{preview.selection=[start,end];};
- prepare.dispatch('click');assert.equal(preview.scrollTop,0);assert.deepEqual(preview.selection,[0,0]);assert.match(preview.value,/Stale \/ activity unknown: 1/);assert.match(preview.value,/In progress \(operator-reported\): 0/);
- btn('Clear status brief').dispatch('click');assert.equal(preview.value,'');prepare.dispatch('click');assert.ok(preview.value);
+ prepare.dispatch('click');assert.equal(preview.scrollTop,0);assert.deepEqual(preview.selection,[0,0]);assert.match(preview.value,/No current work update: 1/);assert.match(preview.value,/In progress \(reported here, not verified\): 0/);
+ btn('Clear work summary').dispatch('click');assert.equal(preview.value,'');prepare.dispatch('click');assert.ok(preview.value);
  btn('Work inbox').dispatch('click');assert.equal(preview.value,'');prepare.dispatch('click');assert.equal(preview.value,'');
  btn('Overview').dispatch('click');prepare.dispatch('click');assert.ok(preview.value);const stale=prepare.events.click;
  nodes.end.dispatch('click');assert.equal(preview.value,'');assert.equal(prepare.disabled,true);stale({preventDefault(){}});assert.equal(preview.value,'');
@@ -436,7 +436,7 @@ test('counts-only brief refreshes reports and clears retained preview on change,
 test('counts-only brief refuses an elapsed administrator deadline before a delayed expiry timer',async t=>{
  t.mock.timers.enable({apis:['Date','setTimeout'],now:600000});
  const {desk,nodes,signIn}=fixture(async()=>({kind:'accepted',expiresInSeconds:45}));await signIn();
- const prepare=find(desk,'textContent','Prepare counts-only status brief');prepare.dispatch('click');
+ find(desk,'textContent','Workspace records').parent.open=true;const prepare=find(desk,'textContent','Prepare work summary');prepare.dispatch('click');
  const preview=find(desk,'name','status-brief');assert.ok(preview.value);
  t.mock.timers.setTime(645000);prepare.dispatch('click');assert.equal(preview.value,'');
  nodes.end.dispatch('click');
@@ -628,4 +628,58 @@ test('multiple configured agents are individually selectable and duplicate descr
  btn('First test agent').dispatch('click');assert.equal(pane('agent-one').children[0],a);assert.equal(pane('agent-two').hidden,true);
  btn('Second test agent').dispatch('click');assert.equal(pane('agent-two').children[0],b);assert.equal(pane('agent-one').hidden,true);
  close();
+});
+test('Overview shows only cached Codex Manager enum and opens the existing pane',()=>{
+ const root=new Node('section'),doc=new Node('document');doc.createElement=t=>new Node(t);
+ doc.defaultView=new Node('window');doc.defaultView.performance={now:()=>Date.now()};
+ const supplied=new Node('section');supplied.nodeType=1;supplied.hidden=true;
+ let state='checking',callback,subscribed=0,unsubscribed=0,allowed=true;
+ const managerStatus=Object.freeze({get:()=>state,subscribe:fn=>{callback=fn;subscribed++;return ()=>unsubscribed++;}});
+ const close=mountPrivateDesk(root,doc,{canUseSession:()=>allowed,agentPanels:[{id:'codex-manager',label:'Codex Manager',content:supplied,status:managerStatus}]});
+ const btn=text=>walk(root).find(n=>n.tag==='button'&&n.textContent===text),pane=id=>find(root,'id','cw-desk-pane-'+id);
+ const line=find(root,'id','cw-overview-manager-status'),answer=btn('Answer available'),ask=btn('Ask the Codex Manager');
+ assert.equal(subscribed,1);assert.equal(line.textContent,'Checking inbox status…');
+ assert.equal(answer.hidden,true);assert.equal(ask.hidden,false);assert.equal(pane('overview').hidden,false);
+ assert.ok(find(root,'textContent','Project status comes next. GitHub work is not connected yet.'));
+ const first=pane('overview').children;const local=find(root,'textContent','Workspace records').parent;
+ assert.ok(first.indexOf(line.parent)<first.indexOf(local));assert.notEqual(local.open,true);
+ state='empty';callback(state);assert.equal(line.textContent,'No current question.');
+ ask.dispatch('click');assert.equal(pane('agent-codex-manager').hidden,false);assert.equal(pane('agent-codex-manager').children[0],supplied);
+ assert.equal(supplied.hidden,true);assert.equal(pane('overview').hidden,true);
+ state='waiting';callback(state);btn('Overview').dispatch('click');assert.equal(line.textContent,'Waiting for an answer.');assert.equal(answer.hidden,true);
+ state='answered';callback(state);assert.equal(line.textContent,'The Codex Manager has answered.');assert.equal(answer.hidden,false);
+ assert.equal(answer.textContent,'Answer available');answer.dispatch('click');assert.equal(pane('agent-codex-manager').hidden,false);
+ btn('Overview').dispatch('click');state='unavailable';callback(state);assert.equal(line.textContent,'Inbox status unavailable.');assert.equal(answer.hidden,true);assert.equal(ask.hidden,true);
+ btn('Connections').dispatch('click');assert.ok(find(root,'textContent','The Codex Manager inbox is not available for this site.'));
+ btn('Overview').dispatch('click');callback({state:'answered',answer:'PRIVATE REPLY'});assert.equal(line.textContent,'Inbox status not yet known.');assert.equal(walk(root).some(n=>typeof n.textContent==='string'&&n.textContent.includes('PRIVATE REPLY')),false);
+ const stale=callback;allowed=false;close();assert.equal(unsubscribed,1);
+ assert.equal(line.textContent,'');stale('answered');assert.equal(line.textContent,'');assert.equal(root.children.length,0);
+});
+test('Overview does not offer an invented agent or mailbox state when no descriptor is supplied',()=>{
+ const root=new Node('section'),doc=new Node('document');doc.createElement=t=>new Node(t);
+ doc.defaultView=new Node('window');doc.defaultView.performance={now:()=>Date.now()};
+ const close=mountPrivateDesk(root,doc);
+ assert.equal(find(root,'id','cw-overview-manager-status').textContent,'Codex Manager is not available in this session.');
+ assert.equal(walk(root).find(n=>n.tag==='button'&&n.textContent==='Ask the Codex Manager'),undefined);
+ assert.equal(walk(root).find(n=>n.tag==='button'&&n.textContent==='Answer available'),undefined);
+ close();
+});
+test('mobile menu closes on Escape, import aligns heading, and obscured focus is revealed',()=>{
+ const root=new Node('section'),doc=new Node('document');doc.createElement=t=>new Node(t);
+ doc.defaultView=new Node('window');doc.defaultView.performance={now:()=>Date.now()};
+ const media={matches:true,addEventListener(){},removeEventListener(){}};doc.defaultView.matchMedia=()=>media;
+ const close=mountPrivateDesk(root,doc);
+ const btn=text=>walk(root).find(n=>n.tag==='button'&&n.textContent===text);
+ const aside=find(root,'className','cw-desk-sidebar'),main=find(root,'className','cw-desk-main');
+ const menu=find(root,'className','cw-desk-menu'),summary=find(root,'className','cw-desk-menu-title');
+ menu.open=true;let prevented=0;menu.events.keydown({key:'Escape',preventDefault(){prevented++;}});
+ assert.equal(prevented,1);assert.equal(menu.open,false);assert.deepEqual(summary.focusOptions,{preventScroll:true});
+ btn('Import task list').dispatch('click');
+ const area=find(root,'className','cw-desk-import-area');assert.deepEqual(area.scrollOptions,{block:'start',inline:'nearest'});
+ const field=find(root,'name','task-import-input');
+ menu.open=true;aside.getBoundingClientRect=()=>({bottom:menu.open?620:72});field.getBoundingClientRect=()=>({top:40,bottom:80});
+ main.events.focusin({target:field});assert.equal(menu.open,false);assert.deepEqual(field.scrollOptions,{block:'start',inline:'nearest'});
+ field.scrollOptions=undefined;field.getBoundingClientRect=()=>({top:90,bottom:130});main.events.focusin({target:field});assert.equal(field.scrollOptions,undefined);
+ media.matches=false;field.getBoundingClientRect=()=>({top:40,bottom:80});main.events.focusin({target:field});assert.equal(field.scrollOptions,undefined);
+ close();assert.equal(menu.events.keydown,undefined);assert.equal(main.events.focusin,undefined);
 });

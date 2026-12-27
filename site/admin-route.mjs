@@ -15,6 +15,26 @@ const message = {
   unavailable: 'Could not reach Midas sign-in. Try again shortly.',
 };
 
+function agentStatusChannel(isCurrent) {
+  let value='checking',retired=false;
+  const listeners=new Set();
+  const status=Object.freeze({
+    get:()=>!retired&&isCurrent()?value:'unavailable',
+    subscribe(listener){
+      if(retired||!isCurrent()||typeof listener!=='function')return ()=>{};
+      listeners.add(listener);return ()=>listeners.delete(listener);
+    },
+  });
+  function publish(next){
+    if(retired)return;
+    const normalized=isCurrent()&&['checking','empty','waiting','answered','unknown'].includes(next)?next:'unavailable';
+    if(normalized===value)return;
+    value=normalized;
+    for(const listener of [...listeners])try{listener(value);}catch{/* UI observer cannot control transport. */}
+  }
+  return {status,publish,end(){publish('unavailable');retired=true;listeners.clear();}};
+}
+
 export function mountAdminEntry(doc, page, check = checkAdminCode, {connectMailbox,mountDesk=mountPrivateDesk} = {}) {
   if (!isAdminPath(page.pathname)) return false;
   const entry = doc.getElementById('cw-admin-entry');
@@ -43,9 +63,9 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {connectMailb
   // and current owner on every operation. No second confirmation or window.
   // This presentation does not grant access when the server refuses it.
   const mailbox = desk && agentHome && mailboxNode && typeof connectMailbox === 'function'
-    ? mountMailboxView(panel, doc, connectMailbox, {onExpiry:expire,onAccessLost:expireAccess}) : null;
+    ? mountMailboxView(panel, doc, connectMailbox, {onExpiry:expire,onAccessLost:expireAccess,onState:value=>agentChannel?.publish(value)}) : null;
   const signInOnly = 'Midas accepted your administrator sign-in. Live agent connections are not set up yet.';
-  let busy = false, timer, generation = 0, deadline = 0, disposeDesk;
+  let busy = false, timer, generation = 0, deadline = 0, disposeDesk, agentChannel;
   function setSignedInHeading(signedIn) {
     if (heading) heading.textContent = signedIn ? 'CrewWard workspace' : 'Sign in to CrewWard';
     if (help) help.hidden = signedIn;
@@ -60,6 +80,7 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {connectMailb
   }
   function reset(text) {
     generation++;
+    agentChannel?.end();agentChannel=undefined;
     busy = false;
     mailbox?.end();
     parkMailbox();
@@ -131,8 +152,10 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {connectMailb
       try {
         desk.hidden = false;
         panel.classList?.add('cw-signed-in');
-        const agentPanels = mailbox && typeof candidate === 'string' && candidate
-          ? Object.freeze([Object.freeze({id:'codex-manager',label:'Codex Manager',content:mailboxNode})]) : Object.freeze([]);
+        if(mailbox&&typeof candidate==='string'&&candidate)
+          agentChannel=agentStatusChannel(()=>ticket===generation&&deadline>0&&Date.now()<deadline);
+        const agentPanels=agentChannel
+          ? Object.freeze([Object.freeze({id:'codex-manager',label:'Codex Manager',content:mailboxNode,status:agentChannel.status})]) : Object.freeze([]);
         disposeDesk = mountDesk(desk,doc,{canUseSession:()=>ticket===generation&&deadline>0&&Date.now()<deadline,
           agentPanels,onEndSession:()=>{if(ticket===generation&&deadline>0)endSession();}});
       } catch {

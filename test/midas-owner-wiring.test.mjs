@@ -198,19 +198,21 @@ test('actual protected page uses accepted password then GET only; no pairing con
   await x.signIn();assert.deepEqual(x.calls.map(c=>c.url),[META+'/session',META+'/crewward-mailbox']);
   assert.equal(x.area.hidden,false);assert.equal(x.ui.form.hidden,false);assert.equal(x.admin.code.value,'');
   assert.equal(x.admin.end.hidden,true);assert.equal(x.admin.heading.textContent,'CrewWard workspace');
-  assert.deepEqual(x.current.agentPanels,[{id:'codex-manager',label:'Codex Manager',content:x.area}]);
+  const [agent]=x.current.agentPanels;
+  assert.deepEqual({id:agent.id,label:agent.label,content:agent.content},{id:'codex-manager',label:'Codex Manager',content:x.area});
+  assert(Object.isFrozen(agent.status));assert.equal(agent.status.get(),'empty');const observed=[];agent.status.subscribe(v=>observed.push(v));
   assert.equal(x.slot.hidden,true);assert.equal(x.area.parentNode,x.slot);
   assert.equal(x.select('claude'),false);assert.equal(x.select('codex-manager'),true);
   assert.equal(x.slot.hidden,false);x.overview();assert.equal(x.slot.hidden,true);
   assert.equal(x.select('codex-manager'),true);assert.equal(x.calls.length,2);
   assert.doesNotMatch(adminContent('/'),/data-admin-pair|Connect Codex Manager|Re-confirm owner access|Cancel owner confirmation/);
   assert.match(adminContent('/'),/Anyone with this site's administrator password/);
-  const oldEnd=x.current.onEndSession;oldEnd();assert.equal(x.area.hidden,true);
+  const oldEnd=x.current.onEndSession;oldEnd();assert.equal(x.area.hidden,true);assert.equal(agent.status.get(),'unavailable');assert.deepEqual(observed,['unavailable']);
   assert.equal(x.area.parentNode,x.home);assert.equal(x.home.hidden,true);
   assert.equal(x.admin.heading.textContent,'Sign in to CrewWard');
   assert.deepEqual(await x.adapters.connectMailbox(META,BEARER).read(),{kind:'denied'});
   assert.equal(x.calls.length,2);
-  await x.signIn();assert.equal(x.calls.length,4);assert.equal(x.mounts.length,2);
+  await x.signIn();assert.equal(x.calls.length,4);assert.equal(x.mounts.length,2);assert.notEqual(x.current.agentPanels[0].status,agent.status);assert.equal(x.current.agentPanels[0].status.get(),'empty');assert.deepEqual(observed,['unavailable']);
   assert.equal(x.area.parentNode,x.slot);assert.equal(x.slot.hidden,true);
   oldEnd();assert.equal(x.admin.form.hidden,true);assert.equal(x.current.canUseSession(),true);
   x.current.onEndSession();assert.equal(x.area.parentNode,x.home);
@@ -224,7 +226,7 @@ test('actual password adapter rejects 401/403 and disables 404 without replay or
     assert.doesNotMatch(x.ui.status.textContent,/untrusted|fixture body/);
     const before=x.calls.length;x.ui.refresh.handlers.click();await new Promise(r=>setImmediate(r));
     assert.equal(x.calls.length,before);
-    if(status===404){assert.equal(x.select('codex-manager'),true);assert.equal(x.slot.hidden,false);x.current.onEndSession();}
+    if(status===404){assert.equal(x.current.agentPanels[0].status.get(),'unavailable');assert.notEqual(x.admin.status.textContent,x.ui.status.textContent);assert.match(x.ui.status.textContent,/inbox is not available for this site/);assert.equal(x.select('codex-manager'),true);assert.equal(x.slot.hidden,false);x.current.onEndSession();}
     assert.equal(x.area.parentNode,x.home);assert.equal(x.area.hidden,true);
   }
 });
@@ -265,8 +267,8 @@ test('production adapter refuses three transplanted bearer/proof combinations be
 test('expiry parks the same scrubbed node and stale sidebar controls cannot revive it',async t=>{
   t.mock.timers.enable({apis:['Date','setTimeout'],now:NOW});
   const x=passwordController();await x.signIn();assert.equal(x.select('codex-manager'),true);
-  const old=x.current;
-  t.mock.timers.tick(300_000);
+  const old=x.current;const status=old.agentPanels[0].status;
+  t.mock.timers.tick(300_000);assert.equal(status.get(),'unavailable');
   assert.equal(x.area.parentNode,x.home);assert.equal(x.area.hidden,true);
   assert.equal(x.home.hidden,true);assert.equal(old.canUseSession(),false);
   assert.equal(x.select('codex-manager'),false);assert.equal(x.admin.form.hidden,false);
@@ -277,7 +279,7 @@ test('switching Overview and agent panels retains a matched pending question wit
   const question='Synthetic pending question';
   const x=passwordController(200,{projection:{enabled:true,state:'waiting',receipt:'synthetic-navigation-receipt',
     question,askedAt:new Date(NOW).toISOString()}});
-  await x.signIn();assert.equal(x.slot.hidden,true);assert.equal(x.ui.question.textContent,question);
+  await x.signIn();assert.equal(x.current.agentPanels[0].status.get(),'waiting');assert.equal(x.slot.hidden,true);assert.equal(x.ui.question.textContent,question);
   x.select('codex-manager');x.overview();x.select('codex-manager');
   assert.equal(x.ui.question.textContent,question);assert.equal(x.ui.answer.textContent,'');
   assert.equal(x.calls.length,2);assert.deepEqual(x.calls.map(c=>c.opts.method),['POST','GET']);
@@ -299,4 +301,12 @@ test('pagehide during initial read parks and scrubs; late response cannot expose
     question:'Stale fixture question',answer:'Stale fixture answer',askedAt:new Date(NOW).toISOString(),answeredAt:new Date(NOW).toISOString()}));
   await pending;assert.equal(x.area.hidden,true);assert.equal(x.ui.answer.textContent,'');
   assert.equal(x.admin.heading.textContent,'Sign in to CrewWard');assert.equal(x.calls.length,2);
+});
+test('agent descriptor exposes only a status enum without new reads on navigation',async()=>{
+ const x=passwordController(200,{projection:{enabled:true,state:'answered',receipt:'synthetic-navigation-receipt',question:'Private synthetic question',answer:'Private synthetic answer',askedAt:new Date(NOW).toISOString(),answeredAt:new Date(NOW).toISOString()}});
+ await x.signIn();const status=x.current.agentPanels[0].status;
+ assert.deepEqual(Object.keys(status).sort(),['get','subscribe']);assert.equal(status.get(),'answered');
+ const observed=[];const unsubscribe=status.subscribe(v=>observed.push(v));unsubscribe();
+ x.select('codex-manager');x.overview();x.select('codex-manager');assert.equal(status.get(),'answered');assert.equal(x.calls.length,2);
+ x.current.onEndSession();assert.equal(status.get(),'unavailable');assert.deepEqual(observed,[]);
 });

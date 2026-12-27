@@ -71,7 +71,7 @@ test('view refuses malformed count projection without rendering arbitrary string
  const host=new N('section'),doc={createElement:t=>new N(t)};
  const view=mountWorkStatusNow(host,doc),nodes=n=>[n,...n.children.flatMap(nodes)];
  view.render({current:0,waiting:0,ready:1,unknown:0,done:0,pendingHandoffs:0});
- const all=nodes(host),prepare=all.find(n=>n.textContent==='Prepare counts-only status brief');prepare.events.click();
+ const all=nodes(host),prepare=all.find(n=>n.textContent==='Prepare work summary');prepare.events.click();
  assert.ok(all.find(n=>n.tag==='textarea').value);
  for(const counts of [null,{current:'private text',waiting:0,ready:1,unknown:0,done:0,pendingHandoffs:0}]){
   assert.doesNotThrow(()=>view.render(counts));assert.equal(prepare.disabled,true);assert.equal(all.find(n=>n.tag==='textarea').value,'');assert.ok(all.some(n=>n.textContent==='Work status unavailable.'));assert.ok(!all.some(n=>n.textContent.includes('private text')));

@@ -87,7 +87,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
     const parent=agent.content.parentNode,next=agent.content.nextSibling;
     usedIds.add(agent.id);usedContent.add(agent.content);
     section.append(agent.content);sections[id]=section;
-    configuredAgents.push({id,label:agent.label,content:agent.content,parent,next,restore:agent.restore});
+    configuredAgents.push({id,label:agent.label,content:agent.content,parent,next,restore:agent.restore,status:agent.status});
   }
   for(const [id,section] of Object.entries(sections)){
     section.id='cw-desk-pane-'+id;section.tabIndex=-1;
@@ -99,12 +99,14 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
   let activeView='overview';
   function show(name,active=name){
     if(disposed||!canUseSession()||!sections[name]||!navBtns.has(active))return false;
+    if(activeView!==active)status.textContent='';
     activeView=active;
     const setup=active==='bring'||active==='start',importing=active==='import';
     workTools.hidden=setup||importing;importArea.hidden=!importing;addArea.hidden=importing;
     work.setAttribute('aria-label',name==='work'?navLabels.get(active):'Work inbox');
     if(name!=='work'||setup||importing){taskPlanExport.hide();clearReadiness();hideCompletionEvidence();}
-    if(name!=='overview')workStatusView.hide();
+    if(name!=='overview')workStatusView.hide();else refreshManagerOverview();
+    if(name==='connections')refreshManagerOverview();
     for(const [id,section] of Object.entries(sections)){
       section.hidden=id!==name;
       if(id==='decisions'){if(section.hidden)decisionQueue.hide();else decisionQueue.render();}
@@ -146,12 +148,26 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
   setupMenu.append(node('summary','Get started'));
   route('bring','Bring your team','work',()=>choose(true,'bring'),setupMenu);
   route('start','Start from scratch','work',()=>choose(false,'start'),setupMenu);
-  route('import','Import task list','work',()=>{if(show('work','import'))taskImport.open();},setupMenu);
+  route('import','Import task list','work',()=>{if(show('work','import')){taskImport.open();if(narrow?.matches)importArea.scrollIntoView?.({block:'start',inline:'nearest'});}},setupMenu);
   nav.append(setupMenu);
   let endRequested=false;
-  if(typeof onEndSession==='function')nav.append(button('End this session',()=>{
-    if(!disposed&&!endRequested){endRequested=true;onEndSession();}
-  }));
+  if(typeof onEndSession==='function'){
+    const endButton=button('End this session',()=>{if(!disposed&&!endRequested){endRequested=true;onEndSession();}});
+    endButton.className='cw-desk-end';nav.append(endButton);
+  }
+  const closeMobileMenu=event=>{
+    if(event.key==='Escape'&&narrow?.matches&&menu.open){event.preventDefault();menu.open=false;menuTitle.focus({preventScroll:true});}
+  };
+  menu.addEventListener('keydown',closeMobileMenu);
+  const revealMobileFocus=event=>{
+    if(disposed||!narrow?.matches||!canUseSession())return;
+    if(menu.open)menu.open=false;
+    if(!sidebar.getBoundingClientRect||!event.target?.getBoundingClientRect)return;
+    const bar=sidebar.getBoundingClientRect(),field=event.target.getBoundingClientRect();
+    if(bar.bottom>0&&field.top<bar.bottom+8&&field.bottom>0)
+      event.target.scrollIntoView?.({block:'start',inline:'nearest'});
+  };
+  main.addEventListener('focusin',revealMobileFocus);
   const syncMenu=()=>{menu.open=!narrow?.matches;};
   narrow?.addEventListener?.('change',syncMenu);
   function field(label,name,attrs={}){
@@ -208,7 +224,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
     render();
   });
   const rows=node('div');rows.className='cw-desk-rows';
-  const workTools=node('div'),importArea=node('section'),addArea=node('section');
+  const workTools=node('div'),importArea=node('section'),addArea=node('section');importArea.className='cw-desk-import-area';
   workTools.append(node('h3','Work inbox'),count,toolbar);
   const taskFinder=mountTaskFinder(workTools,doc,resetStatus=>{if(resetStatus)filter.value='all';render();});
   function clearWorkFilters(){filter.value='all';taskFinder.reset();}
@@ -232,11 +248,49 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
     openSection('work');
   });
   const ownerSummary=node('p');
-  overview.append(node('h3','Overview'), node('p','Session records only. Status and handoffs are recorded by the operator, not verified agent activity.'));
-  const workStatusView=mountWorkStatusNow(overview,doc,{refresh:refreshActivity,canUseSession});
-  overview.append(ownerSummary, ownerRows, moreActions, latestMeeting);
-  const ownerWorkloadView=mountOwnerWorkload(overview,doc);
-  const waitingDigestView=mountWaitingDigest(overview,doc);
+  const manager=configuredAgents.find(agent=>agent.id==='agent-codex-manager');
+  const managerOverview=node('section');managerOverview.setAttribute('aria-labelledby','cw-overview-manager');
+  const managerTitle=node('h4','Codex Manager');managerTitle.id='cw-overview-manager';
+  const managerStatus=node('p');managerStatus.id='cw-overview-manager-status';managerStatus.setAttribute('role','status');
+  const answerLink=button('Answer available',()=>{if(manager&&!disposed&&canUseSession()&&!overview.hidden&&!answerLink.hidden)navigate(manager.id);});
+  const askLink=button('Ask the Codex Manager',()=>{if(manager&&!disposed&&canUseSession()&&!overview.hidden&&!askLink.hidden)navigate(manager.id);});
+  if(manager){answerLink.setAttribute('aria-controls',sections[manager.id].id);askLink.setAttribute('aria-controls',sections[manager.id].id);}
+  let managerState='unknown',unsubscribeManager;
+  const managerLabels={unknown:'Inbox status not yet known.',checking:'Checking inbox status…',empty:'No current question.',waiting:'Waiting for an answer.',
+    answered:'The Codex Manager has answered.',unavailable:'Inbox status unavailable.'};
+  function renderManagerOverview(){
+    if(disposed||!canUseSession())return;
+    replaceStatusText(managerStatus,manager?managerLabels[managerState]:'Codex Manager is not available in this session.');
+    if(manager)replaceStatusText(managerConnectionText,managerState==='unavailable'?'The Codex Manager inbox is not available for this site.':'Codex Manager is configured for Talk to an agent; current inbox availability appears there.');
+    answerLink.hidden=!manager||managerState!=='answered';
+    askLink.hidden=!manager||managerState==='unavailable';
+  }
+  function onManagerState(value){
+    if(disposed||!canUseSession())return;
+    managerState=typeof value==='string'&&Object.hasOwn(managerLabels,value)?value:'unknown';
+    if(!overview.hidden||!connections.hidden)renderManagerOverview();
+  }
+  function refreshManagerOverview(){
+    if(manager&&typeof manager.status?.get==='function'){
+      try{onManagerState(manager.status.get());}catch{onManagerState('unknown');}
+    }
+    renderManagerOverview();
+  }
+  function closeManagerOverview(){
+    if(typeof unsubscribeManager==='function'){try{unsubscribeManager();}catch{/* Continue private-desk cleanup. */}}
+    unsubscribeManager=undefined;managerState='unknown';
+    answerLink.hidden=askLink.hidden=true;answerLink.disabled=askLink.disabled=true;
+    replaceStatusText(managerStatus,'');replaceStatusText(answerLink,'');replaceStatusText(askLink,'');
+  }
+  managerOverview.append(managerTitle,managerStatus);
+  if(manager)managerOverview.append(answerLink,askLink);
+  overview.append(node('h3','Overview'),managerOverview,node('p','Project status comes next. GitHub work is not connected yet.'));
+  const localRecords=node('details');localRecords.append(node('summary','Workspace records'),node('p','Tasks entered in this workspace are shown below. CrewWard has not checked them against GitHub or the agents.'));overview.append(localRecords);
+  const workStatusView=mountWorkStatusNow(localRecords,doc,{refresh:refreshActivity,canUseSession,isVisible:()=>!overview.hidden&&localRecords.open===true});
+  localRecords.addEventListener('toggle',()=>{if(!localRecords.open)workStatusView.hide();});
+  localRecords.append(ownerSummary, ownerRows, moreActions, latestMeeting);
+  const ownerWorkloadView=mountOwnerWorkload(localRecords,doc);
+  const waitingDigestView=mountWaitingDigest(localRecords,doc);
   const projectPortfolio=mountProjectPortfolio(projects,doc,{readTasks:()=>inbox.list(),openTask:openPortfolioTask});
   function openPortfolioTask(id){
     if(disposed||!inbox.list().some(task=>task.id===id))return false;
@@ -649,7 +703,8 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
     addHeading.textContent=existing?'Record a task from your team':'Add your first task';
     if(show('work',active))title.input.focus();
   };
-  connections.append(node('h3','Agent connections'),node('p',configuredAgents.some(agent=>agent.id==='agent-codex-manager')?'Codex Manager is configured for Talk to an agent; current inbox availability appears there.':'Codex Manager: not connected here yet.'),node('p','You can prepare a question from a task, then paste it into your existing Codex Manager conversation.'),node('p','Claude: not connected.'),node('p','Evidence links are unverified and may be out of date. CrewWard does not fetch those links.'));
+  const managerConnectionText=node('p',manager?'Codex Manager is configured for Talk to an agent; current inbox availability appears there.':'Codex Manager: not connected here yet.');
+  connections.append(node('h3','Agent connections'),managerConnectionText,node('p','You can prepare a question from a task, then paste it into your existing Codex Manager conversation.'),node('p','Claude: not connected.'),node('p','Evidence links are unverified and may be out of date. CrewWard does not fetch those links.'));
   const decisionQueue=mountDecisionQueue(decisions,doc,{readTasks:()=>inbox.list(),openTask:openDecisionTask});
   function openDecisionTask(id){
     if(disposed||!inbox.list().some(task=>task.id===id))return false;
@@ -670,10 +725,16 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
   },meetingProgress.attach);
   main.append(note,status,...Object.values(sections));shell.append(sidebar,main);root.replaceChildren(shell);
   show('overview');render();overview.focus(narrow?.matches?{preventScroll:true}:undefined);
+  // Only local enum notifications, no new mailbox requests.
+  if(manager&&typeof manager.status?.subscribe==='function'){
+    try{unsubscribeManager=manager.status.subscribe(onManagerState);}catch{onManagerState('unknown');}
+  }
   doc.addEventListener?.('visibilitychange',onVisible);
   function onVisible(){if(!doc.hidden) refreshActivity();}
   return ()=>{try { try { decisionQueue.dispose(); } finally { closeMeetings?.(); } } finally {
     disposed=true;
+    closeManagerOverview();
+    menu.removeEventListener('keydown',closeMobileMenu);main.removeEventListener('focusin',revealMobileFocus);
     narrow?.removeEventListener?.('change',syncMenu);
     for(const agent of configuredAgents){
       if(typeof agent.restore==='function'){
