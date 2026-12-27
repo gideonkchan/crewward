@@ -153,7 +153,7 @@ test('actual signed-in desk applies only reviewed updates, retires prior local a
  confirm(d).dispatch('click');assert.equal(cards().length,2);
  const one=cards().find(c=>c.textContent.includes('Task ID: issue-1'));assert.match(one.textContent,/Waiting · recorded here/);
  assert.match(one.textContent,/Await owner/);
- const unchanged=cards().find(c=>c.textContent.includes('Task ID: issue-2'));assert.match(unchanged.textContent,/In progress · operator reported/);
+ const unchanged=cards().find(c=>c.textContent.includes('Task ID: issue-2'));assert.match(unchanged.textContent,/In progress · from your notes/);
  // A second open update clears the earlier waiting state, never marks activity live.
  paste(d,row(1,{status:'open',dueDate:'',nextAction:'New next step'}));review(d);confirm(d).dispatch('click');
  assert.match(cards().find(c=>c.textContent.includes('Task ID: issue-1')).textContent,/Ready · work not reported/);

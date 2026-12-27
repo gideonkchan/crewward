@@ -8,7 +8,7 @@ const statusLabel=t=>t.status==='blocked'?'Waiting':'Open';
 export function prepareAgenda(topics) {
   if(!Array.isArray(topics)||!topics.length||topics.length>MAX_TOPICS)return '';
   return ['MEETING AGENDA DRAFT — NOT SENT OR ACCEPTED',
-    'Operator-recorded unfinished topics. Confirm current status during the meeting.',
+    'Unfinished topics from your notes. Confirm current status during the meeting.',
     ...topics.map((topic,i)=>(i+1)+'. '+topic.title+' — '+statusLabel(topic)+' (recorded here)'),
     '', 'For each topic: confirm the blocker or next action, who will own it, and any deadline.',
     'No meeting, assignment, acceptance, or approval has been recorded by this draft.'].join('\n');

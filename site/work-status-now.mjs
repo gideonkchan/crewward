@@ -28,9 +28,9 @@ export function reportedWorkState(task, report, now, monotonicNow) {
   return Number.isSafeInteger(expiresAt)?result('current',expiresAt):result('unknown');
 }
 
-const labels={current:'In progress · operator reported, not live verified',
+const labels={current:'In progress · from your notes, not live verified',
   waiting:'Waiting · recorded here',ready:'Ready · work not reported in progress',
-  unknown:'Activity unknown · operator report no longer current',done:'Done · recorded here'};
+  unknown:'Activity unknown · your last update is no longer current',done:'Done · recorded here'};
 export function workStateLabel(state){return labels[state]??labels.unknown;}
 
 // The five buckets partition all session tasks; handoffs are an independent

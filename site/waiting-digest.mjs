@@ -23,7 +23,7 @@ export function missingWaitingDetails(row){
 export function formatWaitingDigest(rows,selected){
   const chosen=rows.filter(row=>selected.get(row.id)===row.version);
   if(!chosen.length)return '';
-  return ['Waiting tasks for review (operator-recorded; activity and ownership are not live verified).',
+  return ['Waiting tasks for review (from your notes; activity and ownership are not live verified).',
     'Selected '+chosen.length+' blocked task'+(chosen.length===1?'':'s')+'. Ready work and other handoffs are excluded.',
     ...chosen.map((row,i)=>[
       (i+1)+'. '+redact(row.title),
@@ -58,7 +58,7 @@ export function mountWaitingDigest(root,doc){
   // Do not change shared desk styling or native disclosure/checkbox semantics.
   details.style.paddingInline='8px';details.style.minInlineSize='0';
   heading.style.marginBlockEnd='12px';
-  const info=node('p','Only blocked tasks you select appear in the prepared note. Ready work and other handoffs are excluded. These are operator-recorded session entries, not verified agent activity or blame.');
+  const info=node('p','Only blocked tasks you select appear in the prepared note. Ready work and other handoffs are excluded. These are tasks you wrote down in this session, not verified agent activity or blame.');
   const counts=node('p');counts.setAttribute('aria-live','polite');
   const blockedList=node('ul'),handoffList=node('ul'),handoffHeading=node('h4','Pending handoffs (separate indicator)');
   const handoffNote=node('p','A proposed handoff is not proof of waiting or active work. The recorded owner is unchanged until acceptance is recorded.');

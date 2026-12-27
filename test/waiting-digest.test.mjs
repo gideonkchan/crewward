@@ -20,7 +20,7 @@ test('blocked and handoff projections are independent; digest includes selected 
  assert.match(digest,/Check \[link omitted\] and \[link omitted\] and \[link omitted\] and \[link omitted\] and \[link omitted\]/);assert.match(digest,/2026-12-25 \(date only; no exact time recorded\)/);
  assert.match(digest,/Pending handoff to: Recipient\. Recorded owner is unchanged until acceptance is recorded\./);
  assert.doesNotMatch(digest,/Fixture [BCDE]|private\.invalid|client-token|other-token|sample\.test|private'key|quote-token|angle-token|Private (completion criteria|transcript|handoff note)/);
- assert.match(digest,/operator-recorded; activity and ownership are not live verified/);
+ assert.match(digest,/from your notes; activity and ownership are not live verified/);
  const missing=formatWaitingDigest(rows.blocked,new Map([['B',1]]));
  assert.match(missing,/Recorded next action \/ unblock step: Not recorded/);
  assert.match(missing,/Recorded due date: Not recorded/);

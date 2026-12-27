@@ -114,11 +114,11 @@ test('signed-in workflow distinguishes an explicit recent report from readiness,
  record('waiting');
  has('Waiting · recorded here');
  record('in-progress');
- has('In progress · operator reported, not live verified');
+ has('In progress · from your notes, not live verified');
  t.mock.timers.tick(299999);
- has('In progress · operator reported, not live verified');
+ has('In progress · from your notes, not live verified');
  t.mock.timers.tick(1);
- has('Activity unknown · operator report no longer current');
+ has('Activity unknown · your last update is no longer current');
  record('ready');
  has('Ready · work not reported in progress');
  record('in-progress');
@@ -342,7 +342,7 @@ test('owner work status partitions the full inbox and expires reports behind hid
  t.mock.timers.setTime(601001);doc.hidden=false;doc.dispatch('visibilitychange');
  counts('In progress (reported here, not verified): 0','No current work update: 2');
  button('Work inbox').dispatch('click');select.value='all';select.dispatch('change');
- assert.ok(find(card('Fixture A'),'textContent','Activity unknown · operator report no longer current · Owner: Synthetic owner'));
+ assert.ok(find(card('Fixture A'),'textContent','Activity unknown · your last update is no longer current · Owner: Synthetic owner'));
  // Explicit acceptance invalidates old-owner report; not an inferred active run.
  find(card('Fixture A'),'name','recipient').value='Receiver';
  button('Record acceptance',card('Fixture A')).dispatch('click');
@@ -350,7 +350,7 @@ test('owner work status partitions the full inbox and expires reports behind hid
  change('Fixture E','in-progress');
  counts('In progress (reported here, not verified): 1','No current work update: 0');
  const retained=walk(status()).filter(n=>n.tag==='li'||n.textContent?.startsWith('Total session tasks:')||n.textContent?.startsWith('Pending handoffs:'));
- const cardLine=find(card('Fixture E'),'textContent','In progress · operator reported, not live verified · Owner: Synthetic owner');
+ const cardLine=find(card('Fixture E'),'textContent','In progress · from your notes, not live verified · Owner: Synthetic owner');
  nodes.end.dispatch('click');
  assert.equal(desk.children.length,0);
  assert.ok(retained.length>=7);
@@ -374,7 +374,7 @@ test('work status summary and retained private activity line scrub on pagehide a
    field('title').parent.parent.dispatch('submit');
    field('work-status').value='in-progress';button('Record status').dispatch('click');
    const line=find(desk,'textContent','In progress (reported here, not verified): 1');
-   const cardLine=find(desk,'textContent','In progress · operator reported, not live verified · Owner: Synthetic owner');
+   const cardLine=find(desk,'textContent','In progress · from your notes, not live verified · Owner: Synthetic owner');
    assert.ok(line&&cardLine);
    if(pagehide)doc.defaultView.dispatch('pagehide');else t.mock.timers.tick(30000);
    assert.equal(line.textContent,'');assert.equal(cardLine.textContent,'');assert.equal(desk.children.length,0);
@@ -454,7 +454,7 @@ test('handoff readiness reads only exact current roster categories and is scrubb
  assert.ok(btn('Handoff proposed to Role Reviewer. Synthetic owner remains responsible until accepted.'));
  btn('Connections').dispatch('click');assert.equal(line.textContent,'');check.dispatch('click');assert.equal(line.textContent,'');
  btn('Edit recorded details').dispatch('click');field('roster-availability').value='unavailable';btn('Save recorded role details').parent.parent.dispatch('submit');
- btn('Work inbox').dispatch('click');check.dispatch('click');assert.match(line.textContent,/Operator says unavailable/);
+ btn('Work inbox').dispatch('click');check.dispatch('click');assert.match(line.textContent,/Your notes say unavailable/);
  const stale=check.events.click;field('recipient').value='Role Reviewer';btn('Record acceptance').dispatch('click');assert.equal(line.textContent,'');assert.equal(check.disabled,true);stale({preventDefault(){}});assert.equal(line.textContent,'');
  nodes.end.dispatch('click');assert.equal(desk.children.length,0);
 });

@@ -366,7 +366,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
         }});
       }else activityReports.delete(task.id);
     }
-    feedback(r,'Work status recorded by the operator.');
+    feedback(r,'Work status saved in your notes.');
   }
   let latestAddedId;
   function feedback(r,success){
@@ -482,7 +482,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
       const r=inbox.fillCompletionEvidence(task.id,task.version,proof.input.value);
       if(r.ok){activityReports.delete(task.id);clear();}
       if(r.code==='invalid-evidence-url'){status.textContent='Use a plain HTTPS link up to 2048 characters, without query, fragment or embedded credentials.';return;}
-      feedback(r,'Missing completion link recorded by the operator; completion remains unverified.');
+      feedback(r,'Missing completion link added to your notes; completion remains unverified.');
     };
     form.addEventListener('submit',onSubmit);details.addEventListener('toggle',onToggle);
     completionForms.push({clear,dispose(){retired=true;clear();proof.input.disabled=save.disabled=true;form.removeEventListener('submit',onSubmit);details.removeEventListener('toggle',onToggle);}});
@@ -571,7 +571,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
         if(task.status==='done')registerCompletionAnchor(task,evidence);
       }
       if(task.history.length){
-        const history=node('details');history.append(node('summary','Handoff history (operator-recorded)'));
+        const history=node('details');history.append(node('summary','Handoff history (from your notes)'));
         for(const h of task.history)history.append(node('p',`${h.kind}: ${h.from} → ${h.to}`));
         card.append(history);
       }
@@ -630,7 +630,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
           gate.input.setAttribute('aria-invalid','false');
           decisionError.textContent='';
           if(r.ok&&accept) activityReports.delete(task.id);
-          feedback(r,accept?'Acceptance recorded by the operator.':'Return recorded; ownership unchanged.');
+          feedback(r,accept?'Acceptance saved in your notes.':'Return recorded; ownership unchanged.');
         };
         const acceptButton=button('Record acceptance',()=>decide(true,acceptButton));
         const returnButton=button('Record return',()=>decide(false,returnButton));

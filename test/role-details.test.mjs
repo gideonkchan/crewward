@@ -72,7 +72,7 @@ test('existing roster records editable team, exact manager/backup and explicit c
  assert.equal(editor(root).hidden,true);assert.equal(field(root,'team').value,'');
  const revised=row(root,'Fictional Builder');
  for(const text of ['Recorded team: Fictional Ops','Recorded manager: Fictional Lead','Recorded backup: Fictional Backup',
-  'Recorded primary capability: Build / code','Recorded provider session availability: Operator says existing provider session available (not live verified)',
+  'Recorded primary capability: Build / code','Recorded provider session availability: Your notes say an existing provider session is available (not live verified)',
   'Codex — Manual only / not connected'])assert.ok(find(revised,'textContent',text),text);
  button(revised,'Prepare manual guidance').dispatch('click');
  assert.match(field(root,'guide').value,/Recorded role: Fictional Builder/);

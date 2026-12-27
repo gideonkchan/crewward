@@ -98,7 +98,7 @@ test('mistyped handoff decision shows adjacent accessible feedback and correctio
  recipient.value='Reviewer';accept.dispatch('click');
  assert.equal(inline.textContent,'');
  assert.equal(recipient['aria-invalid'],'false');
- assert.ok(find(desk,'textContent','Acceptance recorded by the operator.'));
+ assert.ok(find(desk,'textContent','Acceptance saved in your notes.'));
 });
 
 test('Enter on either keyboard-focused decision reveals feedback and focused control as one group',async t=>{

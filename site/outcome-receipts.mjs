@@ -22,7 +22,7 @@ export function mountOutcomeReceipts(task,doc,{node,button,record,open=false}){
   const details=node('details');details.className='cw-outcome-receipts';details.open=open;
   const summary=node('summary','Outcome receipts ('+task.outcomeReceipts.length+' · unverified)');
   const body=node('div');body.className='cw-outcome-receipts-body';
-  body.append(node('p','Operator-recorded observations only. Review is not merge; merge is not release. Receipts do not satisfy the completion criterion, change status, accept a handoff or verify a real event.'));
+  body.append(node('p','Observations from your notes only. Review is not merge; merge is not release. Receipts do not satisfy the completion criterion, change status, accept a handoff or verify a real event.'));
   const list=node('ul');
   for(const receipt of task.outcomeReceipts){
     const li=node('li');

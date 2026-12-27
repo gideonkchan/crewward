@@ -43,7 +43,7 @@ export function mountMeetingProgress(doc,openTask,scrub){
     const heading=node('h4','Linked follow-up tasks');
     const count=node('p','No follow-up tasks linked to this meeting yet.');
     count.setAttribute('aria-live','polite');
-    const note=node('p','Session records only. Done means the operator marked it done; any evidence link is unverified. Pending handoffs are counted separately.');
+    const note=node('p','Session records only. Done means you marked it done; any evidence link is unverified. Pending handoffs are counted separately.');
     const details=node('details');
     const summary=node('summary','Show linked tasks');
     const list=node('ol');

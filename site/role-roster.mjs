@@ -245,7 +245,7 @@ export function mountRoleRoster(root,doc,{onChange=()=>{}}={}){
    row.append(heading,label,...details,actions);rows.append(row);
   }
   setText(matchCount,'Showing '+view.rows.length+' of '+roles.size+' recorded roles.'+(roles.size&&!view.rows.length?' No matches. Clear or change filters.':''));
-  const t=view.totals;setText(availabilityCount,'Entire roster (operator-recorded, not live): '+t['manual-available']+' session available; '+t['setup-needed']+' setup needed; '+t.unavailable+' unavailable; '+t.unknown+' unknown.');
+  const t=view.totals;setText(availabilityCount,'Entire roster (from your notes, not live verified): '+t['manual-available']+' session available; '+t['setup-needed']+' setup needed; '+t.unavailable+' unavailable; '+t.unknown+' unknown.');
  }
  function submit(event){
   event.preventDefault();

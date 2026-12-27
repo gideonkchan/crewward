@@ -23,7 +23,7 @@ const messages = {
   invalid:'Enter a question of up to 600 characters.',
 };
 
-export function mountMailboxView(panel, doc, connect = createMailboxSession, {onExpiry,onAccessLost,onState} = {}) {
+export function mountMailboxView(panel, doc, connect = createMailboxSession, {onExpiry,onAccessLost,onState,allowRejectedEdit=false} = {}) {
   const area = panel.querySelector('[data-mailbox]');
   if (!area) return null;
   const read = name => area.querySelector(`[data-mailbox-${name}]`);
@@ -112,6 +112,14 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
     }
   }
 
+  // Only the protected Midas pilot opts in. Its 400 is a proven pre-forward
+  // rejection; require empty readback and no earlier ambiguous attempt.
+  const canEditRejected = ()=>allowRejectedEdit===true && Boolean(retry) &&
+    askFailure==='rejected400' && result?.state==='empty';
+  function renderSendLabel() {
+    send.textContent = retry && result?.state==='empty' && !busy ?
+      (canEditRejected() && input.value.trim()!==retry.text ? 'Send revised question' : 'Retry same question') : 'Send question';
+  }
   function render(message) {
     renderDraftCount();
     const waiting = result?.state === 'waiting';
@@ -131,9 +139,9 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
     refresh.disabled = busy && !retainRefreshFocus;
     if (busy && retainRefreshFocus) refresh.setAttribute?.('aria-disabled','true');
     else refresh.removeAttribute?.('aria-disabled');
-    input.disabled = busy || Boolean(retry && result?.state === 'empty');
+    input.disabled = busy || Boolean(retry && result?.state === 'empty' && !canEditRejected());
     send.disabled = clear.disabled = busy;
-    send.textContent = retry && result?.state === 'empty' && !busy ? 'Retry same question' : 'Send question';
+    renderSendLabel();
   }
 
   function schedule(delay = 8000) {
@@ -188,7 +196,7 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
     let pending;
     if (action === 'ask') {
       const draft = input.value.trim();
-      if (!draft || draft.length > 600) {
+      if (!draft || draft.length > 600 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(draft)) {
         busy = false;
         observer?.abort();if(readAnchorController===observer)readAnchorController=undefined;
         render(messages.invalid);
@@ -202,9 +210,25 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
         render('This submission is too old to retry or the device clock changed. End this session and sign in again before sending a new question.');
         return;
       }
+      const revised = Boolean(retry && draft!==retry.text);
+      if (revised && !canEditRejected()) {
+        // A disabled composer cannot turn an uncertain retry into a new ask.
+        busy=false; observer?.abort();if(readAnchorController===observer)readAnchorController=undefined;
+        input.value=retry.text;
+        render(askFailure==='uncertain' ? messages.uncertainSend : messages.notSent);
+        return;
+      }
       // Keep the actual local start separately. A small past-only wire margin
       // tolerates a fast device clock without extending the server window.
-      if (!retry) { askFailure = undefined; retry = {text:draft,id:crypto.randomUUID(),createdAt:now,requestedAt:now-ASK_WIRE_MARGIN_MS}; }
+      if (!retry || revised) {
+        const id=crypto.randomUUID();
+        if (retry && id===retry.id) {
+          busy=false; observer?.abort();if(readAnchorController===observer)readAnchorController=undefined;
+          render('Could not prepare a new question. Try again.');
+          return;
+        }
+        askFailure=undefined;retry={text:draft,id,createdAt:now,requestedAt:now-ASK_WIRE_MARGIN_MS};
+      }
       reportState('checking');
       pending = session.ask(retry.text,retry.id,retry.requestedAt);
     } else if (action === 'clear') {
@@ -224,7 +248,7 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
     if (revision !== generation || !permittedSession()) return;
     const restoreFocus = restoreDraftAfterRead && doc.activeElement === refresh;
     busy = retainRefreshFocus = restoreDraftAfterRead = false;
-    if (action === 'ask') askFailure = reply.kind === 'ready' ? undefined : (askFailure === 'uncertain' || !explicitlyRejected(reply.httpStatus) ? 'uncertain' : 'rejected');
+    if (action === 'ask') askFailure = reply.kind === 'ready' ? undefined : (askFailure === 'uncertain' || !explicitlyRejected(reply.httpStatus) ? 'uncertain' : reply.httpStatus === 400 ? 'rejected400' : 'rejected');
     if (reply.kind === 'ready') {
       permitted = true;
       area.hidden = false;
@@ -268,11 +292,11 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
         input.value = '';
       }
       confirming = false;
-      if (retry && result.state === 'empty') input.value = retry.text;
+      if (retry && result.state === 'empty' && !canEditRejected()) input.value = retry.text;
       // Layout can move the viewport while waiting. Only deliberate input or
       // changed focus vetoes restoring a previously visible keyboard anchor.
       const keepAnchor = readAnchor && !userMoved && result.state === 'empty' && form.hidden;
-      render(retry && result.state === 'empty' ? (askFailure === 'rejected' ? messages.notSent : messages.uncertainSend) : undefined);
+      render(retry && result.state === 'empty' ? (['rejected','rejected400'].includes(askFailure) ? messages.notSent : messages.uncertainSend) : undefined);
       if (focusComposer&&visibleAgent())input.focus();
       else if(action==='ask'&&sendAnchor&&!userMoved&&visibleAgent()&&
           (doc.activeElement===sendAnchor||doc.activeElement===doc.body||!doc.activeElement))status.focus();
@@ -314,7 +338,7 @@ export function mountMailboxView(panel, doc, connect = createMailboxSession, {on
     }
   }
 
-  input.addEventListener('input',renderDraftCount);
+  input.addEventListener('input',()=>{renderDraftCount();renderSendLabel();});
   input.addEventListener('focus',revealComposer);
   refresh.addEventListener('blur',() => {restoreDraftAfterRead = false;});
   refresh.addEventListener('click',() => void run('read',true));
