@@ -130,7 +130,13 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
     b.setAttribute('aria-controls',sections[target].id);
     navBtns.set(id,b);navLabels.set(id,label);container.append(b);
   }
-  function navigate(name){if(show(name))sections[name].focus();}
+  function navigate(name){
+    if(!show(name))return;
+    if(narrow?.matches){
+      sections[name].focus({preventScroll:true});
+      sections[name].scrollIntoView?.({block:'start',inline:'nearest'});
+    }else sections[name].focus();
+  }
   route('overview','Overview','overview',()=>navigate('overview'));
   for(const agent of configuredAgents)route(agent.id,agent.label,agent.id,()=>navigate(agent.id),agentMenu);
   if(!configuredAgents.length)agentMenu.append(node('p','No configured agents in this session.'));
@@ -663,7 +669,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
     meetingProgress.render(inbox.list(),meetingSources);
   },meetingProgress.attach);
   main.append(note,status,...Object.values(sections));shell.append(sidebar,main);root.replaceChildren(shell);
-  show('overview');render();overview.focus();
+  show('overview');render();overview.focus(narrow?.matches?{preventScroll:true}:undefined);
   doc.addEventListener?.('visibilitychange',onVisible);
   function onVisible(){if(!doc.hidden) refreshActivity();}
   return ()=>{try { try { decisionQueue.dispose(); } finally { closeMeetings?.(); } } finally {

@@ -14,3 +14,10 @@ test('sign-in controls use the shrinkable password form track without clipping o
   assert.match(css,/\.cw-admin \[data-admin-code\],\.cw-admin \[data-admin-submit\]\s*\{min-inline-size:0\}/);
   assert.doesNotMatch(css,/overflow-x\s*:\s*(?:hidden|clip)\b/);
 });
+
+test('mobile workspace navigation remains sticky and reserves space for pane focus',()=>{
+  const mobile=css.slice(css.lastIndexOf('@media(max-width:700px)'));
+  assert.match(mobile,/\.cw-desk-sidebar\s*\{[^}]*position:sticky;top:0;z-index:2;[^}]*overflow:auto;[^}]*background:#15243b/);
+  assert.match(mobile,/\.cw-desk-main > section\s*\{scroll-margin-block-start:6rem\}/);
+  assert.match(mobile,/\.cw-desk \.cw-desk-menu-title\s*\{[^}]*min-block-size:44px/);
+});

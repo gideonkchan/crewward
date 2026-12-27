@@ -580,7 +580,7 @@ test('sidebar shows one selected pane and retains the configured agent node',()=
  const btn=text=>walk(root).find(n=>n.tag==='button'&&n.textContent===text),pane=id=>find(root,'id','cw-desk-pane-'+id);
  const menu=find(root,'className','cw-desk-menu'),agentMenu=find(root,'className','cw-desk-agent-menu');
  assert.equal(menu.open,false);assert.equal(agentMenu.open,true);assert.equal(btn('Overview')['aria-current'],'page');assert.equal(pane('overview').hidden,false);
- assert.equal(pane('work').hidden,true);assert.equal(pane('overview').focused,true);
+ assert.equal(pane('work').hidden,true);assert.equal(pane('overview').focused,true);assert.deepEqual(pane('overview').focusOptions,{preventScroll:true});
  menu.open=true;btn('Bring your team').dispatch('click');assert.equal(menu.open,false);assert.equal(btn('Bring your team')['aria-current'],'page');
  assert.equal(pane('work').hidden,false);assert.equal(pane('work').children[0].hidden,true);assert.equal(pane('work').children[1].hidden,true);assert.equal(pane('work').children[2].hidden,false);
  assert.equal(find(root,'name','key').parent.hidden,false);assert.equal(find(root,'name','title').focused,true);
@@ -593,6 +593,7 @@ test('sidebar shows one selected pane and retains the configured agent node',()=
  btn('Work inbox').dispatch('click');assert.equal(btn('Work inbox')['aria-current'],'page');assert.equal(pane('work').children[0].hidden,false);assert.equal(pane('work').children[1].hidden,true);assert.equal(pane('work').children[2].hidden,false);
  btn('Codex Manager').dispatch('click');assert.equal(btn('Codex Manager')['aria-current'],'page');assert.equal(pane('agent-codex-manager').hidden,false);
  assert.equal(pane('agent-codex-manager').children[0],supplied);assert.equal(supplied.hidden,true);assert.equal(pane('work').hidden,true);
+ assert.deepEqual(pane('agent-codex-manager').focusOptions,{preventScroll:true});assert.deepEqual(pane('agent-codex-manager').scrollOptions,{block:'start',inline:'nearest'});
  assert.equal(btn('Claude'),undefined);
  btn('Connections').dispatch('click');assert.ok(find(root,'textContent','Codex Manager is configured for Talk to an agent; current inbox availability appears there.'));
  narrow=false;listener();assert.equal(menu.open,true);
