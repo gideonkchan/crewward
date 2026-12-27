@@ -63,8 +63,14 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {connectMailb
   // and current owner on every operation. No second confirmation or window.
   // This presentation does not grant access when the server refuses it.
   const mailbox = desk && agentHome && mailboxNode && typeof connectMailbox === 'function'
-    ? mountMailboxView(panel, doc, connectMailbox, {onExpiry:expire,onAccessLost:expireAccess,onState:value=>agentChannel?.publish(value)}) : null;
+    ? mountMailboxView(panel, doc, connectMailbox, {onExpiry:expire,onAccessLost:expireAccess,onState:observeMailboxState}) : null;
   const signInOnly = 'Midas accepted your administrator sign-in. Live agent connections are not set up yet.';
+  const signInInbox = 'Midas accepted your administrator sign-in. Open Talk to an agent to view the inbox.';
+  const initialCheckFailed = 'Midas accepted your administrator sign-in. The inbox check failed. Open Talk to an agent to retry.';
+  function observeMailboxState(value) {
+    agentChannel?.publish(value);
+    if (agentChannel && status.textContent === initialCheckFailed && ['empty','waiting','answered'].includes(value)) status.textContent = signInInbox;
+  }
   let busy = false, timer, generation = 0, deadline = 0, disposeDesk, agentChannel;
   function setSignedInHeading(signedIn) {
     if (heading) heading.textContent = signedIn ? 'CrewWard workspace' : 'Sign in to CrewWard';
@@ -179,7 +185,7 @@ export function mountAdminEntry(doc, page, check = checkAdminCode, {connectMailb
       if (ticket !== generation || !deadline) return;
       if (Date.now() >= deadline) return expire();
       if (status.textContent.endsWith('Checking the inbox…'))
-        status.textContent = 'Midas accepted your administrator sign-in. Open Talk to an agent to view the inbox.';
+        status.textContent = agentChannel?.status.get() === 'unknown' ? initialCheckFailed : signInInbox;
     }
     candidate=undefined;
   });

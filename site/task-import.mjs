@@ -105,7 +105,7 @@ export function mountTaskImport(root,doc,inbox,onCommit){
   clear.addEventListener('click',clearDraft);confirm.addEventListener('click',confirmDraft);
   return {
     invalidate(){if(!disposed&&reviewed&&inbox.importSnapshot()!==reviewed.snapshot)clearReview('Work inbox changed. Review the list again.');},
-    open(){if(!disposed){detail.open=true;input.focus();}},
+    open({focusInput=true}={}){if(!disposed){detail.open=true;if(focusInput)input.focus();}},
     dispose(){if(disposed)return;disposed=true;input.value='';clearReview();detail.open=false;
       form.removeEventListener('submit',reviewDraft);input.removeEventListener('input',changed);input.removeEventListener('change',changed);
       clear.removeEventListener('click',clearDraft);confirm.removeEventListener('click',confirmDraft);input.disabled=review.disabled=clear.disabled=confirm.disabled=true;}

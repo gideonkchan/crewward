@@ -154,7 +154,7 @@ test('protected server can deny a locally accepted receipt; 400 ask returns no s
 });
 
 
-function passwordController(status=200,{projection={enabled:true,state:'empty'},failMount=false,lateRead}={}) {
+function passwordController(status=200,{projection={enabled:true,state:'empty'},failMount=false,lateRead,recoverProjection}={}) {
   const control=()=>({handlers:{},focus(){},addEventListener(k,v){this.handlers[k]=v;}});
   const admin=Object.fromEntries(['back','form','code','submit','end','status','heading','help'].map(k=>[k,control()]));
   const ui=Object.fromEntries(['status','exchange','question','answer','sent','replied','refresh','form','input','send','clear','confirm','cancel'].map(k=>[k,control()]));
@@ -172,7 +172,7 @@ function passwordController(status=200,{projection={enabled:true,state:'empty'},
   const panel={querySelector:s=>s==='[data-mailbox]'?area:s==='[data-private-desk]'?desk:s==='[data-admin-agent-home]'?home:admin[s.slice(12,-1)]};
   const pagehide=[];
   const doc={hidden:true,getElementById:()=>null,querySelector:()=>panel,querySelectorAll:()=>[{getAttribute:()=>META}],defaultView:{addEventListener(k,fn){if(k==='pagehide')pagehide.push(fn);}}};
-  const calls=[];let markRead;const readStarted=new Promise(resolve=>{markRead=resolve;});
+  const calls=[];let markRead,mailboxReads=0;const readStarted=new Promise(resolve=>{markRead=resolve;});
   const send=async(url,opts)=>{
     calls.push({url,opts});
     if(url===META+'/session')return json({role:'admin',token:BEARER,expiresInSeconds:300});
@@ -181,6 +181,7 @@ function passwordController(status=200,{projection={enabled:true,state:'empty'},
     assert.deepEqual(opts.headers,{authorization:'Bearer '+BEARER});
     assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,'error');
     markRead();
+    mailboxReads++;if(mailboxReads>1&&recoverProjection)return json(recoverProjection);
     return lateRead ? await lateRead : json(status===200?projection:{untrusted:'fixture body must not render'},status);
   };
   const adapters=buildAdminMailboxAdapters({enabled:'true',origin:ORIGIN,send});
@@ -309,4 +310,23 @@ test('agent descriptor exposes only a status enum without new reads on navigatio
  const observed=[];const unsubscribe=status.subscribe(v=>observed.push(v));unsubscribe();
  x.select('codex-manager');x.overview();x.select('codex-manager');assert.equal(status.get(),'answered');assert.equal(x.calls.length,2);
  x.current.onEndSession();assert.equal(status.get(),'unavailable');assert.deepEqual(observed,[]);
+});
+
+test('initial inbox failure reports failed check in both selected pane and signed-in header, then clears on successful manual retry',async()=>{
+  const x=passwordController(503,{recoverProjection:{enabled:true,state:'empty'}});
+  await x.signIn();assert.equal(x.current.agentPanels[0].status.get(),'unknown');
+  assert.match(x.admin.status.textContent,/inbox check failed/);
+  assert.equal(x.ui.status.textContent,'Inbox check failed. Check again to retry.');
+  assert.equal(x.ui.form.hidden,true);assert.equal(x.calls.length,2);
+  const status=x.current.agentPanels[0].status;
+  let unsubscribe,timeout;
+  const recovered=new Promise((resolve,reject)=>{
+    unsubscribe=status.subscribe(value=>{if(value==='empty')resolve();});
+    timeout=setTimeout(()=>reject(Error('manual retry did not recover')),1000);
+  });
+  try{x.select('codex-manager');x.ui.refresh.handlers.click();await recovered;}
+  finally{clearTimeout(timeout);unsubscribe();}
+  assert.equal(x.current.agentPanels[0].status.get(),'empty');assert.match(x.admin.status.textContent,/Open Talk to an agent to view the inbox/);
+  assert.equal(x.ui.status.textContent,'No current question.');assert.equal(x.ui.form.hidden,false);
+  assert.equal(x.calls.length,3);x.current.onEndSession();
 });

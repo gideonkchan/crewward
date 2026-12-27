@@ -58,7 +58,7 @@ test('local waiting digest reserves 12px label/checkbox and 16px action spacing 
  view.render([task('A'),task('B')]);
  const first=select(area(root),'Fixture A'),label=first.parent;
  assert.equal(label.style.display,'grid');assert.equal(label.style.columnGap,'12px');assert.equal(label.style.padding,'8px');
- assert.equal(first.style.margin,'0');assert.equal(first.style.scrollMarginBlock,'8px');
+ assert.equal(first.style.margin,'0');assert.equal(first.style.scrollMarginBlockStart,'var(--cw-focus-scroll-start, 8px)');assert.equal(first.style.scrollMarginBlockEnd,'8px');assert.equal(first.style.scrollMarginInline,'8px');
  const p=button(root,'Prepare waiting digest'),c=button(root,'Clear selection and digest');
  assert.equal(p.parent,c.parent);assert.equal(p.parent.style.display,'flex');assert.equal(p.parent.style.flexWrap,'wrap');
  assert.equal(p.parent.style.gap,'16px');assert.equal(p.parent.style.padding,'8px');assert.equal(p.style.margin,'0');
@@ -66,7 +66,7 @@ test('local waiting digest reserves 12px label/checkbox and 16px action spacing 
  const note=preview(root),copyLabel=note.parent;
  assert.equal(copyLabel.style.display,'grid');assert.equal(copyLabel.style.gap,'12px');
  assert.equal(copyLabel.children[0].tag,'span');assert.equal(copyLabel.children[0].textContent,'Review and copy this waiting digest manually');
- assert.equal(note.style.display,'block');assert.equal(note.style.width,'100%');assert.equal(note.style.scrollMarginBlock,'8px');
+ assert.equal(note.style.display,'block');assert.equal(note.style.width,'100%');assert.equal(note.style.scrollMarginBlockStart,'var(--cw-focus-scroll-start, 8px)');assert.equal(note.style.scrollMarginBlockEnd,'8px');assert.equal(note.style.scrollMarginInline,'8px');
  view.dispose();
 });
 test('selection is explicit, filtering unchanged preserves review, deletion/edit/handoff invalidates stale preview and old handlers',()=>{

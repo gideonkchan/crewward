@@ -85,6 +85,8 @@ const confirm=r=>btn(r,'Confirm task import');
 test('review-only UI rejects malformed rows, stale source and stale inbox; scrub previous review on edits and disposal',()=>{
  const inbox=createWorkInbox(),root=new Node('main'),doc={createElement:t=>new Node(t)};let commits=0;
  const v=mountTaskImport(root,doc,inbox,()=>commits++);
+ v.open({focusInput:false});assert.equal(find(root,'className','cw-task-import').open,true);assert.equal(input(root).focused,undefined);
+ v.open();assert.equal(input(root).focused,true);
  assert.equal(input(root).maxLength,undefined);
  paste(root,row(1)+'\nPRIVATE\twrong');review(root);assert.equal(confirm(root).disabled,true);assert.doesNotMatch(root.textContent,/PRIVATE/);confirm(root).dispatch('click');assert.equal(commits,0);
  paste(root,row(1));review(root);assert.equal(inbox.list().length,0);assert.equal(confirm(root).disabled,false);

@@ -148,7 +148,15 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
   setupMenu.append(node('summary','Get started'));
   route('bring','Bring your team','work',()=>choose(true,'bring'),setupMenu);
   route('start','Start from scratch','work',()=>choose(false,'start'),setupMenu);
-  route('import','Import task list','work',()=>{if(show('work','import')){taskImport.open();if(narrow?.matches)importArea.scrollIntoView?.({block:'start',inline:'nearest'});}},setupMenu);
+  route('import','Import task list','work',()=>{
+    if(!show('work','import'))return;
+    const mobile=Boolean(narrow?.matches);
+    taskImport.open({focusInput:!mobile});
+    if(mobile){
+      importHeading.focus({preventScroll:true});
+      importArea.scrollIntoView?.({block:'start',inline:'nearest'});
+    }
+  },setupMenu);
   nav.append(setupMenu);
   let endRequested=false;
   if(typeof onEndSession==='function'){
@@ -228,7 +236,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
   workTools.append(node('h3','Work inbox'),count,toolbar);
   const taskFinder=mountTaskFinder(workTools,doc,resetStatus=>{if(resetStatus)filter.value='all';render();});
   function clearWorkFilters(){filter.value='all';taskFinder.reset();}
-  importArea.append(node('h3','Import task list'));
+  const importHeading=node('h3','Import task list');importHeading.tabIndex=-1;importArea.append(importHeading);
   const taskImport=mountTaskImport(importArea,doc,inbox,()=>{clearWorkFilters();render();});
   const dependencyView=mountTaskDependencies(workTools,doc,{readTasks:()=>inbox.list(),openTask:openDependencyTask,canUseSession});
   function openDependencyTask(id,version){
@@ -263,7 +271,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
     replaceStatusText(managerStatus,manager?managerLabels[managerState]:'Codex Manager is not available in this session.');
     if(manager)replaceStatusText(managerConnectionText,managerState==='unavailable'?'The Codex Manager inbox is not available for this site.':'Codex Manager is configured for Talk to an agent; current inbox availability appears there.');
     answerLink.hidden=!manager||managerState!=='answered';
-    askLink.hidden=!manager||managerState==='unavailable';
+    askLink.hidden=!manager||['unavailable','waiting','answered'].includes(managerState);
   }
   function onManagerState(value){
     if(disposed||!canUseSession())return;
@@ -579,7 +587,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
         if(!task.handoff) card.append(button('Mark done',()=>{
           const r=inbox.updateStatus(task.id,task.version,'done');
           if(r.ok)activityReports.delete(task.id);
-          feedback(r,'Task marked done by the operator.');
+          feedback(r,'Task marked done here. Completion is not verified.');
         }));
       }
       if(task.status==='done'){

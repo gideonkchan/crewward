@@ -119,7 +119,7 @@ test('UI explicit request and manual packet; task edit scrubs preview/draft and 
  const i=inbox(),root=new Node('section'),doc={createElement:t=>new Node(t)};let opened=[];
  const v=mountDecisionQueue(root,doc,{readTasks:()=>i.list(),openTask:id=>{opened.push(id);return true;}});
  v.render();fillRequest(root);submitRequest(root);
- const first=card(root,1);assert.match(first.textContent,/Pending · operator recorded/);assert.equal(find(first,'name','decision-packet').value,'');
+ const first=card(root,1);assert.match(first.textContent,/Pending · recorded here/);assert.equal(find(first,'name','decision-packet').value,'');
  btn(first,'Open task #1').dispatch('click');assert.deepEqual(opened,['task-1']);
  btn(first,'Prepare request note').dispatch('click');const retained=find(first,'name','decision-packet');assert.match(retained.value,/not sent or approved/);
  fillAnswer(first);const formerAnswer=find(first,'name','decision-answer'),stale=formerAnswer.parent.parent.handlers.get('submit')[0];
@@ -127,7 +127,7 @@ test('UI explicit request and manual packet; task edit scrubs preview/draft and 
  const pending=card(root,1);assert.match(pending.textContent,/stale or missing task/);assert.equal(btn(pending,'Prepare request note'),undefined);
  assert.equal(find(pending,'name','decision-answer'),undefined);
  find(pending,'name','decision-withdraw-note').value='Scope changed';find(pending,'name','decision-withdraw-note').parent.parent.dispatch('submit');
- assert.match(card(root,1).textContent,/Withdrawn · operator recorded/);
+ assert.match(card(root,1).textContent,/Withdrawn · recorded here/);
  fillRequest(root);submitRequest(root);const second=card(root,2);fillAnswer(second);submitAnswer(second);
  assert.match(card(root,2).textContent,/Answer recorded · unverified, not approval/);
  const title=card(root,2).children[0].firstChild;v.hide();assert.equal(title.data,'');assert.equal(card(root,2),undefined);
@@ -235,7 +235,7 @@ test('queue-first review, composer disclosure, focus and priority groups remain 
  const old=i.list()[0];i.updateStatus(old.id,old.version,'blocked');
  v.render();assert.equal(stale.hidden,false);assert.match(stale.children[0].textContent,/\(1\)/);
  assert.equal(card(root,1).parent.parent,stale);assert.notEqual(card(root,2).parent.parent,stale);
- assert.match(card(root,1).textContent,/Current task record: Blocked · operator recorded/);
+ assert.match(card(root,1).textContent,/Current task record: Blocked · recorded here/);
  assert.equal(btn(card(root,1),'Prepare request note'),undefined);
  assert.match(card(root,2).textContent,/any unverified evidence link/);
  fillRequest(root,'task-3');find(root,'name','decision-question').value='Keep draft';v.render();

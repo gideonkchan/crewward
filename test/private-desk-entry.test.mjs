@@ -112,7 +112,7 @@ test('signed-in workflow distinguishes an explicit recent report from readiness,
  };
  has('Ready · work not reported in progress');
  record('waiting');
- has('Waiting · operator recorded');
+ has('Waiting · recorded here');
  record('in-progress');
  has('In progress · operator reported, not live verified');
  t.mock.timers.tick(299999);
@@ -123,7 +123,7 @@ test('signed-in workflow distinguishes an explicit recent report from readiness,
  has('Ready · work not reported in progress');
  record('in-progress');
  find(desk,'textContent','Mark done').dispatch('click');
- has('Done · operator recorded');
+ has('Done · recorded here');
  find(desk,'textContent','Reopen work').dispatch('click');
  has('Ready · work not reported in progress');
  nodes.end.dispatch('click');
@@ -291,7 +291,7 @@ test('signed-in desk backs up only non-secret task fields and restores in a fres
  assert.equal(restore.disabled,false);
  resolve('not valid JSON');await obsolete;
  restore.dispatch('click');
- assert.ok(button('Waiting · operator recorded · Owner: Fixture owner'));
+ assert.ok(button('Waiting · recorded here · Owner: Fixture owner'));
  assert.equal(button('Review <b>paper</b>').tag,'h4');
  await picker.dispatch('change');
  assert.ok(button('Restore needs an empty work inbox. No tasks were changed.'));
@@ -589,7 +589,7 @@ test('sidebar shows one selected pane and retains the configured agent node',()=
  btn('Bring your team').dispatch('click');assert.equal(find(root,'name','key').value,'unsaved-task-key');
  btn('Start from scratch').dispatch('click');
  btn('Import task list').dispatch('click');assert.equal(btn('Import task list')['aria-current'],'page');assert.equal(pane('work').children[0].hidden,true);assert.equal(pane('work').children[1].hidden,false);assert.equal(pane('work').children[2].hidden,true);
- assert.equal(find(root,'name','task-import-input').focused,true);
+ assert.equal(find(root,'name','task-import-input').focused,undefined);assert.equal(find(root,'className','cw-desk-import-area').children[0].focused,true);
  btn('Work inbox').dispatch('click');assert.equal(btn('Work inbox')['aria-current'],'page');assert.equal(pane('work').children[0].hidden,false);assert.equal(pane('work').children[1].hidden,true);assert.equal(pane('work').children[2].hidden,false);
  btn('Codex Manager').dispatch('click');assert.equal(btn('Codex Manager')['aria-current'],'page');assert.equal(pane('agent-codex-manager').hidden,false);
  assert.equal(pane('agent-codex-manager').children[0],supplied);assert.equal(supplied.hidden,true);assert.equal(pane('work').hidden,true);
@@ -646,8 +646,8 @@ test('Overview shows only cached Codex Manager enum and opens the existing pane'
  state='empty';callback(state);assert.equal(line.textContent,'No current question.');
  ask.dispatch('click');assert.equal(pane('agent-codex-manager').hidden,false);assert.equal(pane('agent-codex-manager').children[0],supplied);
  assert.equal(supplied.hidden,true);assert.equal(pane('overview').hidden,true);
- state='waiting';callback(state);btn('Overview').dispatch('click');assert.equal(line.textContent,'Waiting for an answer.');assert.equal(answer.hidden,true);
- state='answered';callback(state);assert.equal(line.textContent,'The Codex Manager has answered.');assert.equal(answer.hidden,false);
+ state='waiting';callback(state);btn('Overview').dispatch('click');assert.equal(line.textContent,'Waiting for an answer.');assert.equal(answer.hidden,true);assert.equal(ask.hidden,true);
+ state='answered';callback(state);assert.equal(line.textContent,'The Codex Manager has answered.');assert.equal(answer.hidden,false);assert.equal(ask.hidden,true);
  assert.equal(answer.textContent,'Answer available');answer.dispatch('click');assert.equal(pane('agent-codex-manager').hidden,false);
  btn('Overview').dispatch('click');state='unavailable';callback(state);assert.equal(line.textContent,'Inbox status unavailable.');assert.equal(answer.hidden,true);assert.equal(ask.hidden,true);
  btn('Connections').dispatch('click');assert.ok(find(root,'textContent','The Codex Manager inbox is not available for this site.'));
@@ -677,6 +677,8 @@ test('mobile menu closes on Escape, import aligns heading, and obscured focus is
  btn('Import task list').dispatch('click');
  const area=find(root,'className','cw-desk-import-area');assert.deepEqual(area.scrollOptions,{block:'start',inline:'nearest'});
  const field=find(root,'name','task-import-input');
+ const importHeading=area.children[0];assert.equal(importHeading.textContent,'Import task list');assert.equal(importHeading.tabIndex,-1);
+ assert.deepEqual(importHeading.focusOptions,{preventScroll:true});assert.equal(field.focused,undefined);assert.equal(find(area,'className','cw-task-import').open,true);
  menu.open=true;aside.getBoundingClientRect=()=>({bottom:menu.open?620:72});field.getBoundingClientRect=()=>({top:40,bottom:80});
  main.events.focusin({target:field});assert.equal(menu.open,false);assert.deepEqual(field.scrollOptions,{block:'start',inline:'nearest'});
  field.scrollOptions=undefined;field.getBoundingClientRect=()=>({top:90,bottom:130});main.events.focusin({target:field});assert.equal(field.scrollOptions,undefined);

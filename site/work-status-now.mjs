@@ -29,8 +29,8 @@ export function reportedWorkState(task, report, now, monotonicNow) {
 }
 
 const labels={current:'In progress · operator reported, not live verified',
-  waiting:'Waiting · operator recorded',ready:'Ready · work not reported in progress',
-  unknown:'Activity unknown · operator report no longer current',done:'Done · operator recorded'};
+  waiting:'Waiting · recorded here',ready:'Ready · work not reported in progress',
+  unknown:'Activity unknown · operator report no longer current',done:'Done · recorded here'};
 export function workStateLabel(state){return labels[state]??labels.unknown;}
 
 // The five buckets partition all session tasks; handoffs are an independent
@@ -85,7 +85,7 @@ export function mountWorkStatusNow(section,doc,{refresh,canUseSession=()=>true,i
   const prepare=node('button','Prepare work summary');prepare.type='button';
   const review=node('div');review.hidden=true;
   const guide=node('p','Review these counts before copying manually. Nothing is sent or saved.');
-  const label=node('label','Work summary (counts only) ');
+  const label=node('label','Work summary (numbers only) ');
   const preview=node('textarea');preview.name='status-brief';preview.readOnly=true;preview.autocomplete='off';preview.rows=9;
   label.append(preview);
   const clear=node('button','Clear work summary');clear.type='button';

@@ -171,7 +171,7 @@ export function mountDecisionQueue(root,doc,{readTasks,openTask}){
   const button=(text,type='button')=>{const el=node('button',text);el.type=type;return el;};
   const panel=node('section');panel.className='cw-decision-queue';panel.setAttribute('aria-labelledby','cw-decisions-heading');
   const heading=node('h3','Decision request queue');heading.id='cw-decisions-heading';
-  const note=node('p','Review current decisions first. All records are local and operator recorded: no identity, approval, delivery or evidence is verified. Use non-sensitive details only.');
+  const note=node('p','Review current decisions first. All records are local and recorded here: no identity, approval, delivery or evidence is verified. Use non-sensitive details only.');
   const requestForm=node('form');requestForm.autocomplete='off';
   const taskLabel=node('label','Existing unfinished task ');
   const taskChoice=node('select');taskChoice.name='decision-task';taskLabel.append(taskChoice);
@@ -248,10 +248,10 @@ export function mountDecisionQueue(root,doc,{readTasks,openTask}){
     card.append(title,ask,node('p','Task #'+number(taskId)+' at request: '+record.taskTitle),node('p','Task owner at request: '+record.taskOwner),
       node('p','Requested decision owner: '+record.decisionOwner),node('p','Recommend: '+record.recommendation),
       node('p','Alternatives: '+(record.alternatives||'Not recorded')),node('p','Due date: '+(record.dueDate?record.dueDate+' (date only)':'Not recorded')));
-    const label=status==='pending'?(fresh==='current'?'Pending · operator recorded':'Pending · stale or missing task; no current decision implied'):
-      status==='answer-recorded'?'Answer recorded · unverified, not approval':'Withdrawn · operator recorded';
+    const label=status==='pending'?(fresh==='current'?'Pending · recorded here':'Pending · stale or missing task; no current decision implied'):
+      status==='answer-recorded'?'Answer recorded · unverified, not approval':'Withdrawn · recorded here';
     card.append(node('p',label));
-    const taskLabel={open:'Open · not reported done',blocked:'Blocked · operator recorded',done:'Done · operator recorded, not proof'}[record.taskStatus]??'Missing from this session';
+    const taskLabel={open:'Open · not reported done',blocked:'Blocked · recorded here',done:'Done · recorded here, not proof'}[record.taskStatus]??'Missing from this session';
     card.append(node('p','Current task record: '+taskLabel));
     if(timing)card.append(node('p',timing+' (device date at last render; not a verified deadline).'));
     if(status!=='pending'&&fresh!=='current')card.append(node('p','The task changed or is missing since this request. This local record is historical.'));
@@ -264,7 +264,7 @@ export function mountDecisionQueue(root,doc,{readTasks,openTask}){
     }
     if(status==='answer-recorded'){
       const detail=node('details');detail.append(node('summary','Show reported answer and unverified source'),
-        node('p','Reported answer: '+record.answer),node('p','Source note (operator recorded): '+record.sourceNote),
+        node('p','Reported answer: '+record.answer),node('p','Source note (recorded here): '+record.sourceNote),
         node('p','Unverified source link: '+(record.sourceUrl||'Not recorded')),
         node('p','This is not verified approval, delivery or a task update.'));
       card.append(detail);return card;

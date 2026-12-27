@@ -33,7 +33,7 @@ test('explicit selection and preparation includes only chosen titles/state, no p
  control(root,'Prepare agenda draft').dispatch('click');assert.equal(out.value,'');
  pick(root,'task-2');assert.equal(out.value,'');
  control(root,'Prepare agenda draft').dispatch('click');
- assert.match(out.value,/NOT SENT OR ACCEPTED/);assert.match(out.value,/Waiting topic — Waiting \(operator recorded\)/);
+ assert.match(out.value,/NOT SENT OR ACCEPTED/);assert.match(out.value,/Waiting topic — Waiting \(recorded here\)/);
  assert.doesNotMatch(out.value,/Open topic|PRIVATE|private\.test|DONE SECRET/);
  control(root,'Select agenda text').dispatch('click');assert.ok(out.selected);
  pick(root,'task-1');assert.equal(out.value,'');control(root,'Prepare agenda draft').dispatch('click');
@@ -45,7 +45,7 @@ test('changed selected versions invalidate prepared text; unrelated records do n
  const {root,api,out,choice}=fixture();api.render([t('task-1','First'),t('task-2','Second')]);
  pick(root,'task-1');control(root,'Prepare agenda draft').dispatch('click');
  const draft=out.value;const oldOption=choice.children.find(n=>n.value==='task-1');
- const oldRow=control(root,'First — Open (operator recorded)');
+ const oldRow=control(root,'First — Open (recorded here)');
  api.render([t('task-1','First'),t('task-2','Changed','blocked',2)]);
  assert.equal(out.value,draft);assert.equal(oldOption.textContent,'');assert.equal(oldOption.value,'');assert.equal(oldRow.textContent,'');
  api.render([t('task-1','First','blocked',2),t('task-2','Changed','blocked',2)]);
@@ -57,8 +57,8 @@ test('agenda is bounded, duplicate-safe, and disposal scrubs retained nodes and 
  const {root,api,out,choice}=fixture();api.render(Array.from({length:13},(_,i)=>t('task-'+i,'Topic '+i)));
  for(let i=0;i<13;i++)pick(root,'task-'+i);
  assert.ok(control(root,'12 of 12 agenda topics selected.'));pick(root,'task-0');
- control(root,'Prepare agenda draft').dispatch('click');assert.equal((out.value.match(/operator recorded\)/g)||[]).length,12);
- const option=choice.children.find(n=>n.value==='task-0'),row=control(root,'Topic 0 — Open (operator recorded)');
+ control(root,'Prepare agenda draft').dispatch('click');assert.equal((out.value.match(/recorded here\)/g)||[]).length,12);
+ const option=choice.children.find(n=>n.value==='task-0'),row=control(root,'Topic 0 — Open (recorded here)');
  api.dispose();assert.equal(out.value,'');assert.equal(option.textContent,'');assert.equal(option.value,'');assert.equal(row.textContent,'');
  api.render([t('late','Late private')]);choice.value='late';control(root,'Add chosen topic').dispatch('click');control(root,'Prepare agenda draft').dispatch('click');assert.equal(out.value,'');
 });
@@ -84,10 +84,10 @@ test('long near-identical titles are fully previewed before Add, without exposin
  assert.equal(choice['aria-describedby'],preview.id);
  assert.equal(preview.textContent,'No topic chosen.');assert.equal(out.value,'');
  choice.value='choice-a';choice.dispatch('input');
- assert.equal(preview.textContent,'Chosen title: '+prefix+'A — Open (operator recorded)');
+ assert.equal(preview.textContent,'Chosen title: '+prefix+'A — Open (recorded here)');
  assert.doesNotMatch(preview.textContent,/PRIVATE|private\.test/);
  choice.value='choice-b';choice.dispatch('change');
- assert.equal(preview.textContent,'Chosen title: '+prefix+'B — Waiting (operator recorded)');
+ assert.equal(preview.textContent,'Chosen title: '+prefix+'B — Waiting (recorded here)');
  assert.equal(out.value,'');assert.ok(control(root,'0 of 12 agenda topics selected.'));
  // Explicit add resets preview; no draft created automatically.
  control(root,'Add chosen topic').dispatch('click',{detail:0});
