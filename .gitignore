@@ -3,3 +3,11 @@ out/
 node_modules/
 pilot-private/
 .env*
+
+# Generated standalone Test A runtime and isolated test bundles
+/dist-standalone/
+/.crewward-test/
+/server/claude-test-a-assets.generated.mjs
+/server/claude-test-a-assets.generated.mjs.*.tmp
+
+/local-test/node_modules/

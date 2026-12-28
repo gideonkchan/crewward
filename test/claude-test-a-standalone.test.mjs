@@ -1,0 +1,517 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mountStandaloneEntry} from '../standalone/entry.mjs';
+import {claudeFreshSessionUrl,normalizeStatus,createTestAClient,validQuestionText,questionLimit,createTabMarker} from '../standalone/claude-test-a.mjs';
+
+class Node {
+ constructor(tag){this.tag=tag;this.children=[];this.events={};this.style={};this.value='';this.hidden=false;}
+ append(...c){for(const child of c){child.parent=this;this.children.push(child);}}
+ prepend(child){child.parent=this;this.children.unshift(child);}
+ replaceChildren(...c){this.children=[];this.append(...c);}
+ remove(){this.parent.children=this.parent.children.filter(n=>n!==this);}
+ setAttribute(k,v){this[k]=v;}
+ addEventListener(k,f){this.events[k]=f;}
+ removeEventListener(k){delete this.events[k];}
+ focus(options){this.focused=true;this.focusOptions=options;}
+ scrollIntoView(options){this.scrollOptions=options;}
+ reset(){walk(this).forEach(n=>{if(n.tag==='input'||n.tag==='textarea')n.value='';});}
+ set innerHTML(_){throw new Error('Only text and nodes are allowed');}
+ dispatch(k){return this.events[k]?.({preventDefault(){}});}
+}
+const walk=n=>[n,...n.children.flatMap(walk)];
+const find=(r,key,value)=>walk(r).find(n=>n[key]===value);
+
+const origin='https://owner-test.invalid';
+const timestamp=1700000000000;
+const id1='q2_'+timestamp+'_fixture_request_000001',id2='q2_'+timestamp+'_fixture_request_000002',id3='q2_'+timestamp+'_fixture_request_000003',other='q2_'+timestamp+'_another_request_000001';
+const session1='https://claude.ai/code/cse_Synthetic123',session2='https://claude.ai/code/cse_Synthetic456';
+const statusPath='/api/claude-test-a/status',launchPath='/api/claude-test-a/launch';
+const state=(kind,receipt=kind==='ready'?null:id1,extra={})=>({version:2,feature:'claude-test-a',available:true,state:kind,receipt,...extra});
+const typed='  What is 31 + 27?\nExplain briefly.  ';
+function respond(url,body,{code=200,headers={'content-type':'application/json','cache-control':'no-store'},redirected=false}={}){
+  const response=new Response(JSON.stringify(body),{status:code,headers});
+  Object.defineProperties(response,{url:{value:url},redirected:{value:redirected}});
+  return response;
+}
+function fakeStorage({failRead=false,failWrite=false,failClear=false}={}){
+  const data=new Map(),writes=[],removals=[];
+  return {data,writes,removals,getItem(key){if(failRead)throw Error('storage read blocked');return data.has(key)?data.get(key):null;},
+    setItem(key,value){if(failWrite)throw Error('storage write blocked');writes.push({key,value});data.set(key,value);},
+    removeItem(key){if(failClear)throw Error('storage clear blocked');removals.push(key);data.delete(key);}};
+}
+function fixture(handler,{path='/admin',scheme='https',ids=[id1,id2,id3],narrow=false,storage=fakeStorage()}={}){
+  const doc=new Node('document'),host=new Node('main');
+  doc.createElement=t=>{const el=new Node(t);el.nodeType=1;return el;};
+  doc.defaultView=new Node('window');doc.defaultView.performance={now:()=>Date.now()};
+  doc.defaultView.matchMedia=()=>({matches:narrow,addEventListener(){},removeEventListener(){}});
+  const nodes={status:new Node('p'),desk:new Node('section'),check:new Node('button'),close:new Node('button')};
+  nodes.desk.hidden=nodes.check.hidden=nodes.close.hidden=true;host.append(...Object.values(nodes));
+  host.querySelector=sel=>nodes[sel.match(/data-standalone-(\w+)/)?.[1]];
+  doc.querySelector=sel=>sel==='[data-standalone-workspace]'?host:null;
+  const calls=[];let generated=0;
+  const fetcher=(url,options)=>{calls.push({url,options});return handler(url,options,calls.length);};
+  const entry=mountStandaloneEntry(doc,new URL(scheme+'://owner-test.invalid'+path),{fetcher,storage,newRequestId:ids===null?undefined:()=>ids[generated++]});
+  const btn=text=>walk(nodes.desk).find(n=>n.tag==='button'&&n.textContent===text);
+  const pane=()=>find(nodes.desk,'id','cw-desk-pane-agent-claude-test-a');
+  const input=()=>find(pane(),'id','cw-test-a-question'),form=()=>find(pane(),'tag','form');
+  return {entry,calls,doc,nodes,btn,pane,input,form,storage,get generated(){return generated;},
+    open(){btn('Claude (Test A)').dispatch('click');return pane();},
+    type(text){input().value=text;input().dispatch('input');},
+    launch:()=>form().dispatch('submit'),refresh:()=>btn('Check launch status').dispatch('click'),
+    risk:()=>btn('I understand. Prepare a new question'),sent:()=>find(pane(),'data-test-a-question-text',''),
+    status:()=>find(pane(),'role','status')};
+}
+const body=call=>JSON.parse(call.options.body);
+const fixtureReady=url=>respond(url,state('ready'));
+
+test('standalone /admin reads capability only, creates no receipt until explicit Send, and guides collapsed mobile menu',async()=>{
+  const wrong=fixture(()=>{throw Error('not expected');},{path:'/'});
+  assert.equal(wrong.entry,null);assert.equal(wrong.calls.length,0);
+  const insecure=fixture(()=>{throw Error('not expected');},{scheme:'http'});
+  await insecure.entry.ready;assert.equal(insecure.calls.length,0);assert.match(insecure.nodes.status.textContent,/HTTPS host/);
+  let resolve;
+  const f=fixture(url=>new Promise(r=>{resolve=()=>r(fixtureReady(url));}),{narrow:true});
+  assert.equal(f.btn('Claude (Test A)'),undefined);assert.equal(f.nodes.desk.hidden,true);
+  resolve();await f.entry.ready;
+  assert.equal(f.calls.length,1);assert.equal(f.calls[0].options.method,'GET');assert.equal(f.generated,0);
+  assert.equal(f.nodes.desk.hidden,false);assert.match(f.nodes.status.textContent,/Open Workspace menu, then Talk to an agent/);
+  assert.equal(find(f.nodes.desk,'className','cw-desk-menu').open,false);
+  assert.equal(f.pane().hidden,true);f.open();assert.equal(f.pane().hidden,false);
+  assert.equal(f.input().maxLength,undefined);assert.equal(f.storage.writes.length,0);assert.equal(f.btn('Send question').disabled,true);
+  f.type('Question draft');assert.equal(f.generated,0);assert.equal(f.calls.length,1);
+  f.btn('Connections').dispatch('click');
+  assert.ok(find(f.nodes.desk,'textContent','Claude Test A is configured for this owner session. Each question starts a new session; launch status appears in Talk to an agent.'));
+  f.entry.end();
+});
+test('denied or malformed capability never lists Claude, admits a question or leaks a credential',async()=>{
+  for(const kind of ['denied','unavailable','unknown','redirect','wrong-origin','no-store']){
+    const f=fixture(url=>{
+      switch(kind){
+        case 'denied':return respond(url,{}, {code:403});
+        case 'unavailable':return respond(url,{version:2,feature:'claude-test-a',available:false});
+        case 'unknown':return respond(url,{available:true});
+        case 'redirect':return respond(url,state('ready'),{redirected:true});
+        case 'wrong-origin':return respond('https://another.invalid'+statusPath,state('ready'));
+        case 'no-store':return respond(url,state('ready'),{headers:{'content-type':'application/json'}});
+      }
+    });
+    await f.entry.ready;
+    assert.equal(f.btn('Claude (Test A)'),undefined);assert.equal(f.btn('Send question'),undefined);assert.equal(f.calls.length,1);assert.equal(f.generated,0);
+    if(kind==='denied')assert.match(f.nodes.status.textContent,/owner email and the one-time code/);
+    f.entry.end();
+  }
+});
+test('exact typed question is sent once via POST v2 and shown verbatim; success permits an explicit distinct new question',async()=>{
+  let settle;
+  const f=fixture((url,opts,n)=>n===1?fixtureReady(url):n===2?new Promise(r=>{settle=()=>r(respond(url,state('launched',id1,{sessionUrl:session1})));}):
+    respond(url,state('launched',id2,{sessionUrl:session2})));
+  await f.entry.ready;f.open();f.type(typed);
+  const send=f.btn('Send question'),first=f.launch();await f.launch();
+  assert.equal(f.calls.length,2);assert.equal(f.generated,1);assert.equal(send.disabled,true);assert.equal(f.status().focused,true);
+  const sent=f.calls[1];assert.equal(sent.url,origin+launchPath);assert.equal(sent.options.method,'POST');
+  assert.deepEqual(body(sent),{version:2,requestId:id1,text:typed});
+  assert.equal(sent.options.credentials,'same-origin');assert.equal(sent.options.mode,'same-origin');
+  assert.equal(sent.options.redirect,'manual');assert.equal(sent.options.cache,'no-store');
+  assert.deepEqual(sent.options.headers,{accept:'application/json','content-type':'application/json'});
+  assert.equal(f.sent().textContent,typed);
+  settle();await first;
+  assert.match(f.status().textContent,/Claude has started. The answer is in Claude./);
+  const oldLink=find(f.pane(),'textContent','Open the new Claude session');
+  assert.equal(oldLink.href,session1);assert.equal(oldLink.target,'_blank');assert.equal(oldLink.rel,'noopener noreferrer');assert.equal(oldLink.referrerPolicy,'no-referrer');
+  const panel=f.pane().children[0],order=panel.children;
+  assert.equal(order.indexOf(oldLink.parent),order.indexOf(f.status())+1);assert.ok(order.indexOf(oldLink.parent)<order.indexOf(f.form()));
+  assert.equal(oldLink['data-test-a-session-link'],'');
+  assert.equal(f.input().value,'');assert.equal(f.sent().textContent,typed);assert.equal(f.form().hidden,false);
+  f.btn('Overview').dispatch('click');f.open();assert.equal(f.calls.length,2);assert.equal(f.generated,1);
+  f.type('A second harmless question');await f.launch();
+  assert.deepEqual(body(f.calls[2]),{version:2,requestId:id2,text:'A second harmless question'});
+  assert.equal(f.sent().textContent,'A second harmless question');assert.equal(oldLink.href,'');
+  const link=find(f.pane(),'textContent','Open the new Claude session');assert.equal(link.href,session2);assert.equal(f.generated,2);
+  f.entry.end();assert.equal(link.href,'');assert.equal(link.textContent,'');
+});
+test('definite provider refusal and expired terminal allow a new explicit question, never auto retry',async()=>{
+  const f=fixture((url,opts,n)=>n===1?fixtureReady(url):respond(url,state(n===2?'rejected':'expired',n===2?id1:id2)));
+  await f.entry.ready;f.open();f.type(typed);await f.launch();
+  assert.match(f.status().textContent,/did not accept/);assert.equal(f.form().hidden,false);
+  assert.equal(f.input().value,'');assert.equal(f.input().focused,true);assert.equal(f.sent().textContent,typed);
+  f.type('Another question');await f.launch();
+  assert.equal(f.generated,2);assert.deepEqual(body(f.calls[2]),{version:2,requestId:id2,text:'Another question'});
+  assert.match(f.status().textContent,/receipt expired/);assert.equal(f.sent().textContent,'');assert.equal(f.form().hidden,false);
+  await f.launch();assert.equal(f.calls.length,3);f.entry.end();
+});
+test('pending receipt blocks new question until matching read-only status settles',async()=>{
+  const f=fixture((url,opts,n)=>respond(url,n===1?state('ready'):
+    n===2?state('pending',id1):n===3?state('pending',id1):state('launched',id1,{sessionUrl:session1})));
+  await f.entry.ready;f.open();f.type(typed);await f.launch();
+  assert.equal(f.form().hidden,true);assert.equal(f.risk().disabled,true);await f.launch();
+  await f.refresh();assert.equal(f.risk().disabled,true);assert.equal(f.form().hidden,true);
+  await f.refresh();assert.equal(f.form().hidden,false);assert.equal(find(f.pane(),'tag','a').href,session1);
+  assert.deepEqual(f.calls.map(c=>c.options.method),['GET','POST','GET','GET']);f.entry.end();
+});
+test('transport ambiguity requires manual exact status, separate duplicate-risk acknowledgement, and new question with prior receipt',async()=>{
+  const f=fixture((url,opts,n)=>{
+    if(n===1)return fixtureReady(url);if(n===2)throw Error('uncertain transport');
+    if(n===3)return respond(url,state('unknown',id1));
+    return respond(url,state('launched',id2,{sessionUrl:session2}));
+  });
+  await f.entry.ready;f.open();f.type(typed);await f.launch();
+  assert.match(f.status().textContent,/could not be confirmed/);assert.equal(f.sent().textContent,typed);
+  assert.equal(f.risk().disabled,true);assert.equal(f.form().hidden,true);
+  await f.launch();assert.equal(f.calls.length,2);assert.equal(f.generated,1);
+  await f.refresh();assert.equal(f.risk().disabled,false);assert.equal(f.form().hidden,true);
+  f.risk().dispatch('click');assert.equal(f.calls.length,3);assert.equal(f.generated,1);assert.equal(f.input().value,'');
+  assert.match(f.status().textContent,/acknowledged the earlier question may have arrived/);assert.equal(f.form().hidden,false);
+  f.type('A deliberately new question');await f.launch();
+  assert.deepEqual(body(f.calls[3]),{version:2,requestId:id2,text:'A deliberately new question',acknowledgesUnknown:id1});
+  assert.equal(find(f.pane(),'tag','a').href,session2);
+  assert.deepEqual(f.calls.map(c=>c.options.method),['GET','POST','GET','POST']);f.entry.end();
+});
+test('absent or unrelated terminal receipt after local ambiguity still requires explicit prior ACK; unrelated active status blocks',async()=>{
+  for(const status of [state('ready'),state('launched',other,{sessionUrl:session1}),state('rejected',other),state('expired',other)]){
+    const f=fixture((url,opts,n)=>n===1?fixtureReady(url):n===2?respond(url,{}, {code:503}):n===3?respond(url,status):respond(url,state('pending',id2)));
+    await f.entry.ready;f.open();f.type(typed);await f.launch();await f.refresh();
+    assert.equal(f.risk().disabled,false);assert.equal(f.form().hidden,true);assert.equal(find(f.pane(),'tag','a'),undefined);
+    f.risk().dispatch('click');f.type('Different deliberate question');await f.launch();
+    assert.deepEqual(body(f.calls[3]),{version:2,requestId:id2,text:'Different deliberate question',acknowledgesUnknown:id1});f.entry.end();
+  }
+  for(const status of [state('pending',other),state('unknown',other)]){
+    const f=fixture((url,opts,n)=>n===1?fixtureReady(url):n===2?respond(url,{}, {code:503}):respond(url,status));
+    await f.entry.ready;f.open();f.type(typed);await f.launch();await f.refresh();
+    assert.equal(f.risk().disabled,true);assert.equal(f.form().hidden,true);await f.launch();
+    assert.equal(f.calls.length,3);assert.equal(f.generated,1);f.entry.end();
+  }
+});
+test('a fresh status check revokes stale ambiguity acknowledgement and blocks another tab pending',async()=>{
+  const f=fixture((url,opts,n)=>n===1?fixtureReady(url):n===2?respond(url,state('unknown',id1)):n===3?respond(url,state('unknown',id1)):respond(url,state('pending',other)));
+  await f.entry.ready;f.open();f.type(typed);await f.launch();await f.refresh();f.risk().dispatch('click');f.type('New draft');
+  await f.refresh();assert.equal(f.input().value,'');assert.equal(f.form().hidden,true);assert.equal(f.risk().disabled,true);
+  await f.launch();assert.equal(f.calls.length,4);assert.equal(f.generated,1);f.entry.end();
+});
+test('initial prior receipt does not mint or resend, expired is terminal, cap keeps known session link visible',async()=>{
+  for(const kind of ['pending','unknown','rejected','expired','launched']){
+    const f=fixture(url=>respond(url,state(kind,other,kind==='launched'?{sessionUrl:session1}:{})));
+    await f.entry.ready;f.open();assert.equal(f.generated,0);assert.equal(f.calls.length,1);
+    assert.equal(f.form().hidden,['pending','unknown'].includes(kind));
+    if(kind==='unknown')assert.equal(f.risk().disabled,true);
+    f.entry.end();
+  }
+  const f=fixture(url=>respond(url,state('launched',other,{sessionUrl:session1,canSubmit:false})));
+  await f.entry.ready;f.open();assert.equal(f.form().hidden,true);assert.equal(find(f.pane(),'tag','a').href,session1);
+  assert.equal(find(f.pane(),'textContent','Test limit reached for now. Check launch status again after older settled requests expire (within 24 hours).').hidden,false);
+  await f.launch();assert.equal(f.calls.length,1);assert.equal(f.generated,0);f.entry.end();
+});
+test('exact 1000 UTF-16 limit without truncation; LF allowed, no trim, no other controls or lone surrogate',async()=>{
+  assert.equal(questionLimit,1000);assert.equal(validQuestionText('😀'),true);assert.equal(validQuestionText('  31+27  '),true);
+  assert.equal(validQuestionText('😀'.repeat(500)),true);assert.equal(validQuestionText('😀'.repeat(501)),false);
+  assert.equal(validQuestionText('x\ny'),true);
+  const f=fixture(url=>fixtureReady(url));
+  await f.entry.ready;f.open();
+  for(const bad of ['', '  ', 'a'.repeat(1001),'x\r','x\u0000','x\u0080','x\u2028','x\u2029','x\uD800','x\uDC00']){
+    f.type(bad);assert.equal(f.btn('Send question').disabled,true);await f.launch();
+  }
+  assert.equal(f.generated,0);assert.equal(f.calls.length,1);
+  f.type('a'.repeat(1001));assert.equal(f.input().value.length,1001);assert.equal(f.btn('Send question').disabled,true);
+  assert.match(find(f.pane(),'id','cw-test-a-input-error').textContent,/too long/);
+  assert.equal(find(f.pane(),'id','cw-test-a-count').textContent,'1001 of 1000 characters used');await f.launch();assert.equal(f.calls.length,1);
+  f.type('😀'.repeat(500));assert.equal(f.btn('Send question').disabled,false);
+  assert.equal(find(f.pane(),'id','cw-test-a-count').textContent,'1000 of 1000 characters used');
+  f.entry.end();
+});
+test('duplicate local generated ID never sends, stale server conflict leaves new question locked until manual status',async()=>{
+  const a=fixture((url,opts,n)=>n===1?fixtureReady(url):respond(url,state('launched',id1,{sessionUrl:session1})),{ids:[id1,id1]});
+  await a.entry.ready;a.open();a.type(typed);await a.launch();a.type('New text');await a.launch();
+  assert.equal(a.calls.length,2);assert.match(find(a.pane(),'id','cw-test-a-input-error').textContent,/unique request/);a.entry.end();
+  const b=fixture((url,opts,n)=>n===1?fixtureReady(url):respond(url,state('pending',other),{code:409}));
+  await b.entry.ready;b.open();b.type(typed);await b.launch();
+  assert.equal(b.form().hidden,true);assert.equal(b.risk().disabled,true);await b.refresh();
+  assert.equal(b.risk().disabled,true);assert.equal(b.generated,1);b.entry.end();
+});
+test('auth denial after send and pagehide clear all local text, link and stale controls',async()=>{
+  const f=fixture((url,opts,n)=>n===1?fixtureReady(url):respond(url,{}, {code:401}));
+  await f.entry.ready;f.open();f.type(typed);const input=f.input(),sent=f.sent(),form=f.form();await f.launch();
+  assert.equal(f.nodes.desk.hidden,true);assert.equal(f.nodes.desk.children.length,0);
+  assert.match(f.nodes.status.textContent,/owner email and the one-time code/);
+  assert.equal(input.value,'');assert.equal(sent.textContent,'');await form.dispatch('submit');assert.equal(f.calls.length,2);
+  let resolve;
+  const g=fixture((url,opts,n)=>n===1?fixtureReady(url):new Promise(r=>{resolve=()=>r(respond(url,state('launched',id1,{sessionUrl:session1})));}));
+  await g.entry.ready;g.open();g.type(typed);const old=g.sent(),pending=g.launch(),signal=g.calls[1].options.signal;
+  g.doc.defaultView.dispatch('pagehide');await pending;assert.equal(signal.aborted,true);assert.equal(g.nodes.desk.children.length,0);assert.equal(old.textContent,'');
+  resolve();await Promise.resolve();await Promise.resolve();assert.equal(g.calls.length,2);
+});
+test('local draft and submitted question clear within five minutes without status reads or sends',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:1000000});
+  const f=fixture((url,opts,n)=>n===1?fixtureReady(url):respond(url,state('launched',id1,{sessionUrl:session1})));
+  await f.entry.ready;f.open();f.type('Draft only');t.mock.timers.tick(299999);
+  assert.equal(f.input().value,'Draft only');t.mock.timers.tick(1);assert.equal(f.input().value,'');assert.equal(f.calls.length,1);
+  f.type(typed);await f.launch();assert.equal(f.sent().textContent,typed);
+  t.mock.timers.tick(299999);assert.equal(f.sent().textContent,typed);t.mock.timers.tick(1);
+  assert.equal(f.sent().textContent,'Question text cleared for privacy.');assert.equal(f.calls.length,2);
+  assert.equal(find(f.pane(),'tag','a').href,session1);f.entry.end();
+});
+test('strict status v2 and exact receipt/session suffix validation',()=>{
+  assert.equal(claudeFreshSessionUrl(session1),session1);
+  assert.equal(normalizeStatus(state('ready')).receipt,null);assert.equal(normalizeStatus(state('ready',id1)),null);
+  assert.equal(normalizeStatus(state('pending',null)),null);assert.equal(normalizeStatus(state('ready',null,{canSubmit:'yes'})),null);
+  for(const bad of ['https://claude.ai.evil.invalid/code/cse_Synthetic123','https://user@claude.ai/code/cse_Synthetic123','https://claude.ai:443/code/cse_Synthetic123',
+    'https://claude.ai/code/cse_Synthetic123?next=x','https://claude.ai/code/cse_Synthetic123#x','https://claude.ai/chat/cse_Synthetic123','javascript:alert(1)']){
+    assert.equal(claudeFreshSessionUrl(bad),null);assert.equal(normalizeStatus(state('launched',id1,{sessionUrl:bad})),null);
+  }
+  for(const suffix of ['\n','\r','\r\n','\u2028','\u2029']){
+    assert.equal(normalizeStatus(state('pending',id1+suffix)),null);
+    assert.equal(claudeFreshSessionUrl(session1+suffix),null);
+    assert.equal(normalizeStatus(state('launched',id1,{sessionUrl:session1+suffix})),null);
+  }
+  assert.equal(claudeFreshSessionUrl('https://claude.ai/code/cse_A'),null);
+  assert.equal(claudeFreshSessionUrl('https://claude.ai/code/cse_'+ 'a'.repeat(81)),null);
+  assert.equal(normalizeStatus(state('pending','a'.repeat(65))),null);
+  assert.equal(normalizeStatus(state('pending',id1,{sessionUrl:session1})),null);
+  assert.equal(normalizeStatus(state('answered',id1)),null);
+  assert.equal(normalizeStatus({...state('ready'),version:1}),null);
+});
+test('invalid client payload and oversized status response fail closed without arbitrary call',async()=>{
+  let calls=0;
+  const client=createTestAClient(origin,async url=>{calls++;return respond(url,calls===1?{...state('ready'),junk:'x'.repeat(5000)}:state('ready'));});
+  for(const payload of [null,{}, {requestId:'bad',text:typed},{requestId:id1,text:'\r'},{requestId:id1,text:typed,acknowledgesUnknown:id1}]){
+    assert.equal((await client.launch(payload)).kind,'unknown');
+  }
+  assert.equal(calls,0);assert.equal((await client.check()).kind,'unknown');assert.equal(calls,1);
+  assert.equal((await client.check()).kind,'status');assert.equal(calls,2);
+  client.end();assert.equal((await client.check()).kind,'unknown');assert.equal(calls,2);
+});
+test('15-second timeout remains ambiguous; late response ignored, manual absent-ID ACK only distinct new POST',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  let resolve;
+  const f=fixture((url,opts,n)=>n===1?fixtureReady(url):n===2?new Promise(r=>{resolve=()=>r(respond(url,state('launched',id1,{sessionUrl:session1})));}):
+    n===3?fixtureReady(url):respond(url,state('launched',id2,{sessionUrl:session2})));
+  await f.entry.ready;f.open();f.type(typed);const pending=f.launch(),signal=f.calls[1].options.signal;
+  t.mock.timers.tick(14999);assert.equal(signal.aborted,false);t.mock.timers.tick(1);await pending;assert.equal(signal.aborted,true);
+  assert.equal(f.calls[0].options.signal.aborted,false);assert.match(f.status().textContent,/could not be confirmed/);
+  resolve();await Promise.resolve();await Promise.resolve();assert.equal(find(f.pane(),'tag','a'),undefined);
+  await f.launch();assert.equal(f.calls.length,2);await f.refresh();assert.equal(f.risk().disabled,false);
+  f.risk().dispatch('click');f.type('Another question after acknowledgement');await f.launch();
+  assert.deepEqual(body(f.calls[3]),{version:2,requestId:id2,text:'Another question after acknowledgement',acknowledgesUnknown:id1});
+  assert.equal(find(f.pane(),'tag','a').href,session2);f.entry.end();
+});
+test('pagehide aborts pending initial GET and local close aborts pending launch without stale rendering',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  let resolveCheck;
+  const f=fixture(url=>new Promise(r=>{resolveCheck=()=>r(fixtureReady(url));}));
+  const check=f.calls[0].options.signal;
+  f.doc.defaultView.dispatch('pagehide');await f.entry.ready;assert.equal(check.aborted,true);assert.equal(f.nodes.desk.hidden,true);
+  resolveCheck();await Promise.resolve();await Promise.resolve();assert.equal(f.btn('Claude (Test A)'),undefined);assert.equal(f.calls.length,1);
+  let resolveSend;const g=fixture((url,opts,n)=>n===1?fixtureReady(url):new Promise(r=>{resolveSend=()=>r(respond(url,state('launched',id1,{sessionUrl:session1})));}));
+  await g.entry.ready;g.open();g.type(typed);const sent=g.sent(),form=g.form(),pending=g.launch();
+  const launch=g.calls[1].options.signal;g.nodes.close.dispatch('click');await pending;
+  assert.equal(launch.aborted,true);assert.equal(g.nodes.desk.children.length,0);assert.equal(sent.textContent,'');
+  resolveSend();await Promise.resolve();await Promise.resolve();t.mock.timers.tick(15000);await form.dispatch('submit');
+  assert.equal(g.calls.length,2);
+});
+
+test('cap conflict clearly exhausts the pilot; manual GET may show an explicitly different earlier session but no new send',async()=>{
+  const exhausted=state('launched',other,{sessionUrl:session1,canSubmit:false});
+  const f=fixture((url,opts,n)=>n===1?fixtureReady(url):n===2?respond(url,exhausted,{code:409}):respond(url,exhausted));
+  await f.entry.ready;f.open();f.type(typed);await f.launch();
+  assert.match(f.status().textContent,/Test limit reached/);
+  assert.equal(f.form().hidden,true);assert.equal(f.risk().disabled,true);
+  assert.equal(find(f.pane(),'textContent','Test limit reached for now. Check launch status again after older settled requests expire (within 24 hours).').hidden,false);
+  await f.refresh();
+  assert.match(f.status().textContent,/original question remains unconfirmed/);
+  const prior=find(f.pane(),'textContent','Open the earlier Claude session (not this question)');assert.equal(prior.href,session1);
+  await f.launch();assert.deepEqual(f.calls.map(c=>c.options.method),['GET','POST','GET']);assert.equal(f.generated,1);f.entry.end();
+});
+
+test('rolling capacity can recover only after manual GET projects availability; no automatic send',async()=>{
+  const exhausted=state('launched',other,{sessionUrl:session1,canSubmit:false});
+  const available=state('expired',other,{canSubmit:true});
+  const f=fixture((url,opts,n)=>n===1?respond(url,exhausted):n===2?respond(url,available):respond(url,state('launched',id1,{sessionUrl:session2})));
+  await f.entry.ready;f.open();assert.equal(f.form().hidden,true);
+  assert.match(find(f.pane(),'textContent','Test limit reached for now. Check launch status again after older settled requests expire (within 24 hours).').textContent,/within 24 hours/);
+  await f.refresh();assert.equal(f.form().hidden,false);assert.equal(f.generated,0);assert.equal(f.calls.length,2);
+  f.type('New question after capacity recovered');await f.launch();
+  assert.deepEqual(body(f.calls[2]),{version:2,requestId:id1,text:'New question after capacity recovered'});f.entry.end();
+});
+test('same-tab reload retains opaque unresolved marker; absent receipt requires manual status and deliberate ACK before new send',async()=>{
+  const storage=fakeStorage();let late;
+  const first=fixture((url,opts,n)=>n===1?fixtureReady(url):new Promise(r=>{late=()=>r(respond(url,state('launched',id1,{sessionUrl:session1})));}),{storage});
+  await first.entry.ready;first.open();first.type(typed);assert.equal(storage.writes.length,0);
+  const pending=first.launch();assert.equal(storage.writes.length,1);
+  assert.deepEqual(JSON.parse([...storage.data.values()][0]),{requestId:id1,timestamp});
+  assert.doesNotMatch([...storage.data.values()][0],/31|Explain briefly/);
+  const sent=first.sent();first.doc.defaultView.dispatch('pagehide');await pending;
+  assert.equal(sent.textContent,'');assert.equal(storage.data.size,1);
+  const second=fixture((url,opts,n)=>n<=2?fixtureReady(url):respond(url,state('launched',id2,{sessionUrl:session2})),{storage,ids:[id2,id3]});
+  await second.entry.ready;second.open();assert.equal(second.form().hidden,true);assert.equal(second.risk().disabled,true);
+  assert.match(second.status().textContent,/earlier question from this tab remains unconfirmed/);
+  assert.equal(second.generated,0);assert.equal(second.calls.length,1);assert.equal(storage.writes.length,1);
+  late();await Promise.resolve();await Promise.resolve();assert.equal(find(second.pane(),'tag','a'),undefined);
+  await second.launch();assert.equal(second.calls.length,1);await second.refresh();
+  assert.equal(second.risk().disabled,false);second.risk().dispatch('click');
+  assert.equal(second.calls.length,2);second.type('New question after reload\nPlease answer.');
+  await second.launch();
+  assert.deepEqual(body(second.calls[2]),{version:2,requestId:id2,text:'New question after reload\nPlease answer.',acknowledgesUnknown:id1});
+  assert.deepEqual(JSON.parse(storage.writes[1].value),{requestId:id2,timestamp});
+  assert.equal(storage.data.size,0);assert.equal(find(second.pane(),'tag','a').href,session2);second.entry.end();
+});
+test('matching terminal result after reload clears only its own marker and permits an explicit new question',async()=>{
+  const storage=fakeStorage(),marker=createTabMarker(storage);assert.equal(marker.set(id1,null),true);
+  const f=fixture((url,opts,n)=>n===1?respond(url,state('launched',id1,{sessionUrl:session1})):respond(url,state('rejected',id2)),{storage,ids:[id2]});
+  await f.entry.ready;f.open();assert.equal(storage.data.size,0);assert.equal(f.input().value,'');
+  assert.equal(f.sent().textContent,undefined);assert.equal(f.form().hidden,false);assert.equal(f.generated,0);
+  f.type('A fresh question');await f.launch();assert.deepEqual(body(f.calls[1]),{version:2,requestId:id2,text:'A fresh question'});
+  assert.equal(storage.data.size,0);f.entry.end();
+});
+test('unavailable, malformed, changed or failed-write tab marker blocks Send without deleting uncertainty',async()=>{
+  const blocked=fixture(url=>fixtureReady(url),{storage:fakeStorage({failRead:true})});
+  await blocked.entry.ready;blocked.open();assert.equal(blocked.form().hidden,true);await blocked.launch();
+  assert.equal(blocked.calls.length,1);assert.equal(blocked.generated,0);blocked.entry.end();
+  const corrupt=fakeStorage();assert.equal(createTabMarker(corrupt).set(id1,null),true);
+  const key=[...corrupt.data.keys()][0];corrupt.data.set(key,JSON.stringify({requestId:id1,timestamp,text:'not permitted'}));
+  const c=fixture(url=>fixtureReady(url),{storage:corrupt});await c.entry.ready;c.open();
+  assert.equal(c.form().hidden,true);assert.equal(corrupt.removals.length,0);assert.equal(c.generated,0);c.entry.end();
+  const deniedWrite=fakeStorage({failWrite:true}),d=fixture(url=>fixtureReady(url),{storage:deniedWrite});
+  await d.entry.ready;d.open();d.type(typed);await d.launch();
+  assert.equal(d.calls.length,1);assert.match(d.status().textContent,/No question was sent/);assert.equal(d.form().hidden,true);d.entry.end();
+  const changed=fakeStorage(),e=fixture(url=>fixtureReady(url),{storage:changed});await e.entry.ready;e.open();e.type(typed);
+  assert.equal(createTabMarker(changed).set(other,null),true);await e.launch();
+  assert.equal(e.calls.length,1);assert.equal(createTabMarker(changed).read().requestId,other);assert.equal(e.form().hidden,true);e.entry.end();
+});
+test('failed marker clear leaves exact unresolved marker and blocks a second send despite terminal link',async()=>{
+  const storage=fakeStorage({failClear:true});
+  const f=fixture((url,opts,n)=>n===1?fixtureReady(url):respond(url,state('launched',id1,{sessionUrl:session1})),{storage});
+  await f.entry.ready;f.open();f.type(typed);await f.launch();
+  assert.equal(find(f.pane(),'tag','a').href,session1);assert.equal(f.form().hidden,true);
+  assert.equal(createTabMarker(storage).read().requestId,id1);await f.launch();assert.equal(f.calls.length,2);f.entry.end();
+});
+test('default ID includes stable explicit-send timestamp and random suffix; no ID created/stored on page opening',async t=>{
+  const now=1770000000123;t.mock.timers.enable({apis:['Date','setTimeout'],now});
+  const storage=fakeStorage();let settle;
+  const f=fixture((url,opts,n)=>n===1?fixtureReady(url):new Promise(r=>{settle=()=>r(respond(url,state('launched',JSON.parse(opts.body).requestId,{sessionUrl:session1})));}),{storage,ids:null});
+  await f.entry.ready;f.open();assert.equal(storage.writes.length,0);assert.equal(f.calls.length,1);
+  f.type(typed);assert.equal(storage.writes.length,0);const pending=f.launch(),sent=body(f.calls[1]);
+  assert.match(sent.requestId,/^q2_1770000000123_[A-Za-z0-9_-]{22,43}(?![\s\S])/u);
+  assert.deepEqual(JSON.parse(storage.writes[0].value),{requestId:sent.requestId,timestamp:now});
+  await f.launch();assert.equal(f.calls.length,2);assert.equal(storage.writes.length,1);
+  settle();await pending;assert.equal(storage.data.size,0);f.entry.end();
+});
+
+const documentedSession='https://claude.ai/code/session_01HJKLMNOPQRSTUVWXYZ';
+const futureId='q2_1770000600000_fixture_request_000001';
+const clockAhead=requestId=>({version:2,feature:'claude-test-a',available:true,error:'request-clock-ahead',requestId});
+function accessRedirect(url){
+  // A browser manual redirect exposes no destination or body. Never follow it.
+  return {type:'opaqueredirect',status:0,url:'',redirected:false};
+}
+test('both observed cse_ and documented session_ links pass exact host/path/ID checks and are displayed',async()=>{
+  assert.equal(claudeFreshSessionUrl(session1),session1);
+  assert.equal(claudeFreshSessionUrl(documentedSession),documentedSession);
+  for(const url of [session1,documentedSession]){
+    const f=fixture((path,opts,n)=>n===1?fixtureReady(path):respond(path,state('launched',id1,{sessionUrl:url})));
+    await f.entry.ready;f.open();f.type(typed);await f.launch();
+    assert.match(f.status().textContent,/Claude has started/);
+    assert.equal(find(f.pane(),'textContent','Open the new Claude session').href,url);
+    assert.equal(f.calls.length,2);f.entry.end();
+  }
+  for(const bad of [
+    'http://claude.ai/code/session_01HJKLMNOPQRSTUVWXYZ','https://claude.ai.evil.invalid/code/session_01HJKLMNOPQRSTUVWXYZ',
+    'https://name@claude.ai/code/session_01HJKLMNOPQRSTUVWXYZ','https://claude.ai:443/code/session_01HJKLMNOPQRSTUVWXYZ',
+    'https://claude.ai/chat/session_01HJKLMNOPQRSTUVWXYZ',documentedSession+'/',documentedSession+'?x=1',documentedSession+'#x',
+    'https://claude.ai/code/%73ession_01HJKLMNOPQRSTUVWXYZ','https://claude.ai/code/SESSION_01HJKLMNOPQRSTUVWXYZ',
+    'https://claude.ai/code/session_01HJKLMNO-PQRSTUVWXYZ','https://claude.ai/code/session_01HJKLMNO_PQRSTUVWXYZ',
+    'https://claude.ai/code/session_'+'a'.repeat(11),'https://claude.ai/code/session_'+'a'.repeat(81),
+    ...['\n','\r','\r\n','\u2028','\u2029',' '].map(suffix=>documentedSession+suffix)
+  ]){
+    assert.equal(claudeFreshSessionUrl(bad),null);assert.equal(normalizeStatus(state('launched',id1,{sessionUrl:bad})),null);
+  }
+});
+test('matching authenticated clock rejection is definitely not sent; clear only new marker and require manual check/new explicit question',async()=>{
+  const storage=fakeStorage(),f=fixture((url,opts,n)=>n===1?fixtureReady(url):
+    n===2?respond(url,clockAhead(futureId),{code:400}):n===3?fixtureReady(url):respond(url,state('launched',id2,{sessionUrl:documentedSession})),
+    {storage,ids:[futureId,id2]});
+  await f.entry.ready;f.open();f.type(typed);await f.launch();
+  assert.match(f.status().textContent,/No question was sent. Check your phone’s date and time/);
+  assert.equal(storage.data.size,0);assert.equal(f.sent().textContent,'');assert.equal(f.form().hidden,true);assert.equal(f.calls.length,2);
+  await f.launch();assert.equal(f.calls.length,2);await f.refresh();assert.equal(f.form().hidden,false);assert.equal(f.input().value,'');
+  f.type('A new question after changing phone time');await f.launch();
+  assert.deepEqual(body(f.calls[3]),{version:2,requestId:id2,text:'A new question after changing phone time'});
+  assert.equal(find(f.pane(),'tag','a').href,documentedSession);assert.equal(storage.data.size,0);f.entry.end();
+});
+test('clock rejection of an ACK did not settle the earlier unknown; restore exact old marker and require a new risk confirmation',async()=>{
+  const storage=fakeStorage();
+  const f=fixture((url,opts,n)=>{
+    if(n===1)return fixtureReady(url);if(n===2)throw Error('uncertain first send');
+    if(n===3||n===5)return respond(url,state('unknown',id1));
+    if(n===4)return respond(url,clockAhead(futureId),{code:400});
+    return respond(url,state('launched',id3,{sessionUrl:documentedSession}));
+  },{storage,ids:[id1,futureId,id3]});
+  await f.entry.ready;f.open();f.type(typed);await f.launch();await f.refresh();
+  f.risk().dispatch('click');f.type('Clock is fast');await f.launch();
+  assert.match(f.status().textContent,/This new question was not sent/);assert.match(f.status().textContent,/earlier question may have arrived/);
+  assert.equal(createTabMarker(storage).read().requestId,id1);assert.equal(f.form().hidden,true);assert.equal(f.risk().disabled,true);
+  await f.launch();assert.equal(f.calls.length,4);await f.refresh();assert.equal(f.risk().disabled,false);
+  f.risk().dispatch('click');f.type('Corrected clock, deliberate new question');await f.launch();
+  assert.deepEqual(body(f.calls[5]),{version:2,requestId:id3,text:'Corrected clock, deliberate new question',acknowledgesUnknown:id1});
+  assert.equal(find(f.pane(),'tag','a').href,documentedSession);assert.equal(storage.data.size,0);f.entry.end();
+});
+test('clock-like or malformed uncorrelated errors never claim not sent or clear the unresolved marker',async()=>{
+  for(const reply of [
+    (url)=>respond(url,clockAhead(id2),{code:400}),
+    (url)=>respond(url,{...clockAhead(futureId),requestId:undefined},{code:400}),
+    (url)=>respond(url,{...clockAhead(futureId),version:1},{code:400}),
+    (url)=>respond(url,{...clockAhead(futureId),error:'generic-error'},{code:400}),
+    (url)=>respond(url,{...clockAhead(futureId),extra:'unexpected'},{code:400}),
+    (url)=>respond('https://wrong.invalid'+launchPath,clockAhead(futureId),{code:400}),
+    (url)=>respond(url,clockAhead(futureId),{code:400,headers:{'content-type':'application/json'}}),
+    (url)=>respond(url,clockAhead(futureId),{code:400,redirected:true})
+  ]){
+    const storage=fakeStorage(),f=fixture((url,opts,n)=>n===1?fixtureReady(url):reply(url),{storage,ids:[futureId]});
+    await f.entry.ready;f.open();f.type(typed);await f.launch();
+    assert.equal(createTabMarker(storage).read().requestId,futureId);
+    if(f.nodes.desk.hidden){assert.match(f.nodes.status.textContent,/sign in again/i);assert.doesNotMatch(f.nodes.status.textContent,/not sent/i);}
+    else {assert.match(f.status().textContent,/could not be confirmed/);assert.doesNotMatch(f.status().textContent,/not sent/i);}
+    assert.equal(f.calls.length,2);f.entry.end();
+  }
+});
+test('manual opaque Access redirect asks to sign in again; POST ambiguity remains stored and never auto resends',async()=>{
+  const storage=fakeStorage();
+  const initial=fixture(url=>accessRedirect(url),{storage});
+  await initial.entry.ready;assert.match(initial.nodes.status.textContent,/Sign in again/);
+  assert.equal(initial.nodes.desk.hidden,true);assert.equal(initial.calls.length,1);
+  assert.equal(initial.calls[0].options.redirect,'manual');assert.equal(storage.writes.length,0);
+  const send=fixture((url,opts,n)=>n===1?fixtureReady(url):accessRedirect(url),{storage});
+  await send.entry.ready;send.open();send.type(typed);const oldForm=send.form(),sent=send.sent();await send.launch();
+  assert.match(send.nodes.status.textContent,/Sign in again/);assert.match(send.nodes.status.textContent,/earlier question may have arrived/);
+  assert.doesNotMatch(send.nodes.status.textContent,/not sent/i);assert.equal(sent.textContent,'');
+  assert.equal(createTabMarker(storage).read().requestId,id1);await oldForm.dispatch('submit');assert.equal(send.calls.length,2);
+  const reopen=fixture(url=>fixtureReady(url),{storage,ids:[id2]});
+  await reopen.entry.ready;reopen.open();assert.equal(reopen.form().hidden,true);assert.equal(reopen.risk().disabled,true);
+  assert.match(reopen.status().textContent,/earlier question from this tab remains unconfirmed/);
+  await reopen.launch();assert.equal(reopen.calls.length,1);await reopen.refresh();assert.equal(reopen.risk().disabled,false);
+  assert.equal(reopen.calls.length,2);reopen.entry.end();assert.equal(createTabMarker(storage).read().requestId,id1);
+});
+test('manual read redirect after uncertain send preserves old marker and asks to sign in again',async()=>{
+  const storage=fakeStorage(),f=fixture((url,opts,n)=>n===1?fixtureReady(url):n===2?respond(url,state('unknown',id1)):accessRedirect(url),{storage});
+  await f.entry.ready;f.open();f.type(typed);await f.launch();await f.refresh();
+  assert.match(f.nodes.status.textContent,/Sign in again/);assert.match(f.nodes.status.textContent,/earlier question may have arrived/);
+  assert.equal(createTabMarker(storage).read().requestId,id1);assert.equal(f.calls.length,3);
+});
+
+test('reload after ambiguous ACK with a different unresolved current receipt gives safe read-only guidance without permitting another ACK or send',async()=>{
+ const storage=fakeStorage();
+ const first=fixture((url,opts,n)=>n===1?fixtureReady(url):n===2?respond(url,state('unknown',id1)):n===3?respond(url,state('unknown',id1)):(()=>{throw Error('second request did not arrive');})(),{storage});
+ await first.entry.ready;first.open();first.type(typed);await first.launch();await first.refresh();first.risk().dispatch('click');first.type('A second deliberate question');await first.launch();
+ assert.equal(createTabMarker(storage).read().requestId,id2);first.entry.end();
+ const reload=fixture(url=>respond(url,state('unknown',id1)),{storage,ids:[id3]});
+ await reload.entry.ready;reload.open();await reload.refresh();
+ assert.match(reload.status().textContent,/open this page in a new tab to view the reported status/);
+ assert.match(reload.status().textContent,/Do not send another question until both attempts are reconciled/);
+ assert.equal(reload.risk().disabled,true);assert.equal(reload.form().hidden,true);
+ reload.risk().dispatch('click');await reload.launch();assert.equal(reload.calls.length,2);
+ assert.equal(createTabMarker(storage).read().requestId,id2);reload.entry.end();
+});
+test('expired access provides same-tab sign-in link and retains unresolved receipt, no automatic navigation or send',async()=>{
+ const storage=fakeStorage(),f=fixture((url,opts,n)=>n===1?fixtureReady(url):accessRedirect(url),{storage});
+ await f.entry.ready;f.open();f.type(typed);await f.launch();
+ const link=find(f.nodes.status,'tag','a');assert.equal(link.href,'/admin');assert.equal(link.textContent,'Sign in again');assert.equal(link.target,undefined);
+ assert.match(f.nodes.status.textContent,/After signing in again in this tab/);assert.doesNotMatch(f.nodes.status.textContent,/Reopen this tab|not sent/i);
+ assert.equal(createTabMarker(storage).read().requestId,id1);assert.equal(f.calls.length,2);
+});
