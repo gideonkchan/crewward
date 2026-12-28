@@ -712,7 +712,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
     if(show('work',active))title.input.focus();
   };
   const managerConnectionText=node('p',manager?'Codex Manager is configured for Talk to an agent; current inbox availability appears there.':'Codex Manager: not connected here yet.');
-  connections.append(node('h3','Agent connections'),managerConnectionText,node('p','You can prepare a question from a task, then paste it into your existing Codex Manager conversation.'),node('p','Claude: not connected.'),node('p','Evidence links are unverified and may be out of date. CrewWard does not fetch those links.'));
+  connections.append(node('h3','Agent connections'),managerConnectionText,node('p','You can prepare a question from a task, then paste it into your existing Codex Manager conversation.'),node('p',configuredAgents.some(agent=>agent.id==='agent-claude-test-a')?'Claude Test A is configured for this owner session. Each question starts a new session; launch status appears in Talk to an agent.':'Claude: not connected.'),node('p','Evidence links are unverified and may be out of date. CrewWard does not fetch those links.'));
   const decisionQueue=mountDecisionQueue(decisions,doc,{readTasks:()=>inbox.list(),openTask:openDecisionTask});
   function openDecisionTask(id){
     if(disposed||!inbox.list().some(task=>task.id===id))return false;

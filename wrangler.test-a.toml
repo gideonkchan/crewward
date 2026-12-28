@@ -1,0 +1,28 @@
+# DISABLED TEST A template; only a reviewed private release overlay may activate.
+# The owner-authenticated hostname and private values are not committed publicly.
+name = "crewward-test-a"
+main = "server/claude-test-a-entry.mjs"
+compatibility_date = "2026-07-30"
+workers_dev = false
+preview_urls = false
+keep_vars = false
+
+# Placeholder values intentionally fail closed. Infra fills the verified values
+# in the private release configuration, never in the public product repo.
+[vars]
+CREWWARD_TEST_A_ENABLED = "false"
+CREWWARD_TEST_A_ORIGIN = ""
+CREWWARD_TEST_A_ACCESS_ISSUER = ""
+CREWWARD_TEST_A_ACCESS_AUD = ""
+CREWWARD_TEST_A_OWNER_EMAIL = ""
+CREWWARD_TEST_A_ROUTINE_ID = ""
+CREWWARD_TEST_A_URL = ""
+# CREWWARD_TEST_A_TOKEN is an owner-entered encrypted secret, NOT a var.
+
+[[durable_objects.bindings]]
+name = "CREWWARD_TEST_A_OWNER"
+class_name = "CrewWardTestAOwner"
+
+[[migrations]]
+tag = "test-a-v1"
+new_sqlite_classes = ["CrewWardTestAOwner"]

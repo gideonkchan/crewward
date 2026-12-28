@@ -1,0 +1,213 @@
+// CrewWard Test A private pilot v2. One owner, explicit questions only.
+// Trusted dependencies injected; no network, real credentials or HTTP binding.
+const ID=/^q2_([1-9][0-9]{12})_[A-Za-z0-9_-]{22,43}$(?![\s\S])/;
+const SESSION=/^(?:cse_|session_)[A-Za-z0-9]{12,80}$(?![\s\S])/;
+const HASH=/^[a-f0-9]{64}$(?![\s\S])/;
+const BASE="https://claude.ai/code/";
+const STATES=new Set(["pending","launched","unknown","rejected"]);
+const CAP=32;
+const ID_WINDOW=86_400_000, FUTURE_SKEW=300_000;
+const LEDGER_KEY="crewward-test-a-questions-v3";
+const LEGACY_KEYS=["crewward-test-a-questions-v2","crewward-test-a-v1","crewward-test-a-owner-v1"];
+const validId=x=>typeof x==="string"&&ID.test(x);
+const time=Number.isSafeInteger;
+const idTime=id=>Number(ID.exec(id)?.[1]);
+const fresh=(id,t)=>validId(id)&&idTime(id)>=t-ID_WINDOW&&idTime(id)<=t+FUTURE_SKEW;
+const keep=(id,t)=>idTime(id)>=t-ID_WINDOW;
+const digestOk=x=>typeof x==="string"&&HASH.test(x);
+export const QUESTION_MAX=1000;
+export function validQuestion(x){
+  if(typeof x!=="string"||x.length<1||x.length>QUESTION_MAX||!x.trim()||
+    /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029]/.test(x))return false;
+  for(let i=0;i<x.length;i++){
+    const c=x.charCodeAt(i);
+    if(c>=0xd800&&c<=0xdbff){
+      if(++i>=x.length)return false;
+      const d=x.charCodeAt(i);if(d<0xdc00||d>0xdfff)return false;
+    }else if(c>=0xdc00&&c<=0xdfff)return false;
+  }
+  return true;
+}
+function validateRecord(r){
+  if(!r||typeof r!=="object"||!validId(r.id)||!digestOk(r.digest)||!STATES.has(r.state)||
+    !time(r.createdAt)||!time(r.pendingUntil)||!time(r.visibleUntil)||
+    r.pendingUntil<=r.createdAt||r.visibleUntil<=r.pendingUntil)throw Error("invalid record");
+  if(r.state==="launched"&&(typeof r.sessionId!=="string"||!SESSION.test(r.sessionId)||
+    r.sessionUrl!==BASE+r.sessionId))throw Error("invalid session");
+  return r;
+}
+function effective(r,t){
+  validateRecord(r);
+  if(!time(t)||t<r.createdAt)throw Error("invalid time");
+  return r.state==="pending"&&t>=r.pendingUntil?"unknown":r.state;
+}
+function projection(ledger,t){
+  if(!ledger||!time(ledger.count)||ledger.count<0||ledger.count>CAP||!time(t)||
+    (ledger.current===null&&ledger.count!==0))throw Error("invalid ledger view");
+  const limit=ledger.count>=CAP?{canSubmit:false}:{};
+  if(ledger.current===null)return {available:true,state:"ready",receipt:null,...limit};
+  const r=ledger.current,state=effective(r,t);
+  // Unknown is never converted to expired/ready. A terminal link may disappear
+  // after visibility expiry without consuming any new ID or altering storage.
+  if((state==="launched"||state==="rejected")&&t>=r.visibleUntil)
+    return {available:true,state:"expired",receipt:r.id,...limit};
+  return {available:true,state,receipt:r.id,...(state==="launched"?{sessionUrl:r.sessionUrl}:{}),...limit};
+}
+function providerResult(v){
+  if(v?.kind==="definitelyRejected")return {state:"rejected"};
+  const p=v?.payload;
+  if(v?.kind==="confirmedStarted"&&p?.type==="routine_fire"&&
+    typeof p.claude_code_session_id==="string"&&SESSION.test(p.claude_code_session_id)&&
+    p.claude_code_session_url===BASE+p.claude_code_session_id)
+    return {state:"launched",sessionId:p.claude_code_session_id,sessionUrl:p.claude_code_session_url};
+  return {state:"unknown"};
+}
+// Single fixed SQLite-backed DO. No per-subject namespaces, reset, history API,
+// or raw question in any method. Current receipt has a digest only; previous
+// IDs are tombstones (no text, digest or historical URL retained).
+export function createQuestionStore(storage,ownerKey){
+  if(typeof ownerKey!=="string"||!digestOk(ownerKey)||typeof storage?.kv?.get!=="function"||
+    typeof storage?.kv?.put!=="function"||typeof storage?.transactionSync!=="function"||
+    typeof storage?.sync!=="function")throw Error("invalid store");
+  function authorized(k){if(k!==ownerKey)throw Error("owner mismatch");}
+  function load(){
+    const l=storage.kv.get(LEDGER_KEY);
+    if(l===undefined){
+      if(LEGACY_KEYS.some(k=>storage.kv.get(k)!==undefined))throw Error("legacy receipt requires review");
+      return {owner:ownerKey,current:null,tombstones:[],highWater:0};
+    }
+    if(!l||l.owner!==ownerKey||!time(l.highWater)||l.highWater<0||!Array.isArray(l.tombstones)||
+      l.tombstones.some(x=>!validId(x))||new Set(l.tombstones).size!==l.tombstones.length||
+      !l.current||l.tombstones.includes(l.current.id)||l.tombstones.length+1>CAP)
+      throw Error("invalid ledger");
+    validateRecord(l.current);return l;
+  }
+  function checkedTime(l,t){if(!time(t)||t<l.highWater)throw Error("clock moved backwards");}
+  function compact(l,t){checkedTime(l,t);return {...l,tombstones:l.tombstones.filter(id=>keep(id,t))};}
+  const view=(l,t)=>{const n=compact(l,t),r=n.current;return {current:r,count:n.tombstones.length+(r&&(keep(r.id,t)||["pending","unknown"].includes(effective(r,t)))?1:0)};};
+  function write(l,t){storage.kv.put(LEDGER_KEY,{...l,highWater:t});return view({...l,highWater:t},t);}
+  return Object.freeze({
+    // Truly read-only. No ready-ID issuance, owner binding, TTL mutation,
+    // tombstone creation or writes on GET.
+    async read(k,t){authorized(k);return view(load(),t);},
+    async claim(k,{id,digest,ack,createdAt,pendingUntil,visibleUntil}){
+      authorized(k);
+      if(!validId(id)||!digestOk(digest)||(ack!==null&&(!validId(ack)||ack===id))||
+        !time(createdAt)||!time(pendingUntil)||!time(visibleUntil)||
+        pendingUntil<=createdAt||visibleUntil<=pendingUntil)throw Error("invalid claim");
+      const out=storage.transactionSync(()=>{
+        const l=compact(load(),createdAt),r=l.current;
+        const state=r?effective(r,createdAt):"ready";
+        if(r?.id===id)return {kind:r.digest===digest?"existing":"conflict",ledger:view(l,createdAt)};
+        if(l.tombstones.includes(id))return {kind:"conflict",ledger:view(l,createdAt)};
+        // This new ID is not known and no claim/ACK has been written. A
+        // future-device-clock error is definitive for this attempt only.
+        if(idTime(id)>createdAt+FUTURE_SKEW)return {kind:"clock-ahead",ledger:view(l,createdAt)};
+        if(!fresh(id,createdAt))return {kind:"conflict",ledger:view(l,createdAt)};
+        if(state==="pending")return {kind:"conflict",ledger:view(l,createdAt)};
+        let absentAck=false;
+        if(state==="unknown"){
+          if(ack!==r.id)return {kind:"conflict",ledger:view(l,createdAt)};
+        }else if(ack!==null){
+          // Explicit duplicate-risk confirmation for a locally attempted ID
+          // that never reached storage. Atomically tombstone it before the
+          // distinct new claim. Never override any active pending/unknown.
+          if(ack===r?.id||l.tombstones.includes(ack))return {kind:"conflict",ledger:view(l,createdAt)};
+          if(idTime(ack)>createdAt+FUTURE_SKEW)return {kind:"conflict",ledger:view(l,createdAt)};
+          absentAck=keep(ack,createdAt);
+        }
+        const count=l.tombstones.length+(r&&keep(r.id,createdAt)?1:0)+1+(absentAck?1:0);
+        if(count>CAP)return {kind:"cap",ledger:view(l,createdAt)};
+        const tombstones=[...l.tombstones,...(r&&keep(r.id,createdAt)?[r.id]:[]),...(absentAck?[ack]:[])];
+        const next={owner:ownerKey,highWater:createdAt,tombstones,current:{id,digest,state:"pending",
+          createdAt,pendingUntil,visibleUntil}};
+        return {kind:"won",ledger:write(next,createdAt)};
+      });
+      // No external call until atomic durable claim acknowledged. Sync failure
+      // remains ambiguous at caller, never a retry or reset.
+      await storage.sync();return out;
+    },
+    async finish(k,id,digest,value,t){
+      authorized(k);if(!validId(id)||!digestOk(digest)||!STATES.has(value?.state)||
+        value.state==="pending")throw Error("invalid terminal");
+      const clean=value.state==="launched"?
+        {state:value.state,sessionId:value.sessionId,sessionUrl:value.sessionUrl}:{state:value.state};
+      const out=storage.transactionSync(()=>{
+        const l=compact(load(),t),r=l.current;
+        if(r?.id!==id||r.digest!==digest||r.state!=="pending")throw Error("stale receipt");
+        const current=validateRecord({...r,...clean});return write({...l,current},t);
+      });
+      await storage.sync();return out;
+    }
+  });
+}
+const response=(status,body)=>({status,body:{version:2,feature:"claude-test-a",...body}});
+const unavailable=()=>response(503,{available:false});
+const denied=()=>response(403,{available:false});
+export function createQuestionLauncher({origin,ownerKey,verifyOwner,configured,
+  store,digestQuestion,dispatchQuestion,now,pendingMs=30_000,visibleMs=86_400_000}){
+  if(typeof origin!=="string"||!/^https:\/\/[a-z0-9.-]+$(?![\s\S])/.test(origin)||
+    typeof ownerKey!=="string"||!ownerKey||[verifyOwner,configured,digestQuestion,
+      dispatchQuestion,now,store?.read,store?.claim,store?.finish].some(x=>typeof x!=="function")||
+    !time(pendingMs)||pendingMs<=0||!time(visibleMs)||visibleMs<=pendingMs)
+    throw Error("invalid launcher");
+  async function access(req){
+    try{const a=await verifyOwner(req),t=now();
+      return time(t)&&a?.verified===true&&a?.human===true&&a.ownerKey===ownerKey&&
+        time(a.expiresAt)&&a.expiresAt>t;}catch{return false;}
+  }
+  async function enabled(){try{return await configured()===true;}catch{return false;}}
+  async function expose(req,l,code=200,extra={}){
+    try{if(!await access(req)||!await enabled())return denied();
+      return response(code,{...projection(l,now()),...extra});}
+    catch{return unavailable();}
+  }
+  return async function handle(req){
+    const status=req?.path==="/api/claude-test-a/status",launch=req?.path==="/api/claude-test-a/launch";
+    if(!status&&!launch)return response(404,{available:false});
+    if((status&&req.method!=="GET")||(launch&&req.method!=="POST"))return response(405,{available:false});
+    if(!await access(req))return denied();
+    if(!await enabled())return unavailable();
+    if(req.fetchSite==="cross-site"||(req.origin!=null&&req.origin!==origin))return denied();
+    if(status){try{return expose(req,await store.read(ownerKey,now()));}catch{return unavailable();}}
+    if(req.origin!==origin||req.contentType!=="application/json")return denied();
+    const b=req.body,keys=b&&typeof b==="object"&&!Array.isArray(b)?Reflect.ownKeys(b):[];
+    if((keys.length!==3&&keys.length!==4)||!Object.hasOwn(b,"version")||b.version!==2||
+      !Object.hasOwn(b,"requestId")||!validId(b.requestId)||!Object.hasOwn(b,"text")||
+      typeof b.text!=="string"||(keys.length===4&&(!Object.hasOwn(b,"acknowledgesUnknown")||
+        !validId(b.acknowledgesUnknown)||b.acknowledgesUnknown===b.requestId)))
+      return response(400,{available:true,error:"invalid-request"});
+    if(b.text.length>QUESTION_MAX)return response(400,{available:true,error:"question-too-long"});
+    if(!validQuestion(b.text))return response(400,{available:true,error:"invalid-request"});
+    const id=b.requestId,text=b.text,ack=keys.length===4?b.acknowledgesUnknown:null;
+    let digest,claim;
+    try{
+      digest=await digestQuestion(id,text);
+      if(!digestOk(digest))return unavailable();
+      if(!await access(req)||!await enabled())return denied();
+      const t=now();
+      if(!time(t)||!time(t+visibleMs))return unavailable();
+      claim=await store.claim(ownerKey,{id,digest,ack,createdAt:t,
+        pendingUntil:t+pendingMs,visibleUntil:t+visibleMs});
+      if(claim?.kind==="existing")return expose(req,claim.ledger);
+      if(claim?.kind==="clock-ahead"){
+        if(!await access(req)||!await enabled())return denied();
+        return response(400,{available:true,error:"request-clock-ahead",requestId:id});
+      }
+      if(claim?.kind==="conflict")return expose(req,claim.ledger,409,{error:"receipt-conflict"});
+      if(claim?.kind==="cap")return expose(req,claim.ledger,409,{error:"pilot-cap-reached",canSubmit:false});
+      if(claim?.kind!=="won"||claim.ledger?.current?.id!==id||
+        claim.ledger.current.digest!==digest||effective(claim.ledger.current,now())!=="pending")
+        return unavailable();
+    }catch{return unavailable();}
+    let result={state:"rejected"};
+    if(await access(req)&&await enabled()&&now()<claim.ledger.current.pendingUntil){
+      try{result=providerResult(await dispatchQuestion(text));}catch{result={state:"unknown"};}
+    }
+    try{
+      const l=await store.finish(ownerKey,id,digest,result,now());
+      if(l?.current?.id!==id||l.current.state!==result.state)return unavailable();
+      return expose(req,l);
+    }catch{return unavailable();}
+  };
+}

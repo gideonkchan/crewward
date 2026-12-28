@@ -11,9 +11,15 @@
     "replay": "node src/replay.ts",
     "build": "vite build",
     "pilot:refresh": "node pilot/refresh.mjs",
-    "pilot:serve": "node private-pilot/server.mjs"
+    "pilot:serve": "node private-pilot/server.mjs",
+    "build:test-a": "node tools/build-claude-test-a-worker.mjs",
+    "bundle:test-a-local": "node tools/bundle-claude-test-a-runtime.mjs",
+    "test:test-a-runtime": "node tools/run-claude-test-a-local-runtime.mjs"
   },
   "devDependencies": {
     "vite": "8.4.4"
+  },
+  "dependencies": {
+    "jose": "6.3.1"
   }
 }
