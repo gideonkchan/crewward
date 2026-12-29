@@ -119,10 +119,22 @@ export async function runTests({createAccessVerifier,createPrivateTestAWorker,ow
    assert.deepEqual(g.calls(),[]);
  });
  await test("future clock error through real HTTP is explicit for attempted ID and read-only",async()=>{
- const f=fixture(),ahead=`q2_${T+300001}_abcdefghijklmnopqrstuv`;
- const r=await post(f,ahead);assert.equal(r.status,400);
- assert.deepEqual(await r.json(),{version:2,feature:"claude-test-a",available:true,error:"request-clock-ahead",requestId:ahead});
- assert.equal(f.storage.writes(),0);assert.deepEqual(f.calls(),[]);
+ const ahead=`q2_${T+300001}_abcdefghijklmnopqrstuv`,buildId="a".repeat(64);
+ const expected={version:2,feature:"claude-test-a",available:true,error:"request-clock-ahead",requestId:ahead};
+ for(const legacy of [false,true]){
+   const f=fixture({buildId});
+   const r=await post(f,ahead,Q1,null,legacy?false:{receipt:null,answerState:"none"});assert.equal(r.status,400);
+   assert.deepEqual(await r.json(),expected);assert.equal(f.storage.writes(),0);assert.deepEqual(f.calls(),[]);
+   assert.equal((await body(await stat(f))).buildId,buildId);
+   // A previously uncertain receipt must survive even the older payload shape.
+   f.storage.failSync(true);assert.equal((await post(f,A)).status,503);f.storage.failSync(false);f.jump(501);
+   assert.equal((await body(await stat(f))).state,"unknown");
+   const before=f.storage.raw(),writes=f.storage.writes(),future=`q2_${T+301000}_abcdefghijklmnopqrstuv`;
+   const ack=await post(f,future,Q2,A,legacy?false:{receipt:A,answerState:"none"});assert.equal(ack.status,400);
+   assert.deepEqual(await ack.json(),{...expected,requestId:future});assert.equal(f.storage.raw(),before);
+   assert.equal(f.storage.writes(),writes);assert.deepEqual(f.calls(),[]);
+   assert.equal((await body(await stat(f))).receipt,A);
+ }
  });
  await test("real HTTP and SQLite reject stale/null new observations without mutation; legacy same-ID still reads",async()=>{
    for(const first of [A,B]){

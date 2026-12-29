@@ -182,9 +182,7 @@ export async function runExactLocalRuntimeTests({bundlePath}){
     await test("future phone clock reported definitely not sent, exact receipt, no ledger or provider",async()=>{
       const ahead=id("abcdefghijklmnopqrstuv",Date.now()+600000);
       const r=await post(mf,ahead);assert.equal(r.status,400);
-      assert.match(r.json().buildId,/^[a-f0-9]{64}(?![\\s\\S])/);
-      const {buildId,...clockRejection}=r.json();
-      assert.deepEqual(clockRejection,{version:2,feature:"claude-test-a",available:true,error:"request-clock-ahead",requestId:ahead});
+      assert.deepEqual(r.json(),{version:2,feature:"claude-test-a",available:true,error:"request-clock-ahead",requestId:ahead});
       assert.equal(await ledger(mf),undefined);assert.equal((await stats(mf)).providerCalls,0);
     });
     await test("actual concurrent same-ID HTTP/SQLite claims: one typed provider call, canonical link",async()=>{

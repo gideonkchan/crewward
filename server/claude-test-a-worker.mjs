@@ -119,8 +119,11 @@ export function createPrivateTestAWorker({origin,ownerKey,verifyOwner,configured
       let r;try{r=await launcher({request:req,path:u.pathname,method:req.method,
         origin:headerOrigin,fetchSite:req.headers.get("sec-fetch-site"),contentType,body});}
       catch{return json(503);}
-      // Only an authenticated, enabled application response advertises its build.
-      return json(r.status,r.body?.available===true&&buildId?{...r.body,buildId}:r.body);
+      // The definitive clock refusal has a closed v2 response shape. Older
+      // pages require exactly these keys to clear the newly attempted id and
+      // restore any earlier unknown. Never turn another refusal into this code.
+      const clockRefusal=r.status===400&&r.body?.error==="request-clock-ahead";
+      return json(r.status,r.body?.available===true&&buildId&&!clockRefusal?{...r.body,buildId}:r.body);
     }
     if(req.method!=="GET")return refuse(405);
     const path=page?"/standalone/index.html":u.pathname;

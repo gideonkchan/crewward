@@ -433,8 +433,8 @@ test('matching authenticated clock rejection is definitely not sent; clear only 
     {storage,ids:[futureId,id2]});
   await f.entry.ready;f.open();f.type(typed);await f.launch();
   assert.match(f.status().textContent,/No question was sent. Check your phone’s date and time/);
-  assert.equal(storage.data.size,0);assert.equal(f.sent().textContent,'');assert.equal(f.form().hidden,true);assert.equal(f.calls.length,2);
-  await f.launch();assert.equal(f.calls.length,2);await f.refresh();assert.equal(f.form().hidden,false);assert.equal(f.input().value,'');
+  assert.equal(storage.data.size,0);assert.equal(f.sent().textContent,'');assert.equal(f.form().hidden,false);assert.equal(f.input().readOnly,true);assert.equal(f.input().value,typed);assert.equal(f.calls.length,2);
+  await f.launch();assert.equal(f.calls.length,2);await f.refresh();assert.equal(f.form().hidden,false);assert.equal(f.input().value,typed);
   f.type('A new question after changing phone time');await f.launch();
   assert.deepEqual(body(f.calls[3]),{version:2,requestId:id2,text:'A new question after changing phone time',observed:{receipt:null,answerState:'none'}});
   assert.equal(find(f.pane(),'tag','a').href,documentedSession);assert.equal(storage.data.size,0);f.entry.end();
@@ -450,7 +450,7 @@ test('clock rejection of an ACK did not settle the earlier unknown; restore exac
   await f.entry.ready;f.open();f.type(typed);await f.launch();await f.refresh();
   f.risk().dispatch('click');f.type('Clock is fast');await f.launch();
   assert.match(f.status().textContent,/This new question was not sent/);assert.match(f.status().textContent,/earlier question may have arrived/);
-  assert.equal(createTabMarker(storage).read().requestId,id1);assert.equal(f.form().hidden,true);assert.equal(f.risk().disabled,true);
+  assert.equal(createTabMarker(storage).read().requestId,id1);assert.equal(f.form().hidden,false);assert.equal(f.input().readOnly,true);assert.equal(f.input().value,'Clock is fast');assert.equal(f.risk().disabled,true);
   await f.launch();assert.equal(f.calls.length,4);await f.refresh();assert.equal(f.risk().disabled,false);
   f.risk().dispatch('click');f.type('Corrected clock, deliberate new question');await f.launch();
   assert.deepEqual(body(f.calls[5]),{version:2,requestId:id3,text:'Corrected clock, deliberate new question',observed:{receipt:id1,answerState:'none'},acknowledgesUnknown:id1});
@@ -940,7 +940,7 @@ test('malformed or wrong-ID definitive refusal is ambiguous; exact old-client up
     assert.match(f.status().textContent,/could not be confirmed/);assert.equal(createTabMarker(f.storage).read().requestId,id1);
     assert.doesNotMatch(f.status().textContent,/not sent/);
    }
-   assert.equal(f.form().hidden,true);await f.launch();assert.equal(f.calls.length,2);
+   assert.equal(f.form().hidden,reply.error!=='launch-precondition-required');await f.launch();assert.equal(f.calls.length,2);
   }finally{f.entry.end();}
  }
 });
@@ -983,4 +983,62 @@ test('an old page still sends after it has learned of a newer build; the server 
   assert.equal(find(f.pane(),'className','cw-chat-upgrade').hidden,false);f.type('Still works');await f.launch();
   assert.equal(f.calls.length,2);assert.equal(body(f.calls[1]).text,'Still works');assert.equal(f.sent().textContent,'Still works');
  }finally{f.entry.end();}
+});
+
+test('upgrade copy action selects only a local unsent draft; explicit clear enables reload without storage or sends',async()=>{
+ const a='a'.repeat(64),b='b'.repeat(64),f=fixture((url,opts,n)=>respond(url,state('ready',null,{buildId:n===1?a:b})),{buildId:a});
+ let reloads=0,selected=0;f.doc.defaultView.location={reload(){reloads++;}};
+ await f.entry.ready;f.open();try{
+  f.type('Retain exact unsent text\nfor copying');await f.refresh();f.input().select=()=>{selected++;};
+  assert.equal(f.btn('Select draft to copy').hidden,false);f.btn('Select draft to copy').dispatch('click');
+  assert.equal(selected,1);assert.equal(f.input().value,'Retain exact unsent text\nfor copying');
+  assert.equal(f.storage.data.size,0);assert.equal(f.calls.length,2);assert.equal(f.btn('Reload workspace').disabled,true);
+  f.btn('Clear unsent draft').dispatch('click');assert.equal(f.input().value,'');assert.equal(f.btn('Select draft to copy').hidden,true);
+  assert.equal(reloads,0);f.btn('Reload workspace').dispatch('click');assert.equal(reloads,1);
+  assert.equal(f.calls.length,2);assert.equal(f.storage.writes.length,0);
+ }finally{f.entry.end();}
+});
+test('definite precondition upgrade refusal keeps local draft selectable and forbids Send until reload even after a read',async()=>{
+ const f=fixture((url,opts,n)=>n===2?respond(url,{...state('ready'),error:'launch-precondition-required',requestId:id1},{code:409}):fixtureReady(url));
+ let reloads=0;f.doc.defaultView.location={reload(){reloads++;}};
+ await f.entry.ready;f.open();try{
+  f.type('Unsent text');await f.launch();assert.equal(f.storage.data.size,0);
+  assert.equal(f.form().hidden,false);assert.equal(f.input().readOnly,true);assert.equal(f.input().value,'Unsent text');
+  assert.equal(find(f.pane(),'className','cw-chat-upgrade').hidden,false);await f.refresh();
+  assert.equal(f.btn('Send').disabled,true);assert.equal(f.input().value,'Unsent text');await f.launch();assert.equal(f.calls.length,3);
+  f.btn('Clear unsent draft').dispatch('click');f.btn('Reload workspace').dispatch('click');assert.equal(reloads,1);assert.equal(f.calls.length,3);
+ }finally{f.entry.end();}
+});
+test('after a clock refusal the kept text can be copied or cleared, and the page never says it is still there once it is gone',async t=>{
+ for(const end of ['time','owner']){
+  t.mock.timers.reset();t.mock.timers.enable({apis:['Date','setTimeout'],now:1770000000000});
+  const f=fixture((url,opts,n)=>n===1?fixtureReady(url):respond(url,clockAhead(id1),{code:400}));
+  await f.entry.ready;f.open();try{
+   f.type('Long question');t.mock.timers.tick(240000);await f.launch();
+   const panel=find(f.pane(),'className','cw-chat-upgrade');
+   assert.match(f.status().textContent,/^No question was sent\..*still in the box.*clears within five minutes/u);assert.equal(f.input().value,'Long question');
+   assert.equal(panel.hidden,false);assert.match(panel.children[0].textContent,/was not sent/);
+   assert.equal(f.btn('Select draft to copy').disabled,false);assert.equal(f.btn('Clear unsent draft').disabled,false);
+   if(end==='time'){t.mock.timers.tick(59999);assert.equal(f.input().value,'Long question');t.mock.timers.tick(1);}
+   else f.btn('Clear unsent draft').dispatch('click');
+   assert.equal(f.input().value,'');assert.equal(panel.hidden,true);
+   assert.match(f.status().textContent,/^No question was sent\./u);assert.doesNotMatch(f.status().textContent,/still in the box/);
+   if(end==='time')assert.match(f.status().textContent,/cleared for privacy/);
+   assert.equal(f.calls.length,2);assert.equal(f.storage.data.size,0);
+  }finally{f.entry.end();}
+ }
+});
+test('a page that must reload never offers "type a new question", and names an earlier question only when there is one',async()=>{
+ const f=fixture((url,opts,n)=>n===1?fixtureReady(url):n===2?(()=>{throw Error('unknown');})():
+  n===4?respond(url,{...state('unknown',id1),error:'launch-precondition-required',requestId:id2},{code:409}):respond(url,state('unknown',id1)),{ids:[id1,id2,id3]});
+ f.doc.defaultView.location={reload(){}};await f.entry.ready;f.open();try{
+  f.type('Earlier');await f.launch();await f.refresh();f.risk().dispatch('click');f.type('Second');await f.launch();await f.refresh();
+  const risk=f.risk();assert.equal(risk.disabled,true);
+  f.btn('Clear unsent draft').dispatch('click');const note=find(f.pane(),'className','cw-chat-upgrade').children[0].textContent;
+  assert.match(note,/earlier question may have arrived/);assert.equal(createTabMarker(f.storage).read().requestId,id1);assert.equal(f.calls.length,5);
+ }finally{f.entry.end();}
+ const a='a'.repeat(64),b='b'.repeat(64),g=fixture(url=>respond(url,state('ready',null,{buildId:b})),{buildId:a});
+ await g.entry.ready;g.open();try{
+  assert.doesNotMatch(find(g.pane(),'className','cw-chat-upgrade').children[0].textContent,/earlier question|unresolved/);
+ }finally{g.entry.end();}
 });

@@ -82,6 +82,7 @@ export function createTabMarker(storage){
 }
 
 
+const keptNote=' Your text is still in the box. Copy it if you need it: it clears within five minutes of when you began typing.';
 export function claudeFreshSessionUrl(value) {
   return typeof value==='string'&&/^https:\/\/claude\.ai\/code\/(?:cse_|session_)[A-Za-z0-9]{12,80}(?![\s\S])/u.test(value)
     ? value:null;
@@ -239,7 +240,10 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
   const reload=node('button','Reload workspace');reload.type='button';reload.setAttribute('data-chat-reload','');
   infoSummary.setAttribute('aria-label','About this chat');
   const upgrade=node('section');upgrade.className='cw-chat-upgrade';upgrade.hidden=true;upgrade.setAttribute('aria-label','CrewWard update');
-  const upgradeNote=node('p');upgradeNote.setAttribute('role','status');upgrade.append(upgradeNote);
+  const upgradeNote=node('p');upgradeNote.setAttribute('role','status');
+  const selectDraft=node('button','Select draft to copy');selectDraft.type='button';selectDraft.hidden=true;
+  const discardDraft=node('button','Clear unsent draft');discardDraft.type='button';discardDraft.hidden=true;
+  upgrade.append(upgradeNote,selectDraft,discardDraft);
   info.append(infoSummary,privacy,retention,versionNote,refresh,reload);
   header.append(titleRow,status,headerActions,info,limit,storageNotice);
   const answerPanel=node('section');answerPanel.className='cw-chat-message cw-chat-agent';answerPanel.setAttribute('aria-label','Claude answer');
@@ -264,7 +268,7 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
   composer.append(upgrade,risk,endAnswer,form,replaces,mode,keyboardHint,blockedComposer);
   content.append(header,conversation,composer);
 
-  let disposed=false,busy=false,ticket=0,sessionLink,upgradeRequired=false;
+  let disposed=false,busy=false,ticket=0,sessionLink,upgradeRequired=false,mustReload=false;
   function considerBuild(value){
     // A known difference is sticky for this page even while the service rolls
     // back or alternates builds. Missing/invalid/legacy IDs are not evidence.
@@ -276,7 +280,7 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
   let verified=true,current=initial,lockId=storedId||(initial.state==='pending'||initial.state==='unknown'?initial.receipt:null);
   let confirmedPrior=null,mayConfirm=false,capReached=initial.canSubmit===false;
   const usedIds=new Set([initial.receipt,storedId].filter(Boolean));
-  let sentFor=null,draftClock=null,sentClock=null,recoverDraft=false;
+  let sentFor=null,draftClock=null,sentClock=null,recoverDraft=false,clockDraft=false;
   let refreshAt='info',manualCheckNeeded=false,wasHidden=Boolean(doc.hidden);
   // Small-screen Return stays a newline even when a hardware keyboard or mouse
   // changes the input modality. Any coarse pointer is also conservative.
@@ -381,12 +385,17 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     return Date.now()-clock.started>=privacyLifetimeMs||nowMono()-clock.mono>=privacyLifetimeMs;
   }
   function clearDraft(){
-    stopClock(draftClock);draftClock=null;recoverDraft=false;input.value='';count.textContent='0 of 1000 characters used';inputError.textContent='';
+    stopClock(draftClock);draftClock=null;recoverDraft=clockDraft=false;input.value='';count.textContent='0 of 1000 characters used';inputError.textContent='';
   }
   function clearSent(){
     stopClock(sentClock);sentClock=null;sentText.textContent='';sentFor=null;previous.hidden=true;
   }
-  function expireDraft(){if(disposed)return;clearDraft();sync();}
+  // A refusal may have said that the unsent text is still in the box. Once it
+  // is gone, by time or by the owner, that sentence must not stay.
+  function dropKeptNote(replacement){
+    if(status.textContent.endsWith(keptNote))status.textContent=status.textContent.slice(0,-keptNote.length)+replacement;
+  }
+  function expireDraft(){if(disposed)return;clearDraft();dropKeptNote(' Your unsent text was cleared for privacy.');sync();}
   function expireSent(){
     if(disposed)return;stopClock(sentClock);sentClock=null;
     if(sentFor)sentText.textContent='Question text cleared for privacy.';
@@ -404,6 +413,7 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     input.value='';sentText.textContent='';count.textContent='';inputError.textContent='';
     send.disabled=refresh.disabled=confirm.disabled=input.disabled=true;
     form.removeEventListener('submit',submit);input.removeEventListener('input',update);input.removeEventListener('keydown',onKey);reload.removeEventListener('click',reloadWorkspace);
+    selectDraft.removeEventListener('click',selectUnsentDraft);discardDraft.removeEventListener('click',clearUnsentDraft);
     refresh.removeEventListener('click',check);confirm.removeEventListener('click',acknowledge);confirmEndAnswer.removeEventListener('click',acknowledgeAnswerEnd);
     doc.removeEventListener?.('visibilitychange',onVisibility);phoneMedia?.removeEventListener?.('change',syncKeyboard);
     clearLink();status.textContent='';content.replaceChildren();content.hidden=true;
@@ -428,7 +438,12 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
       lockId&&confirmedPrior===lockId&&mayConfirm);
   }
   function sync(){
-    const show=Boolean(canCompose());put(form,'hidden',!show);put(input,'disabled',!show);
+    const show=Boolean(canCompose()&&!mustReload);
+    // A restored, definitely-unsent draft can still be selected and copied
+    // while status or a required upgrade blocks sending. No new storage.
+    const showDraft=show||Boolean(input.value&&(upgradeRequired||clockDraft)&&!busy);
+    const heldByClock=!upgradeRequired&&clockDraft&&!show&&!busy&&Boolean(input.value);
+    put(form,'hidden',!showDraft);put(input,'disabled',!showDraft);put(input,'readOnly',!show);
     const key=answerKey(),needsEnd=mustEnd();
     put(endAnswer,'hidden',!show||!needsEnd||!input.value);put(confirmEndAnswer,'disabled',endAnswer.hidden);
     put(endAnswerNotice,'textContent',current?.answer?.state==='waiting'?'Sending a new question ends the previous question’s chance to receive an answer here.':'Sending a new question deletes the previous answer from CrewWard.');
@@ -436,13 +451,21 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     compactHeader();
     put(send,'disabled',!show||!validQuestionText(input.value)||needsEnd);put(count,'hidden',input.value.length<800);
     put(blockedComposer,'hidden',show);put(keyboardHint,'hidden',!show);put(reload,'disabled',busy||Boolean(input.value));
-    put(upgrade,'hidden',!upgradeRequired);
+    put(upgrade,'hidden',!upgradeRequired&&!heldByClock);
+    if(heldByClock){
+      put(upgradeNote,'textContent','Your text was not sent. You can copy or clear it here.');
+      put(selectDraft,'hidden',false);put(discardDraft,'hidden',false);put(selectDraft,'disabled',false);put(discardDraft,'disabled',false);
+    }
     if(upgradeRequired){
-      put(upgradeNote,'textContent',busy?'New version. Wait for this request before reloading.':input.value?
-        'New version. Copy or clear your draft to reload.':'New version. Reload when convenient.');
+      put(upgradeNote,'textContent',busy?'CrewWard has changed. Wait for this request before reloading.':input.value?
+        'CrewWard has changed. Copy or clear your unsent draft to reload. It stays here for at most five minutes. CrewWard does not save it.':
+        (mustReload?'Reload to use the current version of this page.':'CrewWard has changed. Reload this tab when convenient.')+
+          (lockId?' Your earlier question may have arrived; don’t send it again.'+(storedId===lockId&&!storageProblem?' This tab still remembers it after the reload.':''):''));
+      put(selectDraft,'hidden',!input.value);put(discardDraft,'hidden',!input.value);
+      put(selectDraft,'disabled',busy||!input.value);put(discardDraft,'disabled',busy||!input.value);
       if(reload.parentNode!==upgrade&&reload.parent!==upgrade)upgrade.append(reload);
     }
-    put(risk,'hidden',busy||capReached||storageProblem||!lockId||!mayConfirm||confirmedPrior===lockId);
+    put(risk,'hidden',busy||mustReload||capReached||storageProblem||!lockId||!mayConfirm||confirmedPrior===lockId);
     put(confirm,'disabled',risk.hidden);put(refresh,'disabled',busy);put(limit,'hidden',!capReached);put(storageNotice,'hidden',!storageProblem);
   }
   // A settled question needs one compact row. Anything uncertain keeps its
@@ -469,7 +492,7 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     sync();
   }
   function revokeConfirmation(){
-    if(confirmedPrior&&!recoverDraft)clearDraft();
+    if(confirmedPrior&&!recoverDraft&&!upgradeRequired)clearDraft();
     confirmedPrior=null;mayConfirm=false;
   }
   function unknown(message){
@@ -494,7 +517,7 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
       lockId=null;
       if(next.state==='launched'){status.textContent=next.answer?'Claude has started.':'Claude has started. The answer is in Claude.';showLink(next.sessionUrl);}
       else if(next.state==='rejected')status.textContent='Claude did not accept the question. You can type a new question.';
-      else{status.textContent='The earlier launch receipt expired. You can type a new question.';if(!recoverDraft)clearDraft();clearSent();}
+      else{status.textContent='The earlier launch receipt expired. You can type a new question.';if(!recoverDraft&&!upgradeRequired)clearDraft();clearSent();}
     }
     // Status from a different tab has no question text in this page.
     if(next.receipt&&sentFor&&next.receipt!==sentFor)clearSent();
@@ -568,7 +591,7 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     status.textContent='You acknowledged the earlier question may have arrived. Type a new question, then choose Send.';
     sync();focusVisible(input);
   }
-  function clockRejected(earlier){
+  function clockRejected(earlier,payload){
     // The server verified only the new ID was never claimed. For an ACK
     // submission the earlier uncertainty still exists and its exact marker
     // must be restored; a failed local replace/remove stays fail closed.
@@ -577,10 +600,20 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     if(restored)storedId=earlier.storedId;else storageProblem=true;
     lockId=earlier.lockId;current=earlier.current;verified=false;manualCheckNeeded=true;
     revokeConfirmation();clearDraft();clearSent();clearLink();clearAnswer();cancelPoll();answerAck=null;answerStatus.textContent='Check launch status to see the latest answer.';
-    status.textContent=lockId?
+    restoreDraft(earlier,payload);clockDraft=recoverDraft;
+    status.textContent=(lockId?
       'This new question was not sent. Check your phone’s date and time. The earlier question may have arrived; check launch status and acknowledge that risk again after correcting the time.':
-      'No question was sent. Check your phone’s date and time. Correct the time, check launch status, then prepare a new question.';
+      'No question was sent. Check your phone’s date and time. Correct the time, then check launch status before you send.')+(recoverDraft?keptNote:'');
     sync();focusVisible(status);
+  }
+  function restoreDraft(earlier,payload){
+    // Restore exactly the unsent text without extending its privacy deadline.
+    const clock=earlier.draftClock;
+    if(clock){
+      const remaining=privacyLifetimeMs-Math.max(0,Date.now()-clock.started,nowMono()-clock.mono);
+      if(remaining>0){input.value=payload.text;count.textContent=input.value.length+' of '+questionLimit+' characters used';
+        recoverDraft=true;draftClock={started:clock.started,mono:clock.mono,timer:setTimeout(expireDraft,remaining)};}
+    }
   }
   function definiteRefusal(earlier,payload,error){
     const expected=storedId;
@@ -588,19 +621,13 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     if(restored)storedId=earlier.storedId;else storageProblem=true;
     lockId=earlier.lockId;current=earlier.current;verified=false;manualCheckNeeded=true;followUps=0;
     revokeConfirmation();clearDraft();clearSent();clearLink();clearAnswer();cancelPoll();answerAck=null;
-    // Restore the exact draft, but never extend its original privacy timer.
-    // A stale local storage marker still fail-closes Send regardless of draft.
-    const clock=earlier.draftClock;
-    if(clock){
-      const remaining=privacyLifetimeMs-Math.max(0,Date.now()-clock.started,nowMono()-clock.mono);
-      if(remaining>0){input.value=payload.text;count.textContent=input.value.length+' of '+questionLimit+' characters used';
-        recoverDraft=true;draftClock={started:clock.started,mono:clock.mono,timer:setTimeout(expireDraft,remaining)};}
-    }
-    const kept=recoverDraft?' Draft kept.':'';
+    restoreDraft(earlier,payload);
+    if(error==='launch-precondition-required'){upgradeRequired=true;mustReload=true;}
+    const kept=recoverDraft?keptNote:'';
     const earlierRisk=lockId?' Your earlier launch is still unconfirmed.':'';
     status.textContent=error==='launch-precondition-required'?
       'This question was not sent. CrewWard needs an updated chat page. Check launch status and reload after saving or clearing any draft. Never resend an uncertain question.'+earlierRisk+kept:
-      'This question was not sent: the conversation changed. Check launch status.'+kept+earlierRisk;
+      'This question was not sent: the conversation changed. Check launch status.'+earlierRisk+kept;
     answerStatus.textContent='Check launch status to see the latest answer.';
     sync();focusVisible(status);
   }
@@ -615,8 +642,9 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
       const uncertain=Boolean(lockId)||action==='launch';retire();onDenied?.({uncertain});return;
     }
     considerBuild(result?.state?.buildId??result?.buildId);
+    if(upgradeRequired&&input.value&&draftClock)recoverDraft=true;
     if(action==='launch'&&result?.kind==='clock-ahead'&&earlier&&result.requestId===payload.requestId&&
-      result.requestId===lockId&&result.requestId===storedId){clockRejected(earlier);return;}
+      result.requestId===lockId&&result.requestId===storedId){clockRejected(earlier,payload);return;}
     if(action==='launch'&&result?.kind==='definite-refusal'&&earlier&&result.requestId===payload.requestId&&
       result.requestId===lockId&&result.requestId===storedId){definiteRefusal(earlier,payload,result.error);return;}
     if(upgradeRequired)sync();
@@ -636,7 +664,7 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
   }
   function submit(event){
     event.preventDefault();
-    if(!allowed()||!canCompose()||!validQuestionText(input.value)||mustEnd())return;
+    if(!allowed()||mustReload||!canCompose()||!validQuestionText(input.value)||mustEnd())return;
     let id;
     try{id=newRequestId();}catch{}
     if(!receiptOk(id)||usedIds.has(id)||id===lockId){
@@ -664,6 +692,16 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     if(!allowed()||send.disabled||!canCompose()||!validQuestionText(input.value))return;
     return submit(event);
   }
+  function selectUnsentDraft(){
+    if(!allowed()||busy||!(upgradeRequired||clockDraft)||!input.value)return;
+    // Owner may choose platform Copy after selecting. Never access the
+    // clipboard or transfer any draft automatically.
+    focusVisible(input);input.select?.();
+  }
+  function clearUnsentDraft(){
+    if(!allowed()||busy||!(upgradeRequired||clockDraft)||!input.value)return;
+    clearDraft();dropKeptNote('');sync();focusVisible(upgradeRequired?reload:status);
+  }
   function reloadWorkspace(){
     // Never silently discard a draft or start a session on refresh.
     if(!allowed()||busy||input.value)return;
@@ -674,6 +712,7 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     revokeConfirmation();status.textContent='Checking launch status…';return run('check');
   }
   input.addEventListener('input',update);input.addEventListener('keydown',onKey);form.addEventListener('submit',submit);reload.addEventListener('click',reloadWorkspace);
+  selectDraft.addEventListener('click',selectUnsentDraft);discardDraft.addEventListener('click',clearUnsentDraft);
   refresh.addEventListener('click',check);confirm.addEventListener('click',acknowledge);confirmEndAnswer.addEventListener('click',acknowledgeAnswerEnd);
   doc.addEventListener?.('visibilitychange',onVisibility);phoneMedia?.addEventListener?.('change',syncKeyboard);syncKeyboard();
   if(storedId&&initial.receipt!==storedId){
