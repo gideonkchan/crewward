@@ -216,20 +216,32 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 [data-standalone-workspace] .cw-chat-mode,[data-standalone-workspace] .cw-chat-keyboard,[data-standalone-workspace] .cw-chat-blocked {font-size:.75rem;line-height:1.35;color:#b8d3df}
 [data-standalone-workspace] .cw-chat-composer > section:not([hidden]) {display:grid;gap:.45rem;padding:.6rem;border:1px solid #9ac1b8;border-radius:.55rem;background:#1b2d45}
 [data-standalone-workspace] .cw-chat-composer > section button {justify-self:start}
+/* The update notice sits under the box, so the box and Send never move away. */
+[data-standalone-workspace] .cw-chat-composer > section.cw-chat-upgrade:not([hidden]) {order:1;display:flex;padding:.2rem .4rem;background:#1b3442}
+[data-standalone-workspace] .cw-chat-composer > :is(.cw-chat-replaces,.cw-chat-mode,.cw-chat-keyboard,.cw-chat-blocked) {order:2}
 [data-standalone-workspace] .cw-chat-blocked {box-sizing:border-box;border:1px dashed #526d8b;border-radius:.6rem;min-block-size:4.25rem;padding:.7rem}
 [data-standalone-workspace] .cw-chat :focus-visible {outline:3px solid #f6d895;outline-offset:2px;scroll-margin-block:8px}
 @media(max-width:700px){
- [data-standalone-workspace] .cw-chat {border-radius:.75rem;block-size:clamp(28rem,calc(100vh - 6.5rem),48rem);block-size:clamp(28rem,calc(100dvh - 6.5rem),48rem)}
+ /* At 320 × 568, the shell is at least 28rem. Limit header + composer
+    to 20rem so the independently scrolling transcript keeps at least 8rem,
+    even with an uncertainty warning or a long draft. */
+ [data-standalone-workspace] .cw-chat {border-radius:.75rem;grid-template-rows:auto minmax(8rem,1fr) auto;block-size:clamp(28.25rem,calc(100vh - 6.5rem),48rem);block-size:clamp(28.25rem,calc(100dvh - 6.5rem),48rem)}
+ [data-standalone-workspace] .cw-chat-header {max-block-size:min(24vh,8rem);max-block-size:min(24dvh,8rem)}
+ [data-standalone-workspace] .cw-chat-header [role="status"] {font-size:.82rem;line-height:1.3}
+ [data-standalone-workspace] .cw-chat-composer {max-block-size:min(36vh,12rem);max-block-size:min(36dvh,12rem)}
+ [data-standalone-workspace] .cw-chat-info summary {min-inline-size:44px}
  [data-standalone-workspace] .cw-chat-pilot {display:none}
- [data-standalone-workspace] .cw-chat-header {padding:.3rem .5rem}
+ [data-standalone-workspace] .cw-chat-header {padding:.3rem .25rem}
  [data-standalone-workspace] .cw-chat-title-row {gap:.3rem}
  [data-standalone-workspace] .cw-chat-title-row h2 {font-size:1.05rem}
  [data-standalone-workspace] .cw-chat-composer form {grid-template-columns:minmax(0,1fr) auto;align-items:end;border:0;padding:0;background:transparent}
  [data-standalone-workspace] .cw-chat-composer form [role="alert"] {grid-column:1/-1;grid-row:2}
  [data-standalone-workspace] .cw-chat-composer-actions {grid-column:2;grid-row:1}
- [data-standalone-workspace] .cw-chat-keyboard {display:none}
- [data-standalone-workspace] .cw-chat-header {column-gap:.25rem}
- [data-standalone-workspace] .cw-chat-header-actions a {padding:.3rem .35rem!important}
+ [data-standalone-workspace] .cw-chat-keyboard {display:block}
+ [data-standalone-workspace] .cw-chat-header {column-gap:.15rem}
+ [data-standalone-workspace] .cw-chat-title-row {column-gap:.2rem}
+ [data-standalone-workspace] .cw-chat-short {font-size:.7rem}
+ [data-standalone-workspace] .cw-chat-header-actions a {padding:.3rem .2rem!important}
  [data-standalone-workspace] .cw-chat-message {max-inline-size:95%;padding:.65rem .75rem}
  [data-standalone-workspace] .cw-chat-composer-actions {align-items:stretch}
  [data-standalone-workspace] .cw-chat-composer-actions button {min-inline-size:4.5rem}
@@ -255,3 +267,8 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 
 [data-standalone-workspace] .cw-test-a [data-test-a-answer-text] {white-space:pre-wrap;overflow-wrap:anywhere}
 [data-standalone-workspace] .cw-test-a .cw-test-a-spoken {position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* Nonmodal upgrade notice; keep the composer and its unsent draft visible. */
+.cw-chat-upgrade:not([hidden]){padding:.2rem .4rem;background:#1b3442;border:1px solid #79c8d2;border-radius:.5rem;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;}
+.cw-chat-upgrade p{margin:0;flex:1 1 6rem;font-size:.75rem;line-height:1.3;}
+.cw-chat-upgrade button{min-height:44px;font-size:.75rem;padding:.3rem .5rem;}

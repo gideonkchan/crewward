@@ -1,6 +1,10 @@
 // Presentation only. The standalone Worker must verify the owner on every
 // request and reconcile every explicit Test A request receipt server-side.
 const feature='claude-test-a';
+const buildIdOk=value=>typeof value==='string'&&/^[a-f0-9]{64}(?![\s\S])/u.test(value);
+// Vite substitutes the canonical build digest. Direct source imports and old
+// pages have no compiled identity; never invent or infer one from status.
+export const pageBuildId=typeof __CREWWARD_BUILD_ID__==='string'&&buildIdOk(__CREWWARD_BUILD_ID__)?__CREWWARD_BUILD_ID__:null;
 const statusPath='/api/claude-test-a/status';
 const launchPath='/api/claude-test-a/launch';
 const receiptPattern=/^q2_(\d{13})_([A-Za-z0-9_-]{22,43})(?![\s\S])/u;
@@ -33,6 +37,14 @@ const spokenLimit=200;
 const spokenMs=10000;
 const requestTimeoutMs=15000;
 const receiptOk=value=>typeof value==='string'&&receiptPattern.test(value);
+const answerStates=new Set(['none','waiting','answered','expired']);
+const exactKeys=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&
+  Reflect.ownKeys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
+const observationOk=value=>exactKeys(value,['receipt','answerState'])&&answerStates.has(value.answerState)&&
+  (value.receipt===null?value.answerState==='none':receiptOk(value.receipt));
+const answerAckOk=(ack,observed)=>exactKeys(ack,['receipt','state'])&&observationOk(observed)&&
+  receiptOk(ack.receipt)&&['waiting','answered'].includes(ack.state)&&ack.receipt===observed.receipt&&ack.state===observed.answerState;
+const definiteRefusals=new Set(['launch-precondition-required','launch-observation-stale','answer-ack-required']);
 
 const markerKey='crewward-test-a-unresolved-v3';
 const receiptTime=value=>{const match=typeof value==='string'&&receiptPattern.exec(value);return match?Number(match[1]):null;};
@@ -96,7 +108,7 @@ export function normalizeStatus(value) {
   if(value.state!=='launched'&&value.sessionUrl!==undefined&&value.sessionUrl!==null)return null;
   const answer=value.answer===undefined?undefined:normalizeAnswer(value.answer);
   if(answer===null||answer&&answer.state!=='none'&&(value.receipt===null||value.state==='rejected'))return null;
-  return Object.freeze({available:true,state:value.state,receipt:value.receipt,canSubmit:value.canSubmit!==false,...(url?{sessionUrl:url}:{}),...(answer?{answer}:{})});
+  return Object.freeze({available:true,state:value.state,receipt:value.receipt,canSubmit:value.canSubmit!==false,...(url?{sessionUrl:url}:{}),...(answer?{answer}:{}),...(buildIdOk(value.buildId)?{buildId:value.buildId}:{})});
 }
 
 // Fixed paths and same-origin credentials only. Never use a user-provided
@@ -135,14 +147,23 @@ export function createTestAClient(origin,fetcher=globalThis.fetch) {
       // was never observed/claimed and the provider was not called.
       if(response.status===400){
         const definite=method==='POST'&&path===launchPath&&value&&
-          Object.keys(value).sort().join(',')==='available,error,feature,requestId,version'&&
+          ['available,error,feature,requestId,version','available,buildId,error,feature,requestId,version'].includes(Object.keys(value).sort().join(','))&&
+          (value.buildId===undefined||buildIdOk(value.buildId))&&
           value.version===2&&value.feature===feature&&value.available===true&&
           value.error==='request-clock-ahead'&&receiptOk(value.requestId)&&value.requestId===body?.requestId;
-        return definite?{kind:'clock-ahead',requestId:value.requestId}:{kind:'unknown'};
+        return definite?{kind:'clock-ahead',requestId:value.requestId,...(buildIdOk(value.buildId)?{buildId:value.buildId}:{})}:{kind:'unknown'};
       }
       // Preserve the prior 4 KiB limit for responses without the optional answer.
       if(size>4096&&value?.answer===undefined)return {kind:'unknown'};
       const state=normalizeStatus(value);
+      // A new-claim rejection is definite only for the exact attempted ID,
+      // attested by the authenticated same-origin response. A malformed or
+      // mismatched response cannot release an unresolved request marker.
+      if(response.status===409&&method==='POST'&&path===launchPath&&state?.available===true&&
+        definiteRefusals.has(value.error)&&receiptOk(value.requestId)&&value.requestId===body?.requestId&&
+        state.receipt!==value.requestId&&(value.buildId===undefined||buildIdOk(value.buildId))&&Reflect.ownKeys(value).every(key=>
+          ['version','feature','available','state','receipt','sessionUrl','answer','canSubmit','error','requestId','buildId'].includes(key)))
+        return {kind:'definite-refusal',requestId:value.requestId,error:value.error,state};
       return state?{kind:response.status===409?'conflict':'status',state}:{kind:'unknown'};
     }catch{return {kind:'unknown'};}finally{reader.releaseLock();}
   }
@@ -158,15 +179,18 @@ export function createTestAClient(origin,fetcher=globalThis.fetch) {
   function end(){if(retired)return;retired=true;for(const stop of pendingStops)stop();pendingStops.clear();}
   return Object.freeze({check:()=>request(statusPath,'GET'),
     launch:payload=>{
-      const {requestId,text,acknowledgesUnknown}=payload??{};
-      return receiptOk(requestId)&&validQuestionText(text)&&
-        (acknowledgesUnknown===undefined||receiptOk(acknowledgesUnknown)&&acknowledgesUnknown!==requestId)
-        ?request(launchPath,'POST',{version:2,requestId,text,...(acknowledgesUnknown===undefined?{}:{acknowledgesUnknown})})
+      const {requestId,text,acknowledgesUnknown,observed,acknowledgesAnswer}=payload??{};
+      return receiptOk(requestId)&&validQuestionText(text)&&observationOk(observed)&&
+        (acknowledgesUnknown===undefined||receiptOk(acknowledgesUnknown)&&acknowledgesUnknown!==requestId)&&
+        (acknowledgesAnswer===undefined||answerAckOk(acknowledgesAnswer,observed))
+        ?request(launchPath,'POST',{version:2,requestId,text,observed,
+          ...(acknowledgesUnknown===undefined?{}:{acknowledgesUnknown}),
+          ...(acknowledgesAnswer===undefined?{}:{acknowledgesAnswer})})
         :Promise.resolve({kind:'unknown'});
     },end});
 }
 
-export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRequestId=requestId,storage}={}){
+export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRequestId=requestId,storage,buildId=pageBuildId}={}){
   const active=()=>{try{return typeof canUseSession==='function'&&canUseSession()===true;}catch{return false;}};
   if(!active()||initial?.available!==true||!states.has(initial.state)||
     (initial.state==='ready'?initial.receipt!==null:!receiptOk(initial.receipt))||
@@ -192,7 +216,7 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
   const form=node('form');form.autocomplete='off';
   const label=node('label','Your question for a new conversation');label.htmlFor='cw-test-a-question';
   const input=node('textarea');input.id='cw-test-a-question';input.required=true;
-  input.rows=2;input.autocomplete='off';input.placeholder='Ask Claude in a new conversation…';input.setAttribute('enterkeyhint','send');
+  input.rows=2;input.autocomplete='off';input.placeholder='Ask Claude in a new conversation…';
   input.setAttribute('aria-describedby','cw-test-a-count cw-chat-mode cw-test-a-privacy cw-test-a-input-error');
   const count=node('p','0 of 1000 characters used');count.id='cw-test-a-count';
   const privacy=node('p','Use a harmless plain-text question. Do not include passwords, keys or sensitive client details. CrewWard shows the text only in this tab and clears it within five minutes or sooner on workspace close or expiry. If a launch remains unconfirmed, this tab keeps only its request reference to prevent accidental repeats after reload. Claude receives the question in a new session.');
@@ -214,6 +238,8 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
   const versionNote=node('p','If CrewWard was just updated, reload this page to get the new interface. Reload preserves this tab’s unresolved request reference, but not question text. Do not resend an uncertain question.');
   const reload=node('button','Reload workspace');reload.type='button';reload.setAttribute('data-chat-reload','');
   infoSummary.setAttribute('aria-label','About this chat');
+  const upgrade=node('section');upgrade.className='cw-chat-upgrade';upgrade.hidden=true;upgrade.setAttribute('aria-label','CrewWard update');
+  const upgradeNote=node('p');upgradeNote.setAttribute('role','status');upgrade.append(upgradeNote);
   info.append(infoSummary,privacy,retention,versionNote,refresh,reload);
   header.append(titleRow,status,headerActions,info,limit,storageNotice);
   const answerPanel=node('section');answerPanel.className='cw-chat-message cw-chat-agent';answerPanel.setAttribute('aria-label','Claude answer');
@@ -233,19 +259,29 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
   const composer=node('footer');composer.className='cw-chat-composer';
   const mode=node('p','Each question starts a new conversation; answers are removed after 24 hours. Same-session follow-ups are not available; never include passwords or keys.');mode.id='cw-chat-mode';mode.className='cw-chat-mode';
   const blockedComposer=node('p','You can’t send a question right now.');blockedComposer.className='cw-chat-blocked';blockedComposer.hidden=true;
-  const keyboardHint=node('p','Enter sends · Shift+Enter adds a line.');keyboardHint.className='cw-chat-keyboard';
+  const keyboardHint=node('p');keyboardHint.className='cw-chat-keyboard';
   const replaces=node('p','The new question replaces the last answer here. The full conversation stays in Claude.');replaces.className='cw-chat-replaces';replaces.hidden=true;
-  composer.append(risk,endAnswer,form,replaces,mode,keyboardHint,blockedComposer);
+  composer.append(upgrade,risk,endAnswer,form,replaces,mode,keyboardHint,blockedComposer);
   content.append(header,conversation,composer);
 
-  let disposed=false,busy=false,ticket=0,sessionLink;
+  let disposed=false,busy=false,ticket=0,sessionLink,upgradeRequired=false;
+  function considerBuild(value){
+    // A known difference is sticky for this page even while the service rolls
+    // back or alternates builds. Missing/invalid/legacy IDs are not evidence.
+    if(buildIdOk(buildId)&&buildIdOk(value)&&value!==buildId)upgradeRequired=true;
+  }
+  considerBuild(initial.buildId);
   const marker=createTabMarker(storage),initialMarker=marker.read();
   let storedId=initialMarker.ok?initialMarker.requestId:null,storageProblem=!initialMarker.ok;
   let verified=true,current=initial,lockId=storedId||(initial.state==='pending'||initial.state==='unknown'?initial.receipt:null);
   let confirmedPrior=null,mayConfirm=false,capReached=initial.canSubmit===false;
   const usedIds=new Set([initial.receipt,storedId].filter(Boolean));
-  let sentFor=null,draftClock=null,sentClock=null;
-  let refreshAt='info';
+  let sentFor=null,draftClock=null,sentClock=null,recoverDraft=false;
+  let refreshAt='info',manualCheckNeeded=false,wasHidden=Boolean(doc.hidden);
+  // Small-screen Return stays a newline even when a hardware keyboard or mouse
+  // changes the input modality. Any coarse pointer is also conservative.
+  const phoneMedia=doc.defaultView?.matchMedia?.('(max-width: 700px), (any-pointer: coarse)');
+  const phoneReturn=()=>phoneMedia?.matches===true;
   let answerAck=null,pollTimer=null,pollReceipt=null,pollWaited=0,polling=false,followUps=0;
   let spokenFor=null,spokenTimer=null;
   const answerKey=()=>current?.receipt&&['waiting','answered'].includes(current.answer?.state)?current.receipt+':'+current.answer.state:null;
@@ -306,19 +342,33 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
   // page whose reply never arrived.
   const awaiting=()=>verified&&current?.answer?.state==='waiting'&&Boolean(current.receipt)&&!confirmedPrior;
   const following=()=>followUps>0&&!verified&&Boolean(sentFor)&&sentFor===lockId;
+  function requireManualCheck(message){
+    manualCheckNeeded=true;put(answerStatus,'textContent',message);compactHeader();
+  }
   function schedulePoll({now=false}={}){
     cancelPoll();
-    if(disposed||busy||polling||doc.hidden||!(awaiting()||following()))return;
+    if(doc.hidden){wasHidden=true;return false;}
+    if(disposed||busy||polling||!(awaiting()||following()))return false;
     const receipt=current?.receipt;
     if(pollReceipt!==receipt){pollReceipt=receipt;pollWaited=0;}
-    if(!now&&awaiting()&&pollWaited>=answerPollBudgetMs)return;
+    // A visibility resume is not a new budget. Even a zero-delay read
+    // consumes a polling quantum, so tab toggles cannot create extra reads.
+    if(awaiting()&&pollWaited>=answerPollBudgetMs){
+      requireManualCheck('Automatic answer checks have ended. Check launch status for the latest answer.');
+      return false;
+    }
     const delay=now?0:following()||pollWaited<earlyPollWindowMs?earlyPollMs:answerPollMs;
     pollTimer=setTimeout(async()=>{
-      pollTimer=null;if(!allowed()||busy||!(awaiting()||following()))return;
-      pollWaited+=delay;if(doc.hidden||content.closest?.('[hidden]')){schedulePoll();return;}
+      pollTimer=null;if(doc.hidden){wasHidden=true;return;}
+      if(!allowed()||busy||!(awaiting()||following()))return;
+      pollWaited+=Math.max(delay,earlyPollMs);
+      // Recovery has a finite five-attempt budget even if the desk pane is
+      // closed. A hidden document never re-arms from this callback.
       if(following())followUps--;
+      if(content.closest?.('[hidden]')){schedulePoll();return;}
       await run('poll');
     },delay);
+    return true;
   }
   const nowMono=()=>{try{return doc.defaultView?.performance?.now?.()??Date.now();}catch{return Date.now();}};
   function stopClock(clock){if(clock)clearTimeout(clock.timer);}
@@ -331,7 +381,7 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     return Date.now()-clock.started>=privacyLifetimeMs||nowMono()-clock.mono>=privacyLifetimeMs;
   }
   function clearDraft(){
-    stopClock(draftClock);draftClock=null;input.value='';count.textContent='0 of 1000 characters used';inputError.textContent='';
+    stopClock(draftClock);draftClock=null;recoverDraft=false;input.value='';count.textContent='0 of 1000 characters used';inputError.textContent='';
   }
   function clearSent(){
     stopClock(sentClock);sentClock=null;sentText.textContent='';sentFor=null;previous.hidden=true;
@@ -342,7 +392,11 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     if(sentFor)sentText.textContent='Question text cleared for privacy.';
   }
   function purgeElapsed(){if(elapsed(draftClock))expireDraft();if(elapsed(sentClock))expireSent();}
-  const onVisibility=()=>{if(doc.hidden)cancelPoll();else{purgeElapsed();schedulePoll({now:true});}};
+  const onVisibility=()=>{
+    const hidden=Boolean(doc.hidden),changed=hidden!==wasHidden;wasHidden=hidden;
+    if(hidden){cancelPoll();return;}
+    purgeElapsed();if(changed)schedulePoll({now:true});
+  };
   function retire(){
     if(disposed)return;disposed=true;ticket++;cancelPoll();clearAnswer();answerStatus.textContent='';answerAck=null;client.end?.();
     stopClock(draftClock);stopClock(sentClock);draftClock=sentClock=null;
@@ -351,7 +405,7 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     send.disabled=refresh.disabled=confirm.disabled=input.disabled=true;
     form.removeEventListener('submit',submit);input.removeEventListener('input',update);input.removeEventListener('keydown',onKey);reload.removeEventListener('click',reloadWorkspace);
     refresh.removeEventListener('click',check);confirm.removeEventListener('click',acknowledge);confirmEndAnswer.removeEventListener('click',acknowledgeAnswerEnd);
-    doc.removeEventListener?.('visibilitychange',onVisibility);
+    doc.removeEventListener?.('visibilitychange',onVisibility);phoneMedia?.removeEventListener?.('change',syncKeyboard);
     clearLink();status.textContent='';content.replaceChildren();content.hidden=true;
   }
   function allowed(){if(disposed)return false;if(!active()){retire();return false;}purgeElapsed();return true;}
@@ -382,17 +436,28 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     compactHeader();
     put(send,'disabled',!show||!validQuestionText(input.value)||needsEnd);put(count,'hidden',input.value.length<800);
     put(blockedComposer,'hidden',show);put(keyboardHint,'hidden',!show);put(reload,'disabled',busy||Boolean(input.value));
+    put(upgrade,'hidden',!upgradeRequired);
+    if(upgradeRequired){
+      put(upgradeNote,'textContent',busy?'New version. Wait for this request before reloading.':input.value?
+        'New version. Copy or clear your draft to reload.':'New version. Reload when convenient.');
+      if(reload.parentNode!==upgrade&&reload.parent!==upgrade)upgrade.append(reload);
+    }
     put(risk,'hidden',busy||capReached||storageProblem||!lockId||!mayConfirm||confirmedPrior===lockId);
     put(confirm,'disabled',risk.hidden);put(refresh,'disabled',busy);put(limit,'hidden',!capReached);put(storageNotice,'hidden',!storageProblem);
   }
   // A settled question needs one compact row. Anything uncertain keeps its
   // full status sentence and the status button in view.
+  function syncKeyboard(){
+    const phone=phoneReturn(),hint=phone?'Return adds a line · use Send to start a new conversation.':'Enter sends · Shift+Enter adds a line.';
+    if(input.enterKeyHint!==(phone?'enter':'send'))input.setAttribute('enterkeyhint',phone?'enter':'send');
+    put(keyboardHint,'textContent',hint);
+  }
   function compactHeader(){
     const settled=verified&&!lockId&&!capReached&&!storageProblem;
     const word=!settled?'':current?.state==='ready'?'Ready':current?.state!=='launched'?'':
       {waiting:'Waiting',answered:'Answered',expired:'Ended'}[current.answer?.state]??'';
     put(short,'textContent',word);put(short,'hidden',!word);put(status,'className',word?'cw-chat-quiet':'');
-    const place=settled?'info':'title';
+    const place=settled&&!manualCheckNeeded?'info':'title';
     if(place!==refreshAt){refreshAt=place;if(place==='info')info.append(refresh);else titleRow.append(refresh);}
   }
   function update(){
@@ -404,17 +469,17 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     sync();
   }
   function revokeConfirmation(){
-    if(confirmedPrior)clearDraft();
+    if(confirmedPrior&&!recoverDraft)clearDraft();
     confirmedPrior=null;mayConfirm=false;
   }
   function unknown(message){
-    verified=false;revokeConfirmation();clearLink();clearAnswer();cancelPoll();answerAck=null;answerStatus.textContent='Answer status could not be verified. Check launch status.';
+    verified=false;manualCheckNeeded=true;revokeConfirmation();clearLink();clearAnswer();cancelPoll();answerAck=null;answerStatus.textContent='Answer status could not be verified. Check launch status.';
     status.textContent=capReached?'Test limit reached for now. Check launch status after older settled requests expire.':
       message??'Launch could not be confirmed. Check launch status before preparing another question.';
     sync();
   }
   function applyKnown(next,{manual=false,fromLaunch=false}={}){
-    const follow=followsEnd(),oldMark=answerMark();verified=true;const oldAnswerKey=answerKey();current=next;if(oldAnswerKey!==answerKey())answerAck=null;if(next.receipt)usedIds.add(next.receipt);
+    const follow=followsEnd(),oldMark=answerMark();verified=true;manualCheckNeeded=false;const oldAnswerKey=answerKey();current=next;if(oldAnswerKey!==answerKey())answerAck=null;if(next.receipt)usedIds.add(next.receipt);
     capReached=next.canSubmit===false;
     revokeConfirmation();if(next.state!=='launched')clearLink();
     if(terminalStates.has(next.state)&&storedId===next.receipt){
@@ -429,7 +494,7 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
       lockId=null;
       if(next.state==='launched'){status.textContent=next.answer?'Claude has started.':'Claude has started. The answer is in Claude.';showLink(next.sessionUrl);}
       else if(next.state==='rejected')status.textContent='Claude did not accept the question. You can type a new question.';
-      else{status.textContent='The earlier launch receipt expired. You can type a new question.';clearDraft();clearSent();}
+      else{status.textContent='The earlier launch receipt expired. You can type a new question.';if(!recoverDraft)clearDraft();clearSent();}
     }
     // Status from a different tab has no question text in this page.
     if(next.receipt&&sentFor&&next.receipt!==sentFor)clearSent();
@@ -443,7 +508,7 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     if(!lockId||next.receipt===lockId){applyKnown(next,{manual});return;}
     // A missing original receipt may be tombstoned only by the server's
     // atomic ACK operation. Never infer that a transport failure was unsent.
-    verified=true;revokeConfirmation();const oldAnswerKey=answerKey();current=next;if(oldAnswerKey!==answerKey())answerAck=null;clearLink();
+    verified=true;manualCheckNeeded=true;revokeConfirmation();const oldAnswerKey=answerKey();current=next;if(oldAnswerKey!==answerKey())answerAck=null;clearLink();
     if(next.receipt)usedIds.add(next.receipt);
     if(next.state==='ready'||terminalStates.has(next.state)){
       mayConfirm=manual&&!capReached&&!storageProblem;
@@ -469,12 +534,13 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
       return;
     }
     if(!next){
-      schedulePoll();
-      put(answerStatus,'textContent',pollTimer===null?'Answer status could not be verified. Check launch status.':'Could not check for the answer just now. Trying again shortly.');
+      if(schedulePoll())put(answerStatus,'textContent','Could not check for the answer just now. Trying again shortly.');
+      else requireManualCheck('Answer status could not be verified. Check launch status.');
       return;
     }
     const focused=doc.activeElement,ours=content.contains?.(focused)===true,top=ours?focused.getBoundingClientRect().top:0;
     if(sameLaunch(current,next)){
+      manualCheckNeeded=false;
       const changed=!sameAnswer(current.answer,next.answer),follow=changed&&followsEnd(),oldMark=answerMark();
       if(changed){const oldKey=answerKey();current=next;if(oldKey!==answerKey())answerAck=null;}
       renderAnswer({matched:!lockId||next.receipt===lockId});sync();schedulePoll();
@@ -498,7 +564,7 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
   }
   function acknowledge(){
     if(!allowed()||busy||capReached||storageProblem||!lockId||!mayConfirm||confirmedPrior)return;
-    confirmedPrior=lockId;cancelPoll();ticket++;polling=false;clearDraft();clearSent();
+    confirmedPrior=lockId;cancelPoll();ticket++;polling=false;if(!recoverDraft)clearDraft();clearSent();
     status.textContent='You acknowledged the earlier question may have arrived. Type a new question, then choose Send.';
     sync();focusVisible(input);
   }
@@ -509,11 +575,33 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     const expected=storedId;
     const restored=earlier.storedId?marker.set(earlier.storedId,expected):marker.clear(expected);
     if(restored)storedId=earlier.storedId;else storageProblem=true;
-    lockId=earlier.lockId;current=earlier.current;verified=false;
+    lockId=earlier.lockId;current=earlier.current;verified=false;manualCheckNeeded=true;
     revokeConfirmation();clearDraft();clearSent();clearLink();clearAnswer();cancelPoll();answerAck=null;answerStatus.textContent='Check launch status to see the latest answer.';
     status.textContent=lockId?
       'This new question was not sent. Check your phone’s date and time. The earlier question may have arrived; check launch status and acknowledge that risk again after correcting the time.':
       'No question was sent. Check your phone’s date and time. Correct the time, check launch status, then prepare a new question.';
+    sync();focusVisible(status);
+  }
+  function definiteRefusal(earlier,payload,error){
+    const expected=storedId;
+    const restored=earlier.storedId?marker.set(earlier.storedId,expected):marker.clear(expected);
+    if(restored)storedId=earlier.storedId;else storageProblem=true;
+    lockId=earlier.lockId;current=earlier.current;verified=false;manualCheckNeeded=true;followUps=0;
+    revokeConfirmation();clearDraft();clearSent();clearLink();clearAnswer();cancelPoll();answerAck=null;
+    // Restore the exact draft, but never extend its original privacy timer.
+    // A stale local storage marker still fail-closes Send regardless of draft.
+    const clock=earlier.draftClock;
+    if(clock){
+      const remaining=privacyLifetimeMs-Math.max(0,Date.now()-clock.started,nowMono()-clock.mono);
+      if(remaining>0){input.value=payload.text;count.textContent=input.value.length+' of '+questionLimit+' characters used';
+        recoverDraft=true;draftClock={started:clock.started,mono:clock.mono,timer:setTimeout(expireDraft,remaining)};}
+    }
+    const kept=recoverDraft?' Draft kept.':'';
+    const earlierRisk=lockId?' Your earlier launch is still unconfirmed.':'';
+    status.textContent=error==='launch-precondition-required'?
+      'This question was not sent. CrewWard needs an updated chat page. Check launch status and reload after saving or clearing any draft. Never resend an uncertain question.'+earlierRisk+kept:
+      'This question was not sent: the conversation changed. Check launch status.'+kept+earlierRisk;
+    answerStatus.textContent='Check launch status to see the latest answer.';
     sync();focusVisible(status);
   }
   async function run(action,payload,earlier){
@@ -526,8 +614,12 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     if(result?.kind==='denied'||result?.kind==='access-redirect'){
       const uncertain=Boolean(lockId)||action==='launch';retire();onDenied?.({uncertain});return;
     }
+    considerBuild(result?.state?.buildId??result?.buildId);
     if(action==='launch'&&result?.kind==='clock-ahead'&&earlier&&result.requestId===payload.requestId&&
       result.requestId===lockId&&result.requestId===storedId){clockRejected(earlier);return;}
+    if(action==='launch'&&result?.kind==='definite-refusal'&&earlier&&result.requestId===payload.requestId&&
+      result.requestId===lockId&&result.requestId===storedId){definiteRefusal(earlier,payload,result.error);return;}
+    if(upgradeRequired)sync();
     if(action==='poll'){applyPoll(result?.kind==='status'?result.state:null);return;}
     if(result?.state?.canSubmit===false)capReached=true;
     if(result?.kind!=='status'){
@@ -551,7 +643,9 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
       inputError.textContent='Could not prepare a unique request. No question was sent.';return;
     }
     const text=input.value,ack=confirmedPrior;
-    const earlier={storedId,lockId,current};
+    const observed={receipt:current?.receipt??null,answerState:current?.answer?.state??'none'};
+    const acknowledgesAnswer=answerKey()&&answerAck===answerKey()?{receipt:observed.receipt,state:observed.answerState}:undefined;
+    const earlier={storedId,lockId,current,draftClock};
     // Persist before any network request. A same-tab reload cannot silently
     // forget an unresolved attempt, even if it never reached the server.
     if(!marker.set(id,storedId)){storageProblem=true;status.textContent='Could not preserve the request in this tab. No question was sent.';sync();focusVisible(status);return;}
@@ -559,11 +653,12 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     sentFor=id;sentText.textContent=text;previous.hidden=false;put(empty,'hidden',true);put(answerPanel,'hidden',false);sentClock=makeClock(expireSent);
     current={state:'pending',receipt:id};answerAck=null;clearAnswer();answerStatus.textContent='Checking whether an answer will be available here.';
     status.textContent='Starting a new Claude session…';
-    const payload={requestId:id,text,...(ack?{acknowledgesUnknown:ack}:{})};
+    const payload={requestId:id,text,observed,...(ack?{acknowledgesUnknown:ack}:{}),
+      ...(acknowledgesAnswer?{acknowledgesAnswer}:{})};
     const pending=run('launch',payload,earlier);revealLatest();focusVisible(status);return pending;
   }
   function onKey(event){
-    if(event.key!=='Enter'||event.shiftKey||event.altKey||event.ctrlKey||event.metaKey||event.isComposing||event.keyCode===229)return;
+    if(event.key!=='Enter'||phoneReturn()||event.shiftKey||event.altKey||event.ctrlKey||event.metaKey||event.isComposing||event.keyCode===229)return;
     // Enter has exactly the same explicit new-conversation guard as the
     // button. A blocked or invalid question is never submitted.
     if(!allowed()||send.disabled||!canCompose()||!validQuestionText(input.value))return;
@@ -580,7 +675,7 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
   }
   input.addEventListener('input',update);input.addEventListener('keydown',onKey);form.addEventListener('submit',submit);reload.addEventListener('click',reloadWorkspace);
   refresh.addEventListener('click',check);confirm.addEventListener('click',acknowledge);confirmEndAnswer.addEventListener('click',acknowledgeAnswerEnd);
-  doc.addEventListener?.('visibilitychange',onVisibility);
+  doc.addEventListener?.('visibilitychange',onVisibility);phoneMedia?.addEventListener?.('change',syncKeyboard);syncKeyboard();
   if(storedId&&initial.receipt!==storedId){
     status.textContent='An earlier question from this tab remains unconfirmed. Check launch status before preparing another question.';renderAnswer({matched:false});
     sync();

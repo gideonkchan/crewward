@@ -108,9 +108,12 @@ export async function runExactLocalRuntimeTests({bundlePath}){
     return {status:r.status,headers:r.headers,text,json:()=>JSON.parse(text)};
   }
   const stats=async mf=>(await req(mf,STATS,{token:null})).json();
-  const status=async(mf,o={})=>req(mf,GET,o);
-  const post=async(mf,id,text=Q1,ack=null,o={})=>req(mf,POST,{method:"POST",
-    payload:{version:2,requestId:id,text,...(ack===null?{}:{acknowledgesUnknown:ack})},...o});
+  const seen=new WeakMap(),empty={receipt:null,answerState:"none"};
+  const observe=(mf,r)=>{const b=r.json();if(b.available===true&&Object.hasOwn(b,"receipt"))
+    seen.set(mf,{receipt:b.receipt,answerState:b.answer?.state??"none"});return r;};
+  const status=async(mf,o={})=>observe(mf,await req(mf,GET,o));
+  const post=async(mf,id,text=Q1,ack=null,o={})=>observe(mf,await req(mf,POST,{method:"POST",
+    payload:{version:2,requestId:id,text,observed:seen.get(mf)??empty,...(ack===null?{}:{acknowledgesUnknown:ack})},...o}));
   async function ledger(mf){
     const ns=await mf.getDurableObjectNamespace("CREWWARD_TEST_A_OWNER");
     const stub=ns.get(ns.idFromName(FIXED_NAME));
@@ -179,7 +182,9 @@ export async function runExactLocalRuntimeTests({bundlePath}){
     await test("future phone clock reported definitely not sent, exact receipt, no ledger or provider",async()=>{
       const ahead=id("abcdefghijklmnopqrstuv",Date.now()+600000);
       const r=await post(mf,ahead);assert.equal(r.status,400);
-      assert.deepEqual(r.json(),{version:2,feature:"claude-test-a",available:true,error:"request-clock-ahead",requestId:ahead});
+      assert.match(r.json().buildId,/^[a-f0-9]{64}(?![\\s\\S])/);
+      const {buildId,...clockRejection}=r.json();
+      assert.deepEqual(clockRejection,{version:2,feature:"claude-test-a",available:true,error:"request-clock-ahead",requestId:ahead});
       assert.equal(await ledger(mf),undefined);assert.equal((await stats(mf)).providerCalls,0);
     });
     await test("actual concurrent same-ID HTTP/SQLite claims: one typed provider call, canonical link",async()=>{

@@ -25,7 +25,7 @@ function memory(){
     }};
   return this_;
 }
-const claim=(s,id,t=T,codeHash=HASH,ack=null)=>s.claim(OWNER,{id,digest:DIGEST,ack,createdAt:t,pendingUntil:t+30000,
+const claim=(s,id,t=T,codeHash=HASH,ack=null,observed={receipt:null,answerState:'none'},answerAck=null)=>s.claim(OWNER,{id,digest:DIGEST,ack,observed,answerAck,createdAt:t,pendingUntil:t+30000,
   visibleUntil:t+ANSWER_KEEP_MS,...(codeHash?{codeHash,replyConfig:CONFIG}:{})});
 const slot=m=>m.rows.get("crewward-test-a-answer-v1");
 
@@ -93,8 +93,10 @@ test("a new question, with or without a code, ends the previous code and answer;
     const m=memory(),s=createQuestionStore(m,OWNER,()=>m.now);await claim(s,A);await s.submit((m.now=T+1,HASH),"old answer",null,CONFIG);
     await s.finish(OWNER,A,DIGEST,{state:"unknown"},T+2);
     assert.equal((await claim(s,A,T+3,sha("retry"))).kind,"existing");assert.equal(slot(m).answer.text,"old answer");
-    assert.equal((await claim(s,B,T+3,next)).kind,"conflict");assert.equal(slot(m).answer.text,"old answer");
-    assert.equal((await claim(s,B,T+3,next,A)).kind,"won");assert.ok(!JSON.stringify([...m.rows]).includes("old answer"));
+    const actual={receipt:A,answerState:"answered"},end={receipt:A,state:"answered"};
+    assert.equal((await claim(s,B,T+3,next,null,actual)).kind,"answer-ack-required");assert.equal(slot(m).answer.text,"old answer");
+    assert.equal((await claim(s,B,T+3,next,null,actual,end)).kind,"conflict");assert.equal(slot(m).answer.text,"old answer");
+    assert.equal((await claim(s,B,T+3,next,A,actual,end)).kind,"won");assert.ok(!JSON.stringify([...m.rows]).includes("old answer"));
     assert.deepEqual(await s.submit((m.now=T+4,HASH),"again",null,CONFIG),{accepted:false});
     assert.equal(slot(m)?.requestId,next?B:undefined);
   }
@@ -207,4 +209,24 @@ test("no reply path writes to the console, thrown errors included, and no server
     [await call(secret),400],[await call(good+" ".repeat(65537)),413],[await call(good,{},{"content-type":"text/plain"}),415],[await call(good,{submit:async()=>({accepted:false})}),200]]){
     assert.equal(r.status,want);assert.ok(!(await r.text()).includes(CODE));}
   assert.deepEqual(out,[]);
+});
+
+test("atomic observation and exact waiting acknowledgement protect the answer slot across a stale tab and an answer arriving before claim",async()=>{
+  for(const first of [A,B]){
+    const other=first===A?B:A,m=memory(),s=createQuestionStore(m,OWNER,()=>m.now);
+    assert.equal((await claim(s,first)).kind,"won");
+    await s.finish(OWNER,first,DIGEST,{state:"launched",sessionId:"cse_0123456789abcdefghijkl",sessionUrl:"https://claude.ai/code/cse_0123456789abcdefghijkl"},T+1,CONFIG);
+    const before=structuredClone(m.rows),alarms=m.alarms.slice(),actual={receipt:first,answerState:"waiting"},ending={receipt:first,state:"waiting"};
+    assert.equal((await claim(s,other,T+2,sha("next"),null,{receipt:null,answerState:"none"})).kind,"observation-stale");
+    assert.equal((await claim(s,other,T+2,sha("next"),null,actual)).kind,"answer-ack-required");
+    assert.deepEqual(m.rows,before);assert.deepEqual(m.alarms,alarms);
+    assert.equal((await claim(s,first,T+2,sha("retry"),null,undefined)).kind,"existing");
+    assert.deepEqual(m.rows,before);assert.deepEqual(m.alarms,alarms);
+    assert.ok((await s.submit((m.now=T+3,HASH),"first answer",null,CONFIG)).accepted);
+    const answered=structuredClone(m.rows),answeredAlarms=m.alarms.slice();
+    assert.equal((await claim(s,other,T+4,sha("next"),null,actual,ending)).kind,"observation-stale");
+    assert.deepEqual(m.rows,answered);assert.deepEqual(m.alarms,answeredAlarms);
+    assert.equal((await claim(s,other,T+4,sha("next"),null,{receipt:first,answerState:"answered"})).kind,"won");
+    assert.equal(slot(m).requestId,other);
+  }
 });

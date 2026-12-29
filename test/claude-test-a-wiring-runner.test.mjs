@@ -16,8 +16,8 @@ const execute=(name,count,fn,input)=>test(name,async t=>{
   assert.equal(results.length,count);
   for(const result of results)await t.test(result.name,()=>assert.equal(result.passed,true,result.error));
 });
-execute('offline v3 fixture actually executes',22,offline,core);
-execute('HTTP/SQLite v3 fixture actually executes',11,wiring,{...worker,...core});
+execute('offline v3 fixture actually executes',24,offline,core);
+execute('HTTP/SQLite v3 fixture actually executes',13,wiring,{...worker,...core});
 execute('fixed routine typed-question fixture actually executes',19,provider,createQuestionProvider);
 execute('composition asset fixture actually executes',3,compose,composition);
 execute('entry-core fixture actually executes',9,entry,{...entryCore,...core});

@@ -18,6 +18,14 @@ const idTime=id=>Number(ID.exec(id)?.[1]);
 const fresh=(id,t)=>validId(id)&&idTime(id)>=t-ID_WINDOW&&idTime(id)<=t+FUTURE_SKEW;
 const keep=(id,t)=>idTime(id)>=t-ID_WINDOW;
 const digestOk=x=>typeof x==="string"&&HASH.test(x);
+const answerStates=new Set(["none","waiting","answered","expired"]);
+const exactKeys=(x,keys)=>x&&typeof x==="object"&&!Array.isArray(x)&&
+  Reflect.ownKeys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
+const observationOk=x=>exactKeys(x,["receipt","answerState"])&&answerStates.has(x.answerState)&&
+  (x.receipt===null?x.answerState==="none":validId(x.receipt));
+const answerAckOk=(ack,observed)=>exactKeys(ack,["receipt","state"])&&observationOk(observed)&&
+  validId(ack.receipt)&&["waiting","answered"].includes(ack.state)&&
+  ack.receipt===observed.receipt&&ack.state===observed.answerState;
 export const QUESTION_MAX=1000;
 export function validQuestion(x){
   if(typeof x!=="string"||x.length<1||x.length>QUESTION_MAX||!x.trim()||
@@ -134,9 +142,10 @@ export function createQuestionStore(storage,ownerKey,now=()=>Date.now()){
     // Truly read-only. No ready-ID issuance, owner binding, TTL mutation,
     // tombstone creation or writes on GET.
     async read(k,t,config=null){authorized(k);return view(load(),t,config);},
-    async claim(k,{id,digest,ack,createdAt,pendingUntil,visibleUntil,codeHash,replyConfig=null}){
+    async claim(k,{id,digest,ack,observed,answerAck=null,createdAt,pendingUntil,visibleUntil,codeHash,replyConfig=null}){
       authorized(k);
       if(!validId(id)||!digestOk(digest)||(ack!==null&&(!validId(ack)||ack===id))||
+        (observed!==undefined&&!observationOk(observed))||(answerAck!==null&&!answerAckOk(answerAck,observed))||
         !time(createdAt)||!time(pendingUntil)||!time(visibleUntil)||
         pendingUntil<=createdAt||visibleUntil<=pendingUntil||(codeHash!==undefined&&(!digestOk(codeHash)||!digestOk(replyConfig))))throw Error("invalid claim");
       const decide=()=>{
@@ -148,7 +157,17 @@ export function createQuestionStore(storage,ownerKey,now=()=>Date.now()){
         // future-device-clock error is definitive for this attempt only.
         if(idTime(id)>createdAt+FUTURE_SKEW)return {kind:"clock-ahead",ledger:view(l,createdAt,replyConfig)};
         if(!fresh(id,createdAt))return {kind:"conflict",ledger:view(l,createdAt,replyConfig)};
-        if(state==="pending")return {kind:"conflict",ledger:view(l,createdAt,replyConfig)};
+        // Compare the last observed receipt and answer projection within the
+        // same transaction, only for a genuinely new claim. No stale tab can
+        // end a different question's awaited answer or pre-ACK its replacement.
+        const ledger=view(l,createdAt,replyConfig),actualReceipt=r?.id??null,
+          actualAnswer=ledger.answer?.state??"none";
+        if(observed===undefined)return {kind:"precondition-required",ledger};
+        if(observed.receipt!==actualReceipt||observed.answerState!==actualAnswer)
+          return {kind:"observation-stale",ledger};
+        if(state==="pending")return {kind:"conflict",ledger};
+        const requiresAnswerAck=actualAnswer==="waiting"||(state==="unknown"&&actualAnswer==="answered");
+        if(requiresAnswerAck&&!answerAckOk(answerAck,observed))return {kind:"answer-ack-required",ledger};
         let absentAck=false;
         if(state==="unknown"){
           if(ack!==r.id)return {kind:"conflict",ledger:view(l,createdAt,replyConfig)};
@@ -253,14 +272,16 @@ export function createQuestionLauncher({origin,ownerKey,verifyOwner,configured,
     if(status){try{return expose(req,await store.read(ownerKey,now()));}catch{return unavailable();}}
     if(req.origin!==origin||req.contentType!=="application/json")return denied();
     const b=req.body,keys=b&&typeof b==="object"&&!Array.isArray(b)?Reflect.ownKeys(b):[];
-    if((keys.length!==3&&keys.length!==4)||!Object.hasOwn(b,"version")||b.version!==2||
-      !Object.hasOwn(b,"requestId")||!validId(b.requestId)||!Object.hasOwn(b,"text")||
-      typeof b.text!=="string"||(keys.length===4&&(!Object.hasOwn(b,"acknowledgesUnknown")||
-        !validId(b.acknowledgesUnknown)||b.acknowledgesUnknown===b.requestId)))
+    const allowedKeys=new Set(["version","requestId","text","acknowledgesUnknown","observed","acknowledgesAnswer"]);
+    if(keys.length<3||keys.some(k=>!allowedKeys.has(k))||!Object.hasOwn(b,"version")||b.version!==2||
+      !Object.hasOwn(b,"requestId")||!validId(b.requestId)||!Object.hasOwn(b,"text")||typeof b.text!=="string"||
+      (Object.hasOwn(b,"acknowledgesUnknown")&&(!validId(b.acknowledgesUnknown)||b.acknowledgesUnknown===b.requestId))||
+      (Object.hasOwn(b,"observed")&&!observationOk(b.observed))||
+      (Object.hasOwn(b,"acknowledgesAnswer")&&!answerAckOk(b.acknowledgesAnswer,b.observed)))
       return response(400,{available:true,error:"invalid-request"});
     if(b.text.length>QUESTION_MAX)return response(400,{available:true,error:"question-too-long"});
     if(!validQuestion(b.text))return response(400,{available:true,error:"invalid-request"});
-    const id=b.requestId,text=b.text,ack=keys.length===4?b.acknowledgesUnknown:null;
+    const id=b.requestId,text=b.text,ack=b.acknowledgesUnknown??null,observed=b.observed,answerAck=b.acknowledgesAnswer??null;
     let digest,claim,issued;
     try{
       digest=await digestQuestion(id,text);
@@ -271,13 +292,16 @@ export function createQuestionLauncher({origin,ownerKey,verifyOwner,configured,
       // Issued with the claim; only a winning claim stores the hash and sends
       // the code. Any other outcome simply forgets it.
       issued=await issueCode?.();
-      claim=await store.claim(ownerKey,{id,digest,ack,createdAt:t,
+      claim=await store.claim(ownerKey,{id,digest,ack,observed,answerAck,createdAt:t,
         pendingUntil:t+pendingMs,visibleUntil:t+visibleMs,...(issued?{codeHash:issued.codeHash,replyConfig:issued.replyConfig}:{})});
       if(claim?.kind==="existing")return expose(req,claim.ledger);
       if(claim?.kind==="clock-ahead"){
         if(!await access(req)||!await enabled())return denied();
         return response(400,{available:true,error:"request-clock-ahead",requestId:id});
       }
+      if(claim?.kind==="precondition-required"||claim?.kind==="observation-stale"||claim?.kind==="answer-ack-required")
+        return expose(req,claim.ledger,409,{error:claim.kind==="precondition-required"?"launch-precondition-required":
+          claim.kind==="observation-stale"?"launch-observation-stale":"answer-ack-required",requestId:id});
       if(claim?.kind==="conflict")return expose(req,claim.ledger,409,{error:"receipt-conflict"});
       if(claim?.kind==="cap")return expose(req,claim.ledger,409,{error:"pilot-cap-reached",canSubmit:false});
       if(claim?.kind!=="won"||claim.ledger?.current?.id!==id||

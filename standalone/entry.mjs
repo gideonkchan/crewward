@@ -3,7 +3,7 @@ import {mountPrivateDesk} from '../site/private-desk.mjs';
 
 // Separate Access-protected standalone entry. It is not imported by the
 // Midas static preview or its password/mailbox entry point.
-export function mountStandaloneEntry(doc,page,{fetcher=globalThis.fetch,mountDesk=mountPrivateDesk,newRequestId,storage}={}){
+export function mountStandaloneEntry(doc,page,{fetcher=globalThis.fetch,mountDesk=mountPrivateDesk,newRequestId,storage,buildId}={}){
   if(!/^\/admin\/?$/u.test(page?.pathname??''))return null;
   const host=doc.querySelector('[data-standalone-workspace]');
   if(!host)return null;
@@ -42,7 +42,7 @@ export function mountStandaloneEntry(doc,page,{fetcher=globalThis.fetch,mountDes
     active=true;verify.hidden=true;close.hidden=false;desk.hidden=false;
     const canUseSession=()=>active&&!ended;
     let tabStorage;try{tabStorage=storage??doc.defaultView?.sessionStorage;}catch{}
-    agent=mountTestAPanel(doc,client,result.state,{canUseSession,onDenied:denied,newRequestId,storage:tabStorage});
+    agent=mountTestAPanel(doc,client,result.state,{canUseSession,onDenied:denied,newRequestId,storage:tabStorage,buildId});
     try{disposeDesk=mountDesk(desk,doc,{canUseSession,agentPanels:agent?[agent]:[]});}
     catch{end('The workspace could not open. Reopen CrewWard to retry.');return;}
     status.textContent=agent?'Owner access verified. Open Workspace menu, then Talk to an agent → Claude (Test A).':

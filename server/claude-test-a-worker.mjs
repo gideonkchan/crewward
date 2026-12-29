@@ -83,11 +83,12 @@ async function boundedBody(req){
   }catch{return null;}finally{reader.releaseLock();}
 }
 export function createPrivateTestAWorker({origin,ownerKey,verifyOwner,configured,
-  store,digestQuestion,dispatchQuestion,now,assetPaths,serveAsset,issueCode,pendingMs,visibleMs}){
+  store,digestQuestion,dispatchQuestion,now,assetPaths,serveAsset,issueCode,pendingMs,visibleMs,buildId}){
   if(!exactOrigin(origin)||!Array.isArray(assetPaths)||assetPaths.length>128||
     assetPaths.some(x=>typeof x!=="string"||!/^\/assets\/[A-Za-z0-9_-]+\.(?:js|css|png|webp|svg|woff2)$(?![\s\S])/.test(x))||
     new Set(assetPaths).size!==assetPaths.length||typeof serveAsset!=="function")
     throw Error("invalid standalone config");
+  if(buildId!==undefined&&(typeof buildId!=="string"||!/^[a-f0-9]{64}(?![\s\S])/.test(buildId)))throw Error("invalid build identity");
   const assets=new Set(assetPaths);
   const launcher=createQuestionLauncher({origin,ownerKey,verifyOwner:r=>verifyOwner(r.request),
     configured,store,digestQuestion,dispatchQuestion,now,...(issueCode===undefined?{}:{issueCode}),
@@ -118,7 +119,8 @@ export function createPrivateTestAWorker({origin,ownerKey,verifyOwner,configured
       let r;try{r=await launcher({request:req,path:u.pathname,method:req.method,
         origin:headerOrigin,fetchSite:req.headers.get("sec-fetch-site"),contentType,body});}
       catch{return json(503);}
-      return json(r.status,r.body);
+      // Only an authenticated, enabled application response advertises its build.
+      return json(r.status,r.body?.available===true&&buildId?{...r.body,buildId}:r.body);
     }
     if(req.method!=="GET")return refuse(405);
     const path=page?"/standalone/index.html":u.pathname;

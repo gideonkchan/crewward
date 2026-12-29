@@ -14,7 +14,7 @@ const copy=x=>JSON.parse(JSON.stringify(x));
 const GET={method:"GET",path:"/api/claude-test-a/status",fetchSite:"same-origin"};
 const POST=(id=A,text=Q1,ack=null,extra={})=>({method:"POST",path:"/api/claude-test-a/launch",
   fetchSite:"same-origin",origin:ORIGIN,contentType:"application/json",
-  body:{version:2,requestId:id,text,...(ack===null?{}:{acknowledgesUnknown:ack})},...extra});
+  body:{version:2,requestId:id,text,observed:{receipt:null,answerState:'none'},...(ack===null?{}:{acknowledgesUnknown:ack})},...extra});
 function memory(){
   const rows=new Map();let writes=0,reads=0,tx=0,fail=false;
   return {kv:{get:k=>{reads++;return rows.has(k)?copy(rows.get(k)):undefined;},
@@ -43,7 +43,10 @@ export async function runTests({createQuestionLauncher,createQuestionStore,valid
  }
  const fx=o=>fixture(o);
  const body=(state,receipt=null,extra={})=>({version:2,feature:"claude-test-a",available:true,state,receipt,...extra});
- const read=f=>f.handle(GET),send=(f,id,text=Q1,ack=null)=>f.handle(POST(id,text,ack));
+ const seen=new WeakMap(),empty={receipt:null,answerState:"none"};
+ const observe=(f,r)=>{if(r.body?.available===true&&Object.hasOwn(r.body,"receipt"))seen.set(f,{receipt:r.body.receipt,answerState:r.body.answer?.state??"none"});return r;};
+ const read=async f=>observe(f,await f.handle(GET)),send=async(f,id,text=Q1,ack=null,observed=seen.get(f)??empty,answerAck)=>observe(f,await f.handle(POST(id,text,ack,{body:{version:2,requestId:id,text,
+   ...((observed===false)?{}:{observed}),...(ack===null?{}:{acknowledgesUnknown:ack}),...(answerAck?{acknowledgesAnswer:answerAck}:{})}})));
  const noText=f=>{const snap=f.storage.snapshot();yes(!snap.includes(Q1)&&!snap.includes(Q2));};
  await test("opening status is read-only forever before first explicit submit",async()=>{
    const f=fx();eq((await read(f)).body,body("ready"));eq(f.storage.writes(),0);eq(f.storage.transactions(),0);
@@ -193,6 +196,23 @@ export async function runTests({createQuestionLauncher,createQuestionStore,valid
  for(const bad of [{...payload,claude_code_session_id:SID},{...payload,claude_code_session_url:payload.claude_code_session_url+"?x=1"},{...payload,claude_code_session_id:"session_short",claude_code_session_url:"https://claude.ai/code/session_short"}]){
    const g=fx({dispatchQuestion:async()=>({kind:"confirmedStarted",payload:bad})});eq((await send(g,A)).body.state,"unknown");
  }
+ });
+ await test("legacy new launch fails closed; existing matching receipt remains idempotent before the observation check",async()=>{
+   const f=fx(),r=await send(f,A,Q1,null,false);eq(r.status,409);eq(r.body.error,"launch-precondition-required");eq(r.body.requestId,A);
+   eq(f.storage.writes(),0);eq(f.calls(),[]);
+   eq((await send(f,A)).body.state,"launched");const before=f.storage.snapshot(),writes=f.storage.writes();
+   eq((await send(f,A,Q1,null,false)).body.state,"launched");eq(f.storage.snapshot(),before);eq(f.storage.writes(),writes);eq(f.calls(),[Q1]);
+   eq((await send(f,B,Q2,null,false)).body.error,"launch-precondition-required");eq(f.storage.snapshot(),before);eq(f.calls(),[Q1]);
+ });
+ await test("two tabs claim from the same empty observation; stale new ID is definitely unsent with no write or dispatch",async()=>{
+   for(const first of [A,B]){
+     const f=fx(),second=first===A?B:A,empty={receipt:null,answerState:"none"};
+     eq((await send(f,first,Q1,null,empty)).body.state,"launched");const before=f.storage.snapshot(),writes=f.storage.writes();
+     const r=await send(f,second,Q2,null,empty);eq(r.status,409);eq(r.body.error,"launch-observation-stale");eq(r.body.requestId,second);eq(r.body.receipt,first);
+     eq(f.storage.snapshot(),before);eq(f.storage.writes(),writes);eq(f.calls(),[Q1]);
+     eq((await send(f,second,Q2,null,{receipt:first,answerState:"none"})).body.state,"launched");
+     eq(f.calls(),[Q1,Q2]);
+   }
  });
  return results;
 }

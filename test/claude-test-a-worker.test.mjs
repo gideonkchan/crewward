@@ -45,9 +45,12 @@ export async function runTests({createAccessVerifier,createPrivateTestAWorker,ow
    return {handle,req,deps,store,storage,calls:()=>calls,checks:()=>checks,assets:()=>assets,
      claims:v=>{p={...p,...v};},enabled:v=>{enabled=v;},badsig:v=>{badsig=v;},jump:v=>{t+=v;}};
  }
- const stat=f=>f.handle(f.req(GET));
- const post=(f,id=A,text=Q1,ack=null)=>f.handle(f.req(POST,"POST",JSON.stringify({version:2,requestId:id,text,
-   ...(ack===null?{}:{acknowledgesUnknown:ack})})));
+ const seen=new WeakMap(),empty={receipt:null,answerState:"none"};
+ const observe=async(f,r)=>{const b=await r.clone().json();if(b.available===true&&Object.hasOwn(b,"receipt"))
+   seen.set(f,{receipt:b.receipt,answerState:b.answer?.state??"none"});return r;};
+ const stat=async f=>observe(f,await f.handle(f.req(GET)));
+ const post=async(f,id=A,text=Q1,ack=null,observed=seen.get(f)??empty)=>observe(f,await f.handle(f.req(POST,"POST",JSON.stringify({version:2,requestId:id,text,
+   ...(observed===false?{}:{observed}),...(ack===null?{}:{acknowledgesUnknown:ack})}))));
  const body=r=>r.json();
  await test("signed app exact email case-insensitive, actual normal expiry, no ctx or guessed subject",async()=>{
    const f=fixture();f.claims({email:"OWNER@EXAMPLE.INVALID",sub:"other-verified-human-subject",aud:AUD});
@@ -120,6 +123,27 @@ export async function runTests({createAccessVerifier,createPrivateTestAWorker,ow
  const r=await post(f,ahead);assert.equal(r.status,400);
  assert.deepEqual(await r.json(),{version:2,feature:"claude-test-a",available:true,error:"request-clock-ahead",requestId:ahead});
  assert.equal(f.storage.writes(),0);assert.deepEqual(f.calls(),[]);
+ });
+ await test("real HTTP and SQLite reject stale/null new observations without mutation; legacy same-ID still reads",async()=>{
+   for(const first of [A,B]){
+     const f=fixture(),other=first===A?B:A,empty={receipt:null,answerState:"none"};
+     assert.equal((await post(f,first,Q1,null,empty)).status,200);
+     const before=f.storage.raw(),writes=f.storage.writes();
+     const stale=await body(await post(f,other,Q2,null,empty));assert.equal(stale.error,"launch-observation-stale");assert.equal(stale.requestId,other);assert.equal(stale.receipt,first);
+     assert.equal((await body(await post(f,other,Q2,null,false))).error,"launch-precondition-required");
+     assert.equal((await post(f,first,Q1,null,false)).status,200);
+     assert.equal(f.storage.raw(),before);assert.equal(f.storage.writes(),writes);assert.deepEqual(f.calls(),[Q1]);
+     assert.equal((await post(f,other,Q2,null,{receipt:first,answerState:"none"})).status,200);assert.deepEqual(f.calls(),[Q1,Q2]);
+   }
+ });
+ await test("immutable build ID only on authenticated no-store status, never denied or disabled; no claim on read",async()=>{
+   const buildId="a".repeat(64),f=fixture({buildId});
+   const r=await stat(f);assert.equal(r.headers.get("cache-control"),"no-store, private");
+   assert.equal((await r.json()).buildId,buildId);assert.equal(f.storage.writes(),0);
+   f.badsig(true);assert.equal((await (await stat(f)).json()).buildId,undefined);f.badsig(false);
+   f.enabled(false);assert.equal((await (await stat(f)).json()).buildId,undefined);
+   assert.throws(()=>fixture({buildId:buildId+"\n"}),/build identity/);
+   const g=fixture();assert.equal((await (await stat(g)).json()).buildId,undefined);
  });
  return results;
 }

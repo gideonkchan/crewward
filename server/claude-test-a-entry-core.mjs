@@ -146,7 +146,7 @@ const sameConfig=(a,b)=>a&&b&&["origin","issuer","audience","ownerEmail",
   "routineId","fireUrl","token"].every(k=>a[k]===b[k]);
 // No token, JWT assertion or arbitrary network destination is ever forwarded
 // to the Durable Object. Its name is constant across subject/config changes.
-export function createEntryRuntime({reviewedManifest,entries,digestHex,makeResponse,
+export function createEntryRuntime({reviewedManifest,entries,buildId,digestHex,makeResponse,
   parseUrl,fetchPublicKeys,fetchProvider,createLocalJWKSet,jwtVerify,
   makeAbortController,scheduleTimeout,cancelTimeout,decodeUtf8,encodeUtf8,now,randomBytes}){
   if([digestHex,makeResponse,parseUrl,fetchPublicKeys,fetchProvider,createLocalJWKSet,
@@ -229,7 +229,7 @@ export function createEntryRuntime({reviewedManifest,entries,digestHex,makeRespo
         return {code,codeHash:await digestHex(encodeUtf8(code)),replyConfig};
       }:undefined;
       const bundle=await assets();
-      const entry=createPrivateTestAWorker({origin:config.origin,ownerKey,verifyOwner,
+      const entry=createPrivateTestAWorker({origin:config.origin,ownerKey,verifyOwner,buildId,
         configured:enabled,store:durable,now,assetPaths:bundle.assetPaths,serveAsset:bundle.serveAsset,issueCode,
         digestQuestion:(id,text)=>digestHex(encodeUtf8(id+"\0"+text)),
         dispatchQuestion:async(text,replyCode)=>{
