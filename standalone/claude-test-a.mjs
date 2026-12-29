@@ -10,7 +10,10 @@ const launchPath='/api/claude-test-a/launch';
 const receiptPattern=/^q2_(\d{13})_([A-Za-z0-9_-]{22,43})(?![\s\S])/u;
 const states=new Set(['ready','pending','launched','rejected','unknown','expired']);
 const terminalStates=new Set(['launched','rejected','expired']);
-const privacyLifetimeMs=5*60*1000;
+// The page keeps this many questions with their answers, in memory only.
+const threadLimit=100;
+// After this long without an answer the owner may send another question.
+const slowAnswerMs=60000,answerWindowMs=1800000;
 export const questionLimit=1000;
 export function validQuestionText(text){
   return typeof text==='string'&&text.length>0&&text.length<=questionLimit&&text.trim().length>0&&
@@ -82,7 +85,7 @@ export function createTabMarker(storage){
 }
 
 
-const keptNote=' Your text is still in the box. Copy it if you need it: it clears within five minutes of when you began typing.';
+const keptNote=' Your text is still in the box.';
 export function claudeFreshSessionUrl(value) {
   return typeof value==='string'&&/^https:\/\/claude\.ai\/code\/(?:cse_|session_)[A-Za-z0-9]{12,80}(?![\s\S])/u.test(value)
     ? value:null;
@@ -180,13 +183,13 @@ export function createTestAClient(origin,fetcher=globalThis.fetch) {
   function end(){if(retired)return;retired=true;for(const stop of pendingStops)stop();pendingStops.clear();}
   return Object.freeze({check:()=>request(statusPath,'GET'),
     launch:payload=>{
-      const {requestId,text,acknowledgesUnknown,observed,acknowledgesAnswer}=payload??{};
+      const {requestId,text,acknowledgesUnknown,observed,acknowledgesAnswer,newConversation}=payload??{};
       return receiptOk(requestId)&&validQuestionText(text)&&observationOk(observed)&&
         (acknowledgesUnknown===undefined||receiptOk(acknowledgesUnknown)&&acknowledgesUnknown!==requestId)&&
         (acknowledgesAnswer===undefined||answerAckOk(acknowledgesAnswer,observed))
         ?request(launchPath,'POST',{version:2,requestId,text,observed,
           ...(acknowledgesUnknown===undefined?{}:{acknowledgesUnknown}),
-          ...(acknowledgesAnswer===undefined?{}:{acknowledgesAnswer})})
+          ...(acknowledgesAnswer===undefined?{}:{acknowledgesAnswer}),...(newConversation===true?{newConversation}:{})})
         :Promise.resolve({kind:'unknown'});
     },end});
 }
@@ -201,33 +204,35 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
   const header=node('header');header.className='cw-chat-header';
   const titleRow=node('div');titleRow.className='cw-chat-title-row';
   const heading=node('h2','Claude');
-  const detail=node('p','Test A · fresh-session pilot');detail.className='cw-chat-pilot';
   const short=node('span');short.className='cw-chat-short';short.setAttribute('aria-hidden','true');
-  titleRow.append(heading,detail,short);
+  titleRow.append(heading,short);
   const status=node('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.tabIndex=-1;
   const limit=node('p');limit.hidden=true;limit.textContent='Test limit reached for now. Check launch status again after older settled requests expire (within 24 hours).';
   const storageNotice=node('p','Sending is paused: this tab could not safely preserve or reconcile its unresolved request. Restore session storage and reload this tab, then check launch status. Do not resend an uncertain question.');
   storageNotice.hidden=true;storageNotice.setAttribute('role','alert');
   const conversation=node('section');conversation.className='cw-chat-conversation';conversation.setAttribute('aria-label','Current conversation');conversation.tabIndex=0;
-  const empty=node('p','What would you like to ask Claude?');empty.className='cw-chat-empty';
-  const previous=node('section');previous.className='cw-chat-message cw-chat-user';previous.hidden=true;previous.setAttribute('aria-label','Previous question');
+  const empty=node('p','Ask Claude anything.');empty.className='cw-chat-empty';
+  const previous=node('section');previous.className='cw-chat-message cw-chat-user';previous.hidden=true;previous.setAttribute('aria-label','Your question');
+  // Everything before the current question: finished messages, oldest first.
+  const history=node('div');history.className='cw-chat-history';
   const sentHeading=node('h3','You');
   const sentText=node('p');sentText.setAttribute('data-test-a-question-text','');
-  previous.append(sentHeading,sentText);
+  const sentNote=node('p');sentNote.className='cw-chat-note';sentNote.setAttribute('data-test-a-question-note','');sentNote.hidden=true;
+  previous.append(sentHeading,sentText,sentNote);
   const form=node('form');form.autocomplete='off';
-  const label=node('label','Your question for a new conversation');label.htmlFor='cw-test-a-question';
+  const label=node('label','Message to Claude');label.htmlFor='cw-test-a-question';
   const input=node('textarea');input.id='cw-test-a-question';input.required=true;
-  input.rows=2;input.autocomplete='off';input.placeholder='Ask Claude in a new conversation…';
-  input.setAttribute('aria-describedby','cw-test-a-count cw-chat-mode cw-test-a-privacy cw-test-a-input-error');
+  input.rows=2;input.autocomplete='off';input.placeholder='Message Claude…';
+  input.setAttribute('aria-describedby','cw-test-a-count cw-test-a-input-error');
   const count=node('p','0 of 1000 characters used');count.id='cw-test-a-count';
-  const privacy=node('p','Use a harmless plain-text question. Do not include passwords, keys or sensitive client details. CrewWard shows the text only in this tab and clears it within five minutes or sooner on workspace close or expiry. If a launch remains unconfirmed, this tab keeps only its request reference to prevent accidental repeats after reload. Claude receives the question in a new session.');
+  const privacy=node('p','Don’t include sensitive client details either. The conversation, and anything you have not sent, is kept only in this tab and is cleared when the page closes or the sign-in ends.');
   privacy.id='cw-test-a-privacy';
   const inputError=node('p');inputError.id='cw-test-a-input-error';inputError.setAttribute('role','alert');
   const send=node('button','Send');send.type='submit';send.setAttribute('data-chat-send','');
   const composerActions=node('div');composerActions.className='cw-chat-composer-actions';composerActions.append(count,send);
   form.append(label,input,inputError,composerActions);
   const risk=node('section');risk.hidden=true;
-  const riskText=node('p','The earlier question may have arrived in Claude. Sending another could start a second session.');
+  const riskText=node('p','The earlier question may have arrived in Claude. Sending another could ask twice.');
   const confirm=node('button','I understand. Prepare a new question');confirm.type='button';
   risk.append(riskText,confirm);
   const refresh=node('button','Check launch status');refresh.type='button';refresh.className='cw-chat-refresh';
@@ -235,8 +240,8 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
   const headerActions=node('div');headerActions.className='cw-chat-header-actions';headerActions.append(destination);
   const info=node('details');info.className='cw-chat-info';
   const infoSummary=node('summary','About this chat');
-  const retention=node('p','CrewWard displays the latest answer only. An answer is retained by the pilot for up to 24 hours; starting another conversation ends the earlier answer. Same-session follow-ups are not available in this pilot. To see the full conversation, open Claude.');
-  const versionNote=node('p','If CrewWard was just updated, reload this page to get the new interface. Reload preserves this tab’s unresolved request reference, but not question text. Do not resend an uncertain question.');
+  const retention=node('p','After a reload, only the last answer is shown. To see the full conversation, open it in Claude.');
+  const versionNote=node('p','If CrewWard was just updated, reload this page to get the new version.');
   const reload=node('button','Reload workspace');reload.type='button';reload.setAttribute('data-chat-reload','');
   infoSummary.setAttribute('aria-label','About this chat');
   const upgrade=node('section');upgrade.className='cw-chat-upgrade';upgrade.hidden=true;upgrade.setAttribute('aria-label','CrewWard update');
@@ -244,31 +249,35 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
   const selectDraft=node('button','Select draft to copy');selectDraft.type='button';selectDraft.hidden=true;
   const discardDraft=node('button','Clear unsent draft');discardDraft.type='button';discardDraft.hidden=true;
   upgrade.append(upgradeNote,selectDraft,discardDraft);
-  info.append(infoSummary,privacy,retention,versionNote,refresh,reload);
   header.append(titleRow,status,headerActions,info,limit,storageNotice);
+  const newChat=node('button','New chat');newChat.type='button';newChat.className='cw-chat-new';newChat.hidden=true;headerActions.append(newChat);
   const answerPanel=node('section');answerPanel.className='cw-chat-message cw-chat-agent';answerPanel.setAttribute('aria-label','Claude answer');
   const answerHeading=node('h3','Claude');
-  const answerSource=node('p','This answer belongs to the last question you sent. CrewWard does not keep the question.');
-  answerSource.setAttribute('data-test-a-answer-source','');answerSource.hidden=true;
+  const answerSource=node('p','An answer to a question asked earlier or in another tab.');
+  answerSource.className='cw-chat-line';answerSource.setAttribute('data-test-a-answer-source','');answerSource.hidden=true;
   const answerStatus=node('p');answerStatus.setAttribute('data-test-a-answer-status','');
   // The only spoken copy: said once per change, then emptied so it is not read twice.
   const answerSpoken=node('p');answerSpoken.className='cw-test-a-spoken';answerSpoken.setAttribute('data-test-a-answer-spoken','');answerSpoken.setAttribute('aria-live','polite');
   const answerText=node('p');answerText.setAttribute('data-test-a-answer-text','');answerText.hidden=true;
-  answerPanel.append(answerHeading,answerSource,answerStatus,answerText,answerSpoken);
+  answerPanel.append(answerHeading,answerStatus,answerText);
   const endAnswer=node('section');endAnswer.hidden=true;
-  const endAnswerNotice=node('p');
-  const confirmEndAnswer=node('button','I understand. End the previous answer');confirmEndAnswer.type='button';
+  const endAnswerNotice=node('p');endAnswer.className='cw-chat-slow';
+  const confirmEndAnswer=node('button','Send another question');confirmEndAnswer.type='button';
   endAnswer.append(endAnswerNotice,confirmEndAnswer);
-  conversation.append(empty,previous,answerPanel);
+  conversation.append(empty,history,previous,answerSource,answerPanel,answerSpoken);
   const composer=node('footer');composer.className='cw-chat-composer';
-  const mode=node('p','Each question starts a new conversation; answers are removed after 24 hours. Same-session follow-ups are not available; never include passwords or keys.');mode.id='cw-chat-mode';mode.className='cw-chat-mode';
-  const blockedComposer=node('p','You can’t send a question right now.');blockedComposer.className='cw-chat-blocked';blockedComposer.hidden=true;
+  const mode=node('p','Follow-ups go to the same Claude conversation while it is open; after about an hour without a question, the next one starts a new one. Answers are removed from CrewWard after 24 hours. Never include passwords or keys.');mode.id='cw-chat-mode';
+  const askNew=node('section');askNew.hidden=true;askNew.className='cw-chat-slow';
+  const confirmNew=node('button','Start new chat');confirmNew.type='button';
+  const keepChat=node('button','Keep this one');keepChat.type='button';
+  askNew.append(node('p','Start a new chat? This clears the messages shown here, and Claude won’t remember them.'),confirmNew,keepChat);
   const keyboardHint=node('p');keyboardHint.className='cw-chat-keyboard';
-  const replaces=node('p','The new question replaces the last answer here. The full conversation stays in Claude.');replaces.className='cw-chat-replaces';replaces.hidden=true;
-  composer.append(upgrade,risk,endAnswer,form,replaces,mode,keyboardHint,blockedComposer);
+  info.append(infoSummary,mode,privacy,retention,keyboardHint,versionNote,refresh,reload);
+  const replaces=node('p','If you send a new question now, the answer to the last one won’t appear here.');replaces.className='cw-chat-replaces';replaces.hidden=true;
+  composer.append(form,upgrade,risk,endAnswer,askNew,replaces);
   content.append(header,conversation,composer);
 
-  let disposed=false,busy=false,ticket=0,sessionLink,upgradeRequired=false,mustReload=false;
+  let disposed=false,busy=false,launching=false,ticket=0,sessionLink,upgradeRequired=false,mustReload=false;
   function considerBuild(value){
     // A known difference is sticky for this page even while the service rolls
     // back or alternates builds. Missing/invalid/legacy IDs are not evidence.
@@ -280,12 +289,13 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
   let verified=true,current=initial,lockId=storedId||(initial.state==='pending'||initial.state==='unknown'?initial.receipt:null);
   let confirmedPrior=null,mayConfirm=false,capReached=initial.canSubmit===false;
   const usedIds=new Set([initial.receipt,storedId].filter(Boolean));
-  let sentFor=null,draftClock=null,sentClock=null,recoverDraft=false,clockDraft=false;
+  let sentFor=null;
   let refreshAt='info',manualCheckNeeded=false,wasHidden=Boolean(doc.hidden);
-  // Small-screen Return stays a newline even when a hardware keyboard or mouse
-  // changes the input modality. Any coarse pointer is also conservative.
-  const phoneMedia=doc.defaultView?.matchMedia?.('(max-width: 700px), (any-pointer: coarse)');
-  const phoneReturn=()=>phoneMedia?.matches===true;
+  // Enter sends wherever a mouse or trackpad exists, whatever the window's
+  // width. On touch alone, Return adds a line and the keyboard never pops up.
+  const fineMedia=doc.defaultView?.matchMedia?.('(any-pointer: fine)');
+  const phoneReturn=()=>fineMedia?.matches===false;
+  let thread=[],unsentLine=null,lastUrl=null,clearedReceipt=null,fresh=false,askedAt=null,slowTimer=null;
   let answerAck=null,pollTimer=null,pollReceipt=null,pollWaited=0,polling=false,followUps=0;
   let spokenFor=null,spokenTimer=null;
   const answerKey=()=>current?.receipt&&['waiting','answered'].includes(current.answer?.state)?current.receipt+':'+current.answer.state:null;
@@ -311,6 +321,7 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
   const answerMark=()=>current?.answer?.state==='answered'?current.receipt+':'+current.answer.answeredAt:null;
   function revealAnswer(){
     const view=conversation.clientHeight,box=el=>el.getBoundingClientRect?.();
+    if(answerPanel.hidden){revealLatest();return;}
     const outer=box(conversation),reply=box(answerPanel),asked=previous.hidden?null:box(previous);
     if(!outer||!reply||!view){revealLatest();return;}
     const at=rect=>rect.top-outer.top+conversation.scrollTop;
@@ -321,14 +332,90 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     if(spokenFor===key)return;
     spokenFor=key;hush();answerSpoken.textContent=text;spokenTimer=setTimeout(hush,spokenMs);
   }
+  // --- The thread. Finished messages move into history as plain copies; the
+  // current question and answer keep their own two bubbles below it.
+  const entryFor=receipt=>receipt?thread.find(item=>item.receipt===receipt):undefined;
+  function addLine(text){
+    const el=node('p',text);el.className='cw-chat-line';el.setAttribute('data-thread-line','');
+    history.append(el);thread.push({el});return el;
+  }
+  function trimThread(){
+    while(thread.filter(item=>item.receipt).length>=threadLimit-1||thread[0]&&!thread[0].receipt&&thread.length>threadLimit*2){
+      const dropped=thread.shift();dropped.el.remove();
+    }
+  }
+  function clearThread(){
+    for(const {el,texts=[]} of thread){for(const t of texts)t.textContent='';el.textContent='';}
+    thread=[];unsentLine=null;history.replaceChildren();
+  }
+  const replacedNote='You sent another question before the answer arrived.',lateNote='No answer arrived in time.';
+  function setNote(entry,text){put(entry.note,'textContent',text);put(entry.note,'hidden',!text);}
+  function fillAnswer(entry,text){
+    put(entry.answer,'textContent',text);put(entry.agent,'hidden',false);setNote(entry,'');
+  }
+  // Moves the current question and answer up. mark says what became of a
+  // question that has no answer here.
+  function archive(mark){
+    const asked=sentFor?sentText.textContent:'',reply=answerText.hidden?'':answerText.textContent;
+    if(!asked&&!reply)return;
+    trimThread();
+    const el=node('div'),user=node('section'),agent=node('section'),q=node('p',asked),a=node('p',reply);el.className='cw-chat-exchange';
+    user.className='cw-chat-message cw-chat-user';agent.className='cw-chat-message cw-chat-agent';user.hidden=!asked;agent.hidden=!reply;
+    user.setAttribute('aria-label','Your earlier question');agent.setAttribute('aria-label','Earlier Claude answer');
+    q.className=a.className='cw-chat-text';q.setAttribute('data-thread-question','');a.setAttribute('data-thread-answer','');
+    const note=node('p',reply?'':mark||sentNote.textContent||'No answer is shown here.');note.className='cw-chat-note';note.hidden=!note.textContent;
+    user.append(node('h3','You'),q,note);agent.append(node('h3','Claude'),a);
+    if(!asked){const line=node('p',answerSource.textContent);line.className='cw-chat-line';line.setAttribute('data-thread-line','');el.append(line);}
+    el.append(user,agent);
+    history.append(el);thread.push({el,receipt:sentFor??current?.receipt,answer:a,agent,note,texts:[q,a]});
+  }
+  const missed=()=>({waiting:replacedNote,expired:lateNote})[current?.answer?.state]??
+    (current?.state==='launched'&&!current.answer?'The answer is in Claude.':undefined);
+  // Working: a question of this page is on its way, or its answer is awaited.
+  const awaited=()=>verified&&!capReached&&!storageProblem&&!confirmedPrior&&(current?.state==='pending'&&current.receipt===lockId&&current.receipt===sentFor&&current.answer?.state==='waiting'||
+    current?.answer?.state==='waiting'&&!lockId&&current.state==='launched');
+  const working=()=>launching||awaited();
+  // The question's own time, or for one asked before this page, its deadline's.
+  function waitLeft(){
+    const from=sentFor===current?.receipt&&askedAt!==null?askedAt:(current?.answer?.expiresAt??Date.now())-answerWindowMs;
+    return slowAnswerMs-(Date.now()-from);
+  }
+  function watchSlow(){
+    const left=!launching&&awaited()&&current.answer&&answerAck===null&&!doc.hidden?waitLeft():0;
+    if(left>0){if(slowTimer===null)slowTimer=setTimeout(()=>{slowTimer=null;if(allowed())sync();},left);}
+    else if(slowTimer!==null){clearTimeout(slowTimer);slowTimer=null;}
+  }
+  function renderNote(){
+    const text=!sentFor||launching?'':
+      !verified&&sentFor===lockId||sentFor===lockId&&(current?.receipt!==sentFor||current.state==='unknown')?'Not confirmed. It may have arrived in Claude.':
+      current?.receipt===sentFor&&current.state==='rejected'?'Claude did not accept this question.':'';
+    put(sentNote,'textContent',text);put(sentNote,'hidden',!text);
+  }
   function cancelPoll(){if(pollTimer!==null)clearTimeout(pollTimer);pollTimer=null;}
   function renderAnswer({matched=true}={}){
     const answer=current?.answer;
-    const hasConversation=Boolean(current?.receipt||lockId||sentFor);
-    put(empty,'hidden',hasConversation);put(answerPanel,'hidden',!hasConversation);
+    const hidden=current?.receipt&&current.receipt===clearedReceipt&&(!lockId||confirmedPrior===lockId)&&!sentFor;
+    const hasConversation=Boolean(!hidden&&(current?.receipt||lockId||sentFor));
+    put(empty,'hidden',hasConversation||thread.length>0);
+    if(hidden){hideAnswer();put(answerStatus,'textContent','');put(answerPanel,'hidden',true);return;}
+    // A question already moved up takes its answer there.
+    const earlier=matched&&sentFor!==current?.receipt?entryFor(current?.receipt):undefined;
+    if(matched&&(answer?.state==='waiting'||current?.state==='pending'&&!answer)){
+      // Do not render a waiting message as if Claude had replied. Preserve the
+      // polling and status controls; the persistent live region stays outside
+      // the hidden bubble so the actual answer can be announced when it arrives.
+      hideAnswer();put(answerStatus,'textContent','');put(answerPanel,'hidden',true);
+      const key=current.receipt+':quiet';if(spokenFor!==key){spokenFor=key;hush();}
+      return;
+    }
+    if(earlier&&answer?.state==='expired'){
+      hideAnswer();put(answerStatus,'textContent','');put(answerPanel,'hidden',true);if(earlier.agent.hidden)setNote(earlier,lateNote);return;
+    }
+    put(answerPanel,'hidden',!hasConversation||Boolean(earlier)&&answer?.state==='answered');
     if(matched&&answer?.state==='answered'){
-      put(answerStatus,'textContent','Claude answered.');put(answerText,'textContent',answer.text);put(answerText,'hidden',false);
-      put(answerSource,'hidden',sentFor===current.receipt);put(answerPanel,'tabIndex',0);
+      put(answerStatus,'textContent','');
+      if(earlier){hideAnswer();fillAnswer(earlier,answer.text);}else{put(answerText,'textContent',answer.text);put(answerText,'hidden',false);
+      put(answerSource,'hidden',sentFor===current.receipt);put(answerPanel,'tabIndex',0);}
       const chars=[...answer.text];
       speakOnce(current.receipt+':'+answer.answeredAt,chars.length<=spokenLimit?'Claude answered: '+answer.text:
         'Claude answered. It begins: '+chars.slice(0,spokenLimit).join('')+'… The full answer is in the Claude answer region.');
@@ -338,16 +425,17 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     const text=!matched?'The answer to this question is not confirmed. Check launch status.':
       !answer?'Answers stay in Claude.':
       answer.state==='none'?'No answer is available in CrewWard.':
-      answer.state==='expired'?'Answer delivery to CrewWard has ended. The 30-minute window may have expired or reply settings may have changed. The Claude session may still hold an answer.':
-      'Waiting for Claude’s answer. It can arrive in CrewWard within 30 minutes of the question.';
-    put(answerStatus,'textContent',text);speakOnce(current?.receipt+':'+text,text);
+      answer.state==='expired'?'No answer can arrive here any more. It took longer than 30 minutes, or CrewWard was updated. Claude may still have it: choose Open in Claude.':
+      '';
+    put(answerStatus,'textContent',text);if(!hasConversation)return;
+    speakOnce(current?.receipt+':'+text,text);
   }
   // What a background read is for: an awaited answer, or a launch from this
   // page whose reply never arrived.
   const awaiting=()=>verified&&current?.answer?.state==='waiting'&&Boolean(current.receipt)&&!confirmedPrior;
   const following=()=>followUps>0&&!verified&&Boolean(sentFor)&&sentFor===lockId;
   function requireManualCheck(message){
-    manualCheckNeeded=true;put(answerStatus,'textContent',message);compactHeader();
+    manualCheckNeeded=true;put(answerStatus,'textContent',message);put(answerPanel,'hidden',false);compactHeader();
   }
   function schedulePoll({now=false}={}){
     cancelPoll();
@@ -374,54 +462,46 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     },delay);
     return true;
   }
-  const nowMono=()=>{try{return doc.defaultView?.performance?.now?.()??Date.now();}catch{return Date.now();}};
-  function stopClock(clock){if(clock)clearTimeout(clock.timer);}
-  function makeClock(clear){
-    const started=Date.now(),mono=nowMono();
-    return {started,mono,timer:setTimeout(clear,privacyLifetimeMs)};
-  }
-  function elapsed(clock){
-    if(!clock)return false;
-    return Date.now()-clock.started>=privacyLifetimeMs||nowMono()-clock.mono>=privacyLifetimeMs;
-  }
   function clearDraft(){
-    stopClock(draftClock);draftClock=null;recoverDraft=clockDraft=false;input.value='';count.textContent='0 of 1000 characters used';inputError.textContent='';
+    forgetUnsent();input.value='';count.textContent='0 of 1000 characters used';inputError.textContent='';
   }
   function clearSent(){
-    stopClock(sentClock);sentClock=null;sentText.textContent='';sentFor=null;previous.hidden=true;
+    sentText.textContent='';sentFor=null;previous.hidden=true;
   }
-  // A refusal may have said that the unsent text is still in the box. Once it
-  // is gone, by time or by the owner, that sentence must not stay.
-  function dropKeptNote(replacement){
-    if(status.textContent.endsWith(keptNote))status.textContent=status.textContent.slice(0,-keptNote.length)+replacement;
+  // A refusal says that the unsent text is back in the box. Once the owner
+  // has sent or removed it, that must not stay.
+  function forgetUnsent(){
+    if(unsentLine){put(unsentLine,'textContent','A question here was not sent.');unsentLine=null;}
+    if(status.textContent.endsWith(keptNote))status.textContent=status.textContent.slice(0,-keptNote.length);
   }
-  function expireDraft(){if(disposed)return;clearDraft();dropKeptNote(' Your unsent text was cleared for privacy.');sync();}
-  function expireSent(){
-    if(disposed)return;stopClock(sentClock);sentClock=null;
-    if(sentFor)sentText.textContent='Question text cleared for privacy.';
-  }
-  function purgeElapsed(){if(elapsed(draftClock))expireDraft();if(elapsed(sentClock))expireSent();}
   const onVisibility=()=>{
     const hidden=Boolean(doc.hidden),changed=hidden!==wasHidden;wasHidden=hidden;
     if(hidden){cancelPoll();return;}
-    purgeElapsed();if(changed)schedulePoll({now:true});
+    if(changed){watchSlow();schedulePoll({now:true});}
   };
   function retire(){
-    if(disposed)return;disposed=true;ticket++;cancelPoll();clearAnswer();answerStatus.textContent='';answerAck=null;client.end?.();
-    stopClock(draftClock);stopClock(sentClock);draftClock=sentClock=null;
+    if(disposed)return;disposed=true;ticket++;cancelPoll();clearAnswer();clearThread();clearTimeout(slowTimer);slowTimer=null;answerStatus.textContent='';answerAck=null;client.end?.();
     lockId=confirmedPrior=sentFor=storedId=null;current=null;usedIds.clear();
     input.value='';sentText.textContent='';count.textContent='';inputError.textContent='';
-    send.disabled=refresh.disabled=confirm.disabled=input.disabled=true;
+    send.disabled=refresh.disabled=confirm.disabled=input.disabled=newChat.disabled=true;
     form.removeEventListener('submit',submit);input.removeEventListener('input',update);input.removeEventListener('keydown',onKey);reload.removeEventListener('click',reloadWorkspace);
     selectDraft.removeEventListener('click',selectUnsentDraft);discardDraft.removeEventListener('click',clearUnsentDraft);
     refresh.removeEventListener('click',check);confirm.removeEventListener('click',acknowledge);confirmEndAnswer.removeEventListener('click',acknowledgeAnswerEnd);
-    doc.removeEventListener?.('visibilitychange',onVisibility);phoneMedia?.removeEventListener?.('change',syncKeyboard);
+    newChat.removeEventListener('click',askNewChat);confirmNew.removeEventListener('click',startNewChat);keepChat.removeEventListener('click',keepThisChat);send.removeEventListener('mousedown',keepFocus);
+    doc.removeEventListener?.('visibilitychange',onVisibility);fineMedia?.removeEventListener?.('change',syncKeyboard);
     clearLink();status.textContent='';content.replaceChildren();content.hidden=true;
   }
-  function allowed(){if(disposed)return false;if(!active()){retire();return false;}purgeElapsed();return true;}
+  function allowed(){if(disposed)return false;if(!active()){retire();return false;}return true;}
   function focusVisible(el){
     if(content.isConnected!==false&&!content.closest?.('[hidden]'))el.focus?.({preventScroll:true});
   }
+  // With a mouse the cursor belongs in the box; on touch that would pop up
+  // the keyboard, so there it only stays where it already was.
+  function focusBox(){
+    if(phoneReturn()||form.hidden||input.disabled)return false;
+    focusVisible(input);return true;
+  }
+  function keepFocus(event){event.preventDefault();}
   function clearLink(){
     if(sessionLink){if(sessionLink.removeAttribute)sessionLink.removeAttribute('href');else sessionLink.href='';sessionLink.textContent='';sessionLink=undefined;}
     destination.replaceChildren();destination.hidden=true;
@@ -437,28 +517,33 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     return verified&&!capReached&&!storageProblem&&!busy&&(!lockId&&(current?.state==='ready'||terminalStates.has(current?.state))||
       lockId&&confirmedPrior===lockId&&mayConfirm);
   }
+  const heldDraft=()=>!upgradeRequired&&!busy&&!canCompose()&&!working()&&Boolean(input.value);
   function sync(){
-    const show=Boolean(canCompose()&&!mustReload);
-    // A restored, definitely-unsent draft can still be selected and copied
-    // while status or a required upgrade blocks sending. No new storage.
-    const showDraft=show||Boolean(input.value&&(upgradeRequired||clockDraft)&&!busy);
-    const heldByClock=!upgradeRequired&&clockDraft&&!show&&!busy&&Boolean(input.value);
-    put(form,'hidden',!showDraft);put(input,'disabled',!showDraft);put(input,'readOnly',!show);
-    const key=answerKey(),needsEnd=mustEnd();
-    put(endAnswer,'hidden',!show||!needsEnd||!input.value);put(confirmEndAnswer,'disabled',endAnswer.hidden);
-    put(endAnswerNotice,'textContent',current?.answer?.state==='waiting'?'Sending a new question ends the previous question’s chance to receive an answer here.':'Sending a new question deletes the previous answer from CrewWard.');
-    put(replaces,'hidden',!show||needsEnd||current?.answer?.state!=='answered');
-    compactHeader();
+    const show=Boolean(canCompose()&&!mustReload),active=working();
+    // Unsent text stays in view, and can be copied or cleared, while something
+    // blocks sending. No new storage.
+    // The box stays while Claude works, and during a plain status check.
+    const typing=show||active&&!mustReload||busy&&!launching&&!form.hidden&&!mustReload&&!lockId;
+    const showDraft=typing||Boolean(input.value),held=heldDraft();
+    put(form,'hidden',!showDraft);put(input,'disabled',!showDraft);put(input,'readOnly',!typing);
+    const needsEnd=mustEnd(),waits=current?.answer?.state==='waiting';
+    put(endAnswer,'hidden',!show||!needsEnd||(waits?waitLeft()>0:!input.value));put(confirmEndAnswer,'disabled',endAnswer.hidden);
+    put(endAnswerNotice,'textContent',waits?'No answer yet. You can keep waiting or send another question.':'Sending a new question deletes the previous answer from CrewWard.');
+    put(replaces,'hidden',!show||needsEnd||!waits);watchSlow();
+    renderNote();compactHeader();
+    const hasThread=thread.length>0||!previous.hidden||!answerPanel.hidden;
+    put(newChat,'hidden',!hasThread||!show||needsEnd);put(newChat,'disabled',newChat.hidden);
+    if(newChat.hidden||newChat.disabled)put(askNew,'hidden',true);
     put(send,'disabled',!show||!validQuestionText(input.value)||needsEnd);put(count,'hidden',input.value.length<800);
-    put(blockedComposer,'hidden',show);put(keyboardHint,'hidden',!show);put(reload,'disabled',busy||Boolean(input.value));
-    put(upgrade,'hidden',!upgradeRequired&&!heldByClock);
-    if(heldByClock){
+    put(reload,'disabled',busy||Boolean(input.value));
+    put(upgrade,'hidden',!upgradeRequired&&!held);
+    if(held){
       put(upgradeNote,'textContent','Your text was not sent. You can copy or clear it here.');
       put(selectDraft,'hidden',false);put(discardDraft,'hidden',false);put(selectDraft,'disabled',false);put(discardDraft,'disabled',false);
     }
     if(upgradeRequired){
       put(upgradeNote,'textContent',busy?'CrewWard has changed. Wait for this request before reloading.':input.value?
-        'CrewWard has changed. Copy or clear your unsent draft to reload. It stays here for at most five minutes. CrewWard does not save it.':
+        'CrewWard has changed. Copy or clear your unsent draft to reload. CrewWard does not save it.':
         (mustReload?'Reload to use the current version of this page.':'CrewWard has changed. Reload this tab when convenient.')+
           (lockId?' Your earlier question may have arrived; don’t send it again.'+(storedId===lockId&&!storageProblem?' This tab still remembers it after the reload.':''):''));
       put(selectDraft,'hidden',!input.value);put(discardDraft,'hidden',!input.value);
@@ -471,15 +556,16 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
   // A settled question needs one compact row. Anything uncertain keeps its
   // full status sentence and the status button in view.
   function syncKeyboard(){
-    const phone=phoneReturn(),hint=phone?'Return adds a line · use Send to start a new conversation.':'Enter sends · Shift+Enter adds a line.';
+    const phone=phoneReturn(),hint=phone?'Return adds a line. Use Send to ask Claude.':'Enter sends. Shift+Enter adds a line.';
     if(input.enterKeyHint!==(phone?'enter':'send'))input.setAttribute('enterkeyhint',phone?'enter':'send');
     put(keyboardHint,'textContent',hint);
   }
   function compactHeader(){
-    const settled=verified&&!lockId&&!capReached&&!storageProblem;
-    const word=!settled?'':current?.state==='ready'?'Ready':current?.state!=='launched'?'':
-      {waiting:'Waiting',answered:'Answered',expired:'Ended'}[current.answer?.state]??'';
-    put(short,'textContent',word);put(short,'hidden',!word);put(status,'className',word?'cw-chat-quiet':'');
+    const active=working(),settled=active||verified&&!lockId&&!capReached&&!storageProblem;
+    const word=active?'Working…':'';
+    const quiet=active||settled&&(current?.state==='ready'||current?.state==='launched'&&Boolean(current.answer)&&current.answer.state!=='none');
+    put(short,'textContent',word);put(short,'hidden',!word);put(short,'className',active?'cw-chat-short cw-chat-working':'cw-chat-short');put(status,'className',quiet?'cw-chat-quiet':'');
+    put(refresh,'textContent',settled&&!manualCheckNeeded?'Check again':'Check launch status');
     const place=settled&&!manualCheckNeeded?'info':'title';
     if(place!==refreshAt){refreshAt=place;if(place==='info')info.append(refresh);else titleRow.append(refresh);}
   }
@@ -488,15 +574,16 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     count.textContent=input.value.length+' of '+questionLimit+' characters used';
     inputError.textContent=input.value.length>questionLimit?'This question is too long. Shorten it to 1000 characters or fewer; nothing has been sent.':
       input.value&&!validQuestionText(input.value)?'Enter a nonblank plain-text question. Line breaks are allowed; other control characters are not.':'';
-    if(input.value&&!draftClock)draftClock=makeClock(expireDraft);else if(!input.value){stopClock(draftClock);draftClock=null;}
+    if(!input.value)forgetUnsent();
     sync();
   }
   function revokeConfirmation(){
-    if(confirmedPrior&&!recoverDraft&&!upgradeRequired)clearDraft();
     confirmedPrior=null;mayConfirm=false;
   }
   function unknown(message){
-    verified=false;manualCheckNeeded=true;revokeConfirmation();clearLink();clearAnswer();cancelPoll();answerAck=null;answerStatus.textContent='Answer status could not be verified. Check launch status.';
+    verified=false;manualCheckNeeded=true;revokeConfirmation();clearLink();hush();cancelPoll();answerAck=null;
+    // An answer already shown stays; the status line says what went wrong.
+    if(answerText.hidden){put(answerStatus,'textContent',sentFor&&sentFor===lockId?'':'Answer status could not be verified. Check launch status.');put(answerPanel,'hidden',!answerStatus.textContent);}
     status.textContent=capReached?'Test limit reached for now. Check launch status after older settled requests expire.':
       message??'Launch could not be confirmed. Check launch status before preparing another question.';
     sync();
@@ -515,15 +602,21 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
       status.textContent=mayConfirm?'Launch could not be confirmed. You may prepare a new question only after acknowledging the earlier question may have arrived.':'Launch could not be confirmed. Check launch status before preparing another question.';
     }else{
       lockId=null;
-      if(next.state==='launched'){status.textContent=next.answer?'Claude has started.':'Claude has started. The answer is in Claude.';showLink(next.sessionUrl);}
+      if(next.state==='launched'){status.textContent=!next.answer?'Claude has started. The answer is in Claude.':next.answer.state==='waiting'?'Claude is working.':'';showLink(next.sessionUrl);}
       else if(next.state==='rejected')status.textContent='Claude did not accept the question. You can type a new question.';
-      else{status.textContent='The earlier launch receipt expired. You can type a new question.';if(!recoverDraft&&!upgradeRequired)clearDraft();clearSent();}
+      else{status.textContent='The earlier launch receipt expired. You can type a new question.';archive('No answer is available any more.');clearSent();clearAnswer();}
     }
     // Status from a different tab has no question text in this page.
-    if(next.receipt&&sentFor&&next.receipt!==sentFor)clearSent();
+    if(next.receipt&&sentFor&&next.receipt!==sentFor){archive();clearSent();clearAnswer();}
+    // The new chat exists once its first question is known to have reached Claude.
+    if(sentFor===next.receipt&&(next.state==='launched'||next.answer?.state==='answered'))fresh=false;
+    if(next.state==='launched'){
+      if(lastUrl&&next.sessionUrl!==lastUrl&&thread.some(item=>item.receipt))addLine('New Claude conversation. Claude doesn’t remember what’s above.');
+      lastUrl=next.sessionUrl;
+    }
     renderAnswer();sync();schedulePoll();
     if(follow){const mark=answerMark();if(!mark)revealLatest();else if(mark!==oldMark)revealAnswer();}
-    if(fromLaunch){if(next.state==='rejected'&&canCompose())focusVisible(input);else focusVisible(status);}
+    if(fromLaunch&&!working()&&next.answer?.state!=='answered'){if(next.state==='rejected'&&canCompose())focusVisible(input);else if(lockId)focusVisible(status);}
   }
   function applyRead(next,{manual=true}={}){
     if(!next||next.available!==true){unknown('Test A availability could not be verified. Check launch status again.');return;}
@@ -557,7 +650,7 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
       return;
     }
     if(!next){
-      if(schedulePoll())put(answerStatus,'textContent','Could not check for the answer just now. Trying again shortly.');
+      if(schedulePoll()){put(answerStatus,'textContent','Could not check for the answer just now. Trying again shortly.');put(answerPanel,'hidden',false);}
       else requireManualCheck('Answer status could not be verified. Check launch status.');
       return;
     }
@@ -565,7 +658,7 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     if(sameLaunch(current,next)){
       manualCheckNeeded=false;
       const changed=!sameAnswer(current.answer,next.answer),follow=changed&&followsEnd(),oldMark=answerMark();
-      if(changed){const oldKey=answerKey();current=next;if(oldKey!==answerKey())answerAck=null;}
+      if(changed){const oldKey=answerKey();current=next;if(oldKey!==answerKey())answerAck=null;if(next.answer?.state!=='waiting'&&status.textContent==='Claude is working.')status.textContent='';}
       renderAnswer({matched:!lockId||next.receipt===lockId});sync();schedulePoll();
       if(follow){const mark=answerMark();if(!mark)revealLatest();else if(mark!==oldMark)revealAnswer();}
       // An answer above the field must not push it away from someone typing.
@@ -587,7 +680,8 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
   }
   function acknowledge(){
     if(!allowed()||busy||capReached||storageProblem||!lockId||!mayConfirm||confirmedPrior)return;
-    confirmedPrior=lockId;cancelPoll();ticket++;polling=false;if(!recoverDraft)clearDraft();clearSent();
+    archive('Not confirmed. It may have arrived in Claude.');
+    confirmedPrior=lockId;cancelPoll();ticket++;polling=false;clearSent();clearAnswer();put(answerPanel,'hidden',true);
     status.textContent='You acknowledged the earlier question may have arrived. Type a new question, then choose Send.';
     sync();focusVisible(input);
   }
@@ -599,50 +693,48 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     const restored=earlier.storedId?marker.set(earlier.storedId,expected):marker.clear(expected);
     if(restored)storedId=earlier.storedId;else storageProblem=true;
     lockId=earlier.lockId;current=earlier.current;verified=false;manualCheckNeeded=true;
-    revokeConfirmation();clearDraft();clearSent();clearLink();clearAnswer();cancelPoll();answerAck=null;answerStatus.textContent='Check launch status to see the latest answer.';
-    restoreDraft(earlier,payload);clockDraft=recoverDraft;
+    revokeConfirmation();clearSent();clearLink();clearAnswer();cancelPoll();answerAck=null;answerStatus.textContent='Check launch status to see the latest answer.';put(answerPanel,'hidden',Boolean(entryFor(current?.receipt)));
+    restoreDraft(earlier,payload);
     status.textContent=(lockId?
       'This new question was not sent. Check your phone’s date and time. The earlier question may have arrived; check launch status and acknowledge that risk again after correcting the time.':
-      'No question was sent. Check your phone’s date and time. Correct the time, then check launch status before you send.')+(recoverDraft?keptNote:'');
+      'No question was sent. Check your phone’s date and time. Correct the time, then check launch status before you send.')+keptNote;
     sync();focusVisible(status);
   }
   function restoreDraft(earlier,payload){
-    // Restore exactly the unsent text without extending its privacy deadline.
-    const clock=earlier.draftClock;
-    if(clock){
-      const remaining=privacyLifetimeMs-Math.max(0,Date.now()-clock.started,nowMono()-clock.mono);
-      if(remaining>0){input.value=payload.text;count.textContent=input.value.length+' of '+questionLimit+' characters used';
-        recoverDraft=true;draftClock={started:clock.started,mono:clock.mono,timer:setTimeout(expireDraft,remaining)};}
-    }
+    // Exactly the unsent text; anything typed meanwhile stays, after it.
+    input.value=payload.text+(input.value?'\n'+input.value:'');
+    count.textContent=input.value.length+' of '+questionLimit+' characters used';
+    // Nothing replaced the earlier question after all.
+    const before=entryFor(earlier.current?.receipt);
+    if(before?.note.textContent===replacedNote)setNote(before,'');
+    unsentLine=addLine('This question was not sent. Its text is back in the box.');
   }
   function definiteRefusal(earlier,payload,error){
     const expected=storedId;
     const restored=earlier.storedId?marker.set(earlier.storedId,expected):marker.clear(expected);
     if(restored)storedId=earlier.storedId;else storageProblem=true;
     lockId=earlier.lockId;current=earlier.current;verified=false;manualCheckNeeded=true;followUps=0;
-    revokeConfirmation();clearDraft();clearSent();clearLink();clearAnswer();cancelPoll();answerAck=null;
+    revokeConfirmation();clearSent();clearLink();clearAnswer();cancelPoll();answerAck=null;
     restoreDraft(earlier,payload);
     if(error==='launch-precondition-required'){upgradeRequired=true;mustReload=true;}
-    const kept=recoverDraft?keptNote:'';
     const earlierRisk=lockId?' Your earlier launch is still unconfirmed.':'';
     status.textContent=error==='launch-precondition-required'?
-      'This question was not sent. CrewWard needs an updated chat page. Check launch status and reload after saving or clearing any draft. Never resend an uncertain question.'+earlierRisk+kept:
-      'This question was not sent: the conversation changed. Check launch status.'+earlierRisk+kept;
-    answerStatus.textContent='Check launch status to see the latest answer.';
+      'This question was not sent. CrewWard needs an updated chat page. Check launch status and reload after saving or clearing any draft. Never resend an uncertain question.'+earlierRisk+keptNote:
+      'This question was not sent: the conversation changed. Check launch status.'+earlierRisk+keptNote;
+    answerStatus.textContent='Check launch status to see the latest answer.';put(answerPanel,'hidden',Boolean(entryFor(current?.receipt)));
     sync();focusVisible(status);
   }
   async function run(action,payload,earlier){
     // A poll never blocks the owner; anything the owner does supersedes it.
-    cancelPoll();polling=action==='poll';if(!polling){busy=true;sync();}const own=++ticket;
+    cancelPoll();polling=action==='poll';if(!polling){busy=true;launching=action==='launch';sync();}const own=++ticket;
     let result;
     try{result=await (action==='launch'?client.launch(payload):client.check());}catch{}
     if(!allowed()||own!==ticket)return;
-    busy=polling=false;
+    busy=launching=polling=false;
     if(result?.kind==='denied'||result?.kind==='access-redirect'){
       const uncertain=Boolean(lockId)||action==='launch';retire();onDenied?.({uncertain});return;
     }
     considerBuild(result?.state?.buildId??result?.buildId);
-    if(upgradeRequired&&input.value&&draftClock)recoverDraft=true;
     if(action==='launch'&&result?.kind==='clock-ahead'&&earlier&&result.requestId===payload.requestId&&
       result.requestId===lockId&&result.requestId===storedId){clockRejected(earlier,payload);return;}
     if(action==='launch'&&result?.kind==='definite-refusal'&&earlier&&result.requestId===payload.requestId&&
@@ -673,34 +765,44 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
     const text=input.value,ack=confirmedPrior;
     const observed={receipt:current?.receipt??null,answerState:current?.answer?.state??'none'};
     const acknowledgesAnswer=answerKey()&&answerAck===answerKey()?{receipt:observed.receipt,state:observed.answerState}:undefined;
-    const earlier={storedId,lockId,current,draftClock};
+    const earlier={storedId,lockId,current};
     // Persist before any network request. A same-tab reload cannot silently
     // forget an unresolved attempt, even if it never reached the server.
     if(!marker.set(id,storedId)){storageProblem=true;status.textContent='Could not preserve the request in this tab. No question was sent.';sync();focusVisible(status);return;}
-    storedId=id;usedIds.add(id);lockId=id;revokeConfirmation();clearDraft();clearSent();clearLink();
-    sentFor=id;sentText.textContent=text;previous.hidden=false;put(empty,'hidden',true);put(answerPanel,'hidden',false);sentClock=makeClock(expireSent);
-    current={state:'pending',receipt:id};answerAck=null;clearAnswer();answerStatus.textContent='Checking whether an answer will be available here.';
-    status.textContent='Starting a new Claude session…';
+    storedId=id;usedIds.add(id);lockId=id;revokeConfirmation();archive(missed());clearDraft();clearSent();clearLink();askedAt=Date.now();
+    sentFor=id;sentText.textContent=text;previous.hidden=false;put(empty,'hidden',true);put(answerPanel,'hidden',true);
+    current={state:'pending',receipt:id};answerAck=null;clearAnswer();put(answerStatus,'textContent','');
+    put(status,'textContent','Claude is working.');
     const payload={requestId:id,text,observed,...(ack?{acknowledgesUnknown:ack}:{}),
-      ...(acknowledgesAnswer?{acknowledgesAnswer}:{})};
-    const pending=run('launch',payload,earlier);revealLatest();focusVisible(status);return pending;
+      ...(acknowledgesAnswer?{acknowledgesAnswer}:{}),...(fresh?{newConversation:true}:{})};
+    const pending=run('launch',payload,earlier);revealLatest();focusBox();return pending;
   }
   function onKey(event){
     if(event.key!=='Enter'||phoneReturn()||event.shiftKey||event.altKey||event.ctrlKey||event.metaKey||event.isComposing||event.keyCode===229)return;
-    // Enter has exactly the same explicit new-conversation guard as the
-    // button. A blocked or invalid question is never submitted.
-    if(!allowed()||send.disabled||!canCompose()||!validQuestionText(input.value))return;
+    // Plain Enter only ever sends: never a stray line, never twice when held.
+    if(event.repeat||!allowed()||send.disabled||!canCompose()||!validQuestionText(input.value)){event.preventDefault();return;}
     return submit(event);
   }
+  function askNewChat(){
+    if(!allowed()||newChat.disabled||newChat.hidden)return;
+    put(askNew,'hidden',false);focusVisible(confirmNew);
+  }
+  function keepThisChat(){if(allowed()){put(askNew,'hidden',true);focusBox();}}
+  function startNewChat(){
+    if(!allowed()||askNew.hidden||!canCompose()||mustEnd())return;
+    clearThread();clearSent();clearAnswer();clearLink();fresh=true;lastUrl=null;clearedReceipt=current?.receipt??null;
+    put(askNew,'hidden',true);renderAnswer();put(status,'textContent','New chat. Ask Claude anything.');sync();
+    if(!focusBox())focusVisible(conversation);
+  }
   function selectUnsentDraft(){
-    if(!allowed()||busy||!(upgradeRequired||clockDraft)||!input.value)return;
+    if(!allowed()||busy||!(upgradeRequired||heldDraft())||!input.value)return;
     // Owner may choose platform Copy after selecting. Never access the
     // clipboard or transfer any draft automatically.
     focusVisible(input);input.select?.();
   }
   function clearUnsentDraft(){
-    if(!allowed()||busy||!(upgradeRequired||clockDraft)||!input.value)return;
-    clearDraft();dropKeptNote('');sync();focusVisible(upgradeRequired?reload:status);
+    if(!allowed()||busy||!(upgradeRequired||heldDraft())||!input.value)return;
+    clearDraft();sync();focusVisible(upgradeRequired?reload:status);
   }
   function reloadWorkspace(){
     // Never silently discard a draft or start a session on refresh.
@@ -714,10 +816,11 @@ export function mountTestAPanel(doc,client,initial,{canUseSession,onDenied,newRe
   input.addEventListener('input',update);input.addEventListener('keydown',onKey);form.addEventListener('submit',submit);reload.addEventListener('click',reloadWorkspace);
   selectDraft.addEventListener('click',selectUnsentDraft);discardDraft.addEventListener('click',clearUnsentDraft);
   refresh.addEventListener('click',check);confirm.addEventListener('click',acknowledge);confirmEndAnswer.addEventListener('click',acknowledgeAnswerEnd);
-  doc.addEventListener?.('visibilitychange',onVisibility);phoneMedia?.addEventListener?.('change',syncKeyboard);syncKeyboard();
+  newChat.addEventListener('click',askNewChat);confirmNew.addEventListener('click',startNewChat);keepChat.addEventListener('click',keepThisChat);send.addEventListener('mousedown',keepFocus);
+  doc.addEventListener?.('visibilitychange',onVisibility);fineMedia?.addEventListener?.('change',syncKeyboard);syncKeyboard();
   if(storedId&&initial.receipt!==storedId){
     status.textContent='An earlier question from this tab remains unconfirmed. Check launch status before preparing another question.';renderAnswer({matched:false});
     sync();
   }else applyKnown(initial);
-  return Object.freeze({id:feature,label:'Claude (Test A)',content,restore:retire});
+  return Object.freeze({id:feature,label:'Claude (Test A)',content,restore:retire,enter:()=>allowed()&&focusBox()});
 }

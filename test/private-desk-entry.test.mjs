@@ -629,6 +629,19 @@ test('multiple configured agents are individually selectable and duplicate descr
  btn('Second test agent').dispatch('click');assert.equal(pane('agent-two').children[0],b);assert.equal(pane('agent-one').hidden,true);
  close();
 });
+test('agent-chat layout keeps a real selection list when several agents are configured',()=>{
+ const root=new Node('section'),doc=new Node('document');doc.createElement=t=>new Node(t);
+ doc.defaultView=new Node('window');doc.defaultView.performance={now:()=>Date.now()};
+ const a=new Node('section'),b=new Node('section');a.nodeType=b.nodeType=1;
+ const close=mountPrivateDesk(root,doc,{agentChatLayout:true,agentPanels:[{id:'one',label:'First test agent',content:a},{id:'two',label:'Second test agent',content:b}]});
+ const btn=text=>walk(root).find(n=>n.tag==='button'&&n.textContent===text),pane=id=>find(root,'id','cw-desk-pane-'+id),shell=find(root,'className','cw-desk-shell');
+ const summary=find(root,'textContent','Talk to an agent');summary.dispatch('click');
+ assert.equal(shell['data-agent-chat'],'false');assert.equal(pane('overview').hidden,false);
+ btn('First test agent').dispatch('click');assert.equal(shell['data-agent-chat'],'true');assert.equal(pane('agent-one').hidden,false);assert.equal(pane('agent-two').hidden,true);
+ btn('Second test agent').dispatch('click');assert.equal(pane('agent-one').hidden,true);assert.equal(pane('agent-two').hidden,false);
+ btn('Work inbox').dispatch('click');assert.equal(shell['data-agent-chat'],'false');assert.equal(pane('work').hidden,false);
+ close();
+});
 test('Overview shows only cached Codex Manager enum and opens the existing pane',()=>{
  const root=new Node('section'),doc=new Node('document');doc.createElement=t=>new Node(t);
  doc.defaultView=new Node('window');doc.defaultView.performance={now:()=>Date.now()};

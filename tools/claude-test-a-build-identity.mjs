@@ -9,6 +9,7 @@ export const buildInputs=Object.freeze([
   "package-lock.json",
   "package.json",
   "server/claude-test-a-composition.mjs",
+  "server/claude-test-a-conversation.mjs",
   "server/claude-test-a-entry-core.mjs",
   "server/claude-test-a-entry.mjs",
   "server/claude-test-a-offline.mjs",

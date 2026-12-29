@@ -1,5 +1,5 @@
 // "Claude's answer inside CrewWard": the reply hostname's only surface, one
-// stateless MCP endpoint with one tool. Two locks: who is calling (mode "access":
+// stateless MCP endpoint with two tools. Two locks: who is calling (mode "access":
 // the owner's own signed Cloudflare Access assertion; mode "key": a connector
 // key), then a one-time 256-bit code per question.
 // Nothing here logs, and no refusal says which check failed.
@@ -62,6 +62,13 @@ export function composeFiredText(code,question){
   if(!validCode(code)||typeof question!=="string")throw Error("private Test A unavailable");
   return "CREWWARD-REPLY v1\nCODE: "+code+"\nQUESTION: "+JSON.stringify(question);
 }
+// The same three lines for a follow-up, then what to do with it.
+export function composeNextText(code,question){
+  return composeFiredText(code,question).replace("CREWWARD-REPLY v1","CREWWARD-NEXT v1")+
+    "\nThis is the owner's next message in this conversation. Answer it with send_answer, using this code. Then call next_question with this code.";
+}
+export const NO_QUESTION="No question yet. Call next_question again now with the same code. Don't write anything in between.";
+export const CONVERSATION_ENDED="The conversation has ended. Stop here.";
 export function validAnswer(x){
   if(typeof x!=="string"||x.length>ANSWER_MAX*2||!x.trim()||!x.isWellFormed()||
     /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/.test(x))return false;
@@ -79,12 +86,18 @@ export function createFailureLimit({limit=FAILURE_LIMIT,windowMs=FAILURE_WINDOW_
   }});
 }
 const TOOL=Object.freeze({name:"send_answer",title:"Send the answer to CrewWard",
-  description:"Send the plain-text answer to the owner's CrewWard question. Call once, with the code from the CODE line of this run's message.",
+  description:"Send the plain-text answer to the owner's CrewWard question. Call once per question, with the code from that question's CODE line.",
   inputSchema:{type:"object",properties:{
     code:{type:"string",description:"The one-time code from the CODE line."},
     answer:{type:"string",minLength:1,maxLength:ANSWER_MAX,description:"The answer as plain text, 1 to 8,000 characters."}
   },required:["code","answer"],additionalProperties:false},
   annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:false}});
+const NEXT_TOOL=Object.freeze({name:"next_question",title:"Wait for the next CrewWard question",
+  description:"After send_answer, wait for the owner's next question in this conversation. Use the code of the question you just answered. If there is no question yet, call it again.",
+  inputSchema:{type:"object",properties:{
+    code:{type:"string",description:"The code of the question you just answered."}
+  },required:["code"],additionalProperties:false},
+  annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}});
 const plain=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
 export function createReplyEndpoint({digestHex,encodeUtf8,decodeUtf8,makeResponse,now}){
   const keyFailures=createFailureLimit();
@@ -121,20 +134,33 @@ export function createReplyEndpoint({digestHex,encodeUtf8,decodeUtf8,makeRespons
       return decodeUtf8(bytes);
     }catch{return null;}finally{try{reader.releaseLock();}catch{}}
   }
-  async function callTool(id,params,submit,authorizedUntil){
-    if(!plain(params)||params.name!==TOOL.name)return fail(id,-32602,"Unknown tool");
+  async function callTool(id,params,{submit,next},authorizedUntil){
+    if(!plain(params)||![TOOL.name,NEXT_TOOL.name].includes(params.name))return fail(id,-32602,"Unknown tool");
     const a=params.arguments,keys=plain(a)?Object.keys(a):[];
+    if(params.name===NEXT_TOOL.name){
+      if(keys.length!==1||typeof a.code!=="string")return toolText(id,"Send exactly one field: code.",true);
+      if(authorizedUntil!==null&&authorizedUntil<=now())return empty(403);
+      const r=await next(await digestHex(encodeUtf8(a.code.slice(0,256))),authorizedUntil);
+      // The wait can outlast the sign-in. Then nothing is told but "call again":
+      // that call needs a fresh sign-in, and gets any question held back here.
+      if(authorizedUntil!==null&&authorizedUntil<=now())return toolText(id,NO_QUESTION,false);
+      if(r?.kind==="question")return toolText(id,composeNextText(r.code,r.text),false);
+      if(r?.kind==="none")return toolText(id,NO_QUESTION,false);
+      if(r?.kind==="ended")return toolText(id,CONVERSATION_ENDED,false);
+      if(r?.accepted!==false)return empty(503);
+      return r.limited===true?limited():toolText(id,"The code was not accepted.",true);
+    }
     if(keys.length!==2||!Object.hasOwn(a,"code")||!Object.hasOwn(a,"answer")||
       typeof a.code!=="string"||!validAnswer(a.answer))
       return toolText(id,"Send exactly two fields: code, and answer as plain text of 1 to 8,000 characters.",true);
     if(authorizedUntil!==null&&authorizedUntil<=now())return empty(403);
     // A misshapen code takes the same path and answer as a wrong one.
     const r=await submit(await digestHex(encodeUtf8(a.code.slice(0,256))),a.answer,authorizedUntil);
-    if(r?.accepted===true)return toolText(id,"Answer delivered.",false);
+    if(r?.accepted===true)return toolText(id,"Answer delivered. Now call next_question with the same code.",false);
     if(r?.accepted!==false)return empty(503);
     return r.limited===true?limited():toolText(id,"The answer was not accepted.",true);
   }
-  return async function handle(request,url,{mode,key,verify,submit}){
+  return async function handle(request,url,{mode,key,verify,submit,next}){
     try{
       if(url.pathname!==REPLY_PATH||url.search||url.hash||url.username||url.password)return empty(404);
       if(request.method!=="POST")return empty(405,{allow:"POST"});
@@ -167,11 +193,11 @@ export function createReplyEndpoint({digestHex,encodeUtf8,decodeUtf8,makeRespons
           const asked=m.params?.protocolVersion;
           if(typeof asked!=="string")return fail(m.id,-32602,"Invalid params");
           return send({id:m.id,result:{protocolVersion:PROTOCOL_VERSIONS.includes(asked)?asked:PROTOCOL_VERSIONS[0],
-            capabilities:{tools:{}},serverInfo:{name:"crewward-reply",version:"1.0.0"}}});
+            capabilities:{tools:{}},serverInfo:{name:"crewward-reply",version:"1.1.0"}}});
         }
         case "ping":return send({id:m.id,result:{}});
-        case "tools/list":return send({id:m.id,result:{tools:[TOOL]}});
-        case "tools/call":return await callTool(m.id,m.params,submit,authorizedUntil);
+        case "tools/list":return send({id:m.id,result:{tools:[TOOL,NEXT_TOOL]}});
+        case "tools/call":return await callTool(m.id,m.params,{submit,next},authorizedUntil);
         default:return fail(m.id,-32601,"Method not found");
       }
     }catch{return empty(503);}

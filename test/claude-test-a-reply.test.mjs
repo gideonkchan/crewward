@@ -143,6 +143,18 @@ test("an assertion that expires while the request is read cannot deliver an answ
     {mode:"access",verify:async()=>({verified:true,human:true,expiresAt:T+500}),submit:async()=>{sent++;return {accepted:true};}});
   assert.equal(r.status,403);assert.equal(sent,0);
 });
+test("a sign-in that ends during the wait gets neither the question nor its code",async()=>{
+  let t=T;const handle=createReplyEndpoint({digestHex:async b=>createHash("sha256").update(b).digest("hex"),encodeUtf8:x=>new TextEncoder().encode(x),
+    decodeUtf8:b=>new TextDecoder().decode(b),makeResponse:(b,i)=>new Response(b,i),now:()=>t});
+  for(const ends of [T+500,T+5000]){t=T;
+    const r=await handle(new Request(url,{method:"POST",headers:{"cf-access-jwt-assertion":"x","content-type":"application/json"},
+      body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"next_question",arguments:{code:CODE}}})}),url,
+      {mode:"access",verify:async()=>({verified:true,human:true,expiresAt:ends}),submit:async()=>{throw Error("unexpected");},
+        next:async()=>{t+=1000;return {kind:"question",code:CODE,text:"private question"};}});
+    const body=await r.text(),over=ends===T+500;assert.equal(r.status,200);assert.equal(body.includes("private question"),!over);
+    assert.equal(body.includes(CODE),!over);assert.equal(body.includes("Call next_question again now"),over);
+  }
+});
 test("one verifier, two audiences: each refuses the other's, even in a token that lists both",async()=>{
   const issuer="https://x.cloudflareaccess.com",one="main-app-audience-tag",two="reply-app-audience-tag";
   const check=(audience,refuseAudience,claims={})=>createAccessVerifier({issuer,audience,refuseAudience,ownerEmail:"owner@example.invalid",now:()=>T,

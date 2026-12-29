@@ -31,12 +31,25 @@ export class CrewWardTestAOwner extends BaseOwner{
   #localCtx;#localEnv;
   constructor(ctx,env){
     // Only the acceptance clock moves; alarms and clean-up stay on real time.
-    super(ctx,env,()=>Date.now()+Number(env.TEST_A_DO_TIME_OFFSET??env.TEST_A_SYNTHETIC_TIME_OFFSET??"0"));this.#localCtx=ctx;this.#localEnv=env;
+    super(ctx,env,()=>Date.now()+Number(env.TEST_A_DO_TIME_OFFSET??env.TEST_A_SYNTHETIC_TIME_OFFSET??"0"),
+      // Short waits; a test may name its own. Production has only its constants.
+      {holdMs:500,afterAnswerMs:300,afterHoldMs:300,handoverMs:300,...JSON.parse(env.TEST_A_TIMINGS??"{}")});this.#localCtx=ctx;this.#localEnv=env;
     // The real transaction runs; only its alarm fails, after being set.
     if(requireOnlyLocal(env)&&env.TEST_A_ALARM_FAILS==="true"){
       const real=ctx.storage.transaction.bind(ctx.storage);
       ctx.storage.transaction=fn=>real(txn=>fn({setAlarm:async t=>{await txn.setAlarm(t);throw Error("synthetic alarm failure "+JSON.stringify(ctx.storage.kv.get("crewward-test-a-answer-v1")));}}));
     }
+  }
+  async handover(...a){
+    const fails=requireOnlyLocal(this.#localEnv)?this.#localEnv.TEST_A_HANDOVER_FAILS:undefined;
+    if(fails==="before")throw Error("synthetic handover failure");
+    const r=await super.handover(...a);
+    if(fails==="after")throw Error("synthetic handover failure");
+    return r;
+  }
+  async inspectLocalStorage(){
+    if(!requireOnlyLocal(this.#localEnv))throw Error("not synthetic local fixture");
+    return JSON.stringify([...await this.#localCtx.storage.list()]);
   }
   async dropLocalAlarm(){
     if(!requireOnlyLocal(this.#localEnv))throw Error("not synthetic local fixture");
