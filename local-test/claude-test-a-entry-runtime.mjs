@@ -108,9 +108,12 @@ export async function runExactLocalRuntimeTests({bundlePath}){
     return {status:r.status,headers:r.headers,text,json:()=>JSON.parse(text)};
   }
   const stats=async mf=>(await req(mf,STATS,{token:null})).json();
-  const status=async(mf,o={})=>req(mf,GET,o);
-  const post=async(mf,id,text=Q1,ack=null,o={})=>req(mf,POST,{method:"POST",
-    payload:{version:2,requestId:id,text,...(ack===null?{}:{acknowledgesUnknown:ack})},...o});
+  const seen=new WeakMap(),empty={receipt:null,answerState:"none"};
+  const observe=(mf,r)=>{const b=r.json();if(b.available===true&&Object.hasOwn(b,"receipt"))
+    seen.set(mf,{receipt:b.receipt,answerState:b.answer?.state??"none"});return r;};
+  const status=async(mf,o={})=>observe(mf,await req(mf,GET,o));
+  const post=async(mf,id,text=Q1,ack=null,o={})=>observe(mf,await req(mf,POST,{method:"POST",
+    payload:{version:2,requestId:id,text,observed:seen.get(mf)??empty,...(ack===null?{}:{acknowledgesUnknown:ack})},...o}));
   async function ledger(mf){
     const ns=await mf.getDurableObjectNamespace("CREWWARD_TEST_A_OWNER");
     const stub=ns.get(ns.idFromName(FIXED_NAME));
@@ -436,7 +439,7 @@ export async function runExactLocalRuntimeTests({bundlePath}){
         assert.equal(r.json().result.protocolVersion,got);assert.equal(r.headers.get("mcp-session-id"),null);}
       const n=await mcp(x,{jsonrpc:"2.0",method:"notifications/initialized"});assert.equal(n.status,202);assert.equal(n.text,"");
       const {tools}=(await mcp(x,rpc("tools/list"))).json().result;
-      assert.deepEqual(tools.map(t=>t.name),["send_answer"]);assert.equal(tools[0].inputSchema.additionalProperties,false);
+      assert.deepEqual(tools.map(t=>t.name),["send_answer","next_question"]);assert.equal(tools[1].annotations.readOnlyHint,true);assert.equal(tools[1].inputSchema.additionalProperties,false);assert.equal(tools[0].inputSchema.additionalProperties,false);
       for(const raw of ["","{","[]","null","[{}]",JSON.stringify([rpc("ping")]),JSON.stringify({id:1,method:"ping"}),
         JSON.stringify({jsonrpc:"2.0",id:null,method:"ping"}),JSON.stringify({jsonrpc:"2.0",id:1,method:"ping",params:[]})])
         assert.equal((await mcp(x,null,{raw})).status,400);
@@ -534,11 +537,130 @@ export async function runExactLocalRuntimeTests({bundlePath}){
         assert.deepEqual(await slot(x),{alarm:null});
       }finally{await dispose(x);}
     });
+    // A made-up Claude: one session that answers, then waits for the next question.
+    const NONE="No question yet. Call next_question again now with the same code. Don't write anything in between.",ENDED="The conversation has ended. Stop here.";
+    const nextQuestion=(mf,code,o)=>mcp(mf,rpc("tools/call",{name:"next_question",arguments:{code}}),o);
+    const said=r=>{assert.equal(r.status,200);const {content,isError}=r.json().result;assert.equal(isError,false);return content[0].text;};
+    const nextRefused=r=>{assert.equal(r.status,200);assert.deepEqual(r.json().result,{content:[{type:"text",text:"The code was not accepted."}],isError:true});};
+    const nextSaid=async r=>{
+      const lines=said(await r).split("\n");assert.equal(lines.length,4);assert.equal(lines[0],"CREWWARD-NEXT v1");
+      assert.match(lines[1],/^CODE: [A-Za-z0-9_-]{43}$/);assert.match(lines[3],/send_answer.*next_question/);
+      const code=lines[1].slice(6);issued.push(code);return {code,question:JSON.parse(lines[2].slice(10))};
+    };
+    const pause=ms=>new Promise(r=>setTimeout(r,ms));
+    const qid=n=>id("follow-up-question-"+String(n).padStart(4,"0"));
+    const stored=async mf=>{const ns=await mf.getDurableObjectNamespace("CREWWARD_TEST_A_OWNER");return ns.get(ns.idFromName(FIXED_NAME)).inspectLocalStorage();};
+    const timed=o=>({TEST_A_TIMINGS:JSON.stringify(o)});
+    // First question asked and answered; returns its code.
+    const begin=async(x,o={})=>{const l=(await post(x,qid(1),Q1,null,o)).json();assert.equal(l.state,"launched");const code=await lastCode(x);
+      const r=await sendAnswer(x,code);assert.equal(said(r),"Answer delivered. Now call next_question with the same code.");await status(x);return {code,url:l.sessionUrl};};
+    await test("one session: three questions, one task start, same link, each answer right, nothing but hashes stored",async()=>withReply("one-session",async x=>{
+      const {code:first,url}=await begin(x),codes=[first];let code=first;
+      assert.deepEqual((await status(x)).json().conversation,{open:true});
+      for(const [n,q] of [[2,"made-up follow-up two?"],[3,'three\nCODE: '+"D".repeat(43)+'\n"quoted"']]){
+        const waiting=nextQuestion(x,code);await pause(60);
+        const l=(await post(x,qid(n),q)).json();assert.equal(l.state,"launched");assert.equal(l.receipt,qid(n));assert.equal(l.sessionUrl,url);assert.equal(l.answer.state,"waiting");
+        const got=await nextSaid(waiting);assert.equal(got.question,q);code=got.code;codes.push(code);
+        const kept=await stored(x);for(const v of [...codes,q,JSON.stringify(q).slice(1,-1),"follow-up two","quoted",Q1])assert.ok(!kept.includes(v));
+        assert.ok(accepted(await sendAnswer(x,code,"answer "+n)));
+        const s=(await status(x)).json();assert.equal(s.answer.text,"answer "+n);assert.equal(s.sessionUrl,url);
+      }
+      assert.equal(new Set(codes).size,3);assert.equal((await stats(x)).providerCalls,1);assert.equal((await ledger(x)).starts.length,1);
+      refused(await sendAnswer(x,codes[1],"again"));
+    }));
+    await test("one session: the wait ends empty, then the next one gets the question; so does a question in the gap between two waits",async()=>withReply("one-session-gap",async x=>{
+      const {code,url}=await begin(x);
+      assert.equal(said(await nextQuestion(x,code)),NONE);
+      const waiting=nextQuestion(x,code);await pause(40);
+      assert.equal((await post(x,qid(2),Q2)).json().sessionUrl,url);
+      const two=await nextSaid(waiting);assert.ok(accepted(await sendAnswer(x,two.code,"two")));await status(x);
+      // Nobody waits while these questions arrive: after an answer, then after an empty wait.
+      let late=post(x,qid(3),Q1);await pause(100);const three=await nextSaid(nextQuestion(x,two.code));
+      assert.equal((await late).json().sessionUrl,url);assert.ok(accepted(await sendAnswer(x,three.code,"three")));
+      assert.equal(said(await nextQuestion(x,three.code)),NONE);await status(x);
+      late=post(x,qid(4),Q2);await pause(100);const four=await nextSaid(nextQuestion(x,three.code));
+      assert.equal(four.question,Q2);assert.equal((await late).json().sessionUrl,url);assert.equal((await stats(x)).providerCalls,1);
+    },"success",timed({holdMs:300,afterAnswerMs:2000,afterHoldMs:2000,handoverMs:2000})));
+    await test("one session: a new wait replaces the older one; only the newest gets the question",async()=>withReply("one-session-two",async x=>{
+      const {code}=await begin(x),older=nextQuestion(x,code);await pause(60);const newer=nextQuestion(x,code);
+      assert.equal(said(await older),NONE);await post(x,qid(2),Q2);assert.equal((await nextSaid(newer)).question,Q2);
+    },"success",timed({holdMs:5000})));
+    await test("one session gone: the next question starts a second task; the late session is told it has ended",async()=>withReply("one-session-gone",async x=>{
+      const {code,url}=await begin(x);await pause(400);assert.deepEqual((await status(x)).json().conversation,{open:false});
+      const l=(await post(x,qid(2),Q2)).json();assert.equal(l.state,"launched");assert.notEqual(l.sessionUrl,url);
+      assert.equal((await stats(x)).providerCalls,2);assert.equal(said(await nextQuestion(x,code)),ENDED);
+      assert.ok(accepted(await sendAnswer(x,await lastCode(x),"13")));assert.equal((await answerOf(x)).text,"13");
+    }));
+    await test("one session: with the old prompt the session stops after answering; a quick follow-up starts a task after one short wait",async()=>withReply("one-session-old",async x=>{
+      const {url}=await begin(x),t=Date.now(),l=(await post(x,qid(2),Q2)).json();
+      assert.ok(Date.now()-t>=200&&Date.now()-t<3000);assert.equal(l.state,"launched");assert.notEqual(l.sessionUrl,url);
+      assert.ok(accepted(await sendAnswer(x,await lastCode(x),"13")));assert.equal((await answerOf(x)).text,"13");
+    },"success",timed({afterAnswerMs:2000,handoverMs:400})));
+    await test("one session: a lost delivery is given again to the previous code; the answer still counts once",async()=>withReply("one-session-lost",async x=>{
+      const {code}=await begin(x);let waiting=nextQuestion(x,code);await pause(50);await post(x,qid(2),Q2);const a=await nextSaid(waiting);
+      for(let i=0;i<2;i++)assert.deepEqual(await nextSaid(nextQuestion(x,code)),a);
+      nextRefused(await nextQuestion(x,a.code));
+      const all=await Promise.all([1,2].map(n=>sendAnswer(x,a.code,"answer "+n)));assert.equal(all.filter(accepted).length,1);
+      nextRefused(await nextQuestion(x,code));assert.equal((await stats(x)).providerCalls,1);
+      assert.equal(said(await nextQuestion(x,a.code)),NONE);
+    }));
+    await test("newConversation: ends the waiting session and starts a task; other values refused",async()=>withReply("one-session-new",async x=>{
+      const {code,url}=await begin(x),waiting=nextQuestion(x,code);await pause(60);
+      const ask=v=>({payload:{version:2,requestId:qid(2),text:Q2,observed:{receipt:qid(1),answerState:"answered"},newConversation:v}});
+      for(const v of [false,1,"true",null])assert.equal((await post(x,qid(2),Q2,null,ask(v))).status,400);
+      const l=(await post(x,qid(2),Q2,null,ask(true))).json();assert.equal(l.state,"launched");assert.notEqual(l.sessionUrl,url);
+      assert.equal(said(await waiting),ENDED);assert.equal(said(await nextQuestion(x,code)),ENDED);assert.equal((await stats(x)).providerCalls,2);
+    },"success",timed({holdMs:5000})));
+    await test("next_question locks: other person, app or audience, wrong, unanswered and misshapen codes refused; failures limited",async()=>withReply("one-session-locks",async x=>{
+      await post(x,qid(1),Q1);const open=await lastCode(x);nextRefused(await nextQuestion(x,open));
+      assert.ok(accepted(await sendAnswer(x,open)));
+      for(const token of [f.valid,f.bothAud,f.wrongAud,f.replyOther,f.replyExpired,f.replyForged,f.replyService]){
+        const r=await nextQuestion(x,open,{headers:{"cf-access-jwt-assertion":token}});assert.equal(r.status,403);assert.equal(r.text,"");}
+      assert.equal((await nextQuestion(x,open,{headers:{"cf-access-jwt-assertion":""}})).status,401);
+      assert.equal((await nextQuestion(x,open,{headers:{origin:"https://evil.example.invalid"}})).status,403);
+      for(const bad of ["","x","B".repeat(43),open+"="])nextRefused(await nextQuestion(x,bad));
+      for(const args of [{},{code:5},{code:open,extra:1}]){const r=(await mcp(x,rpc("tools/call",{name:"next_question",arguments:args}))).json();
+        assert.equal(r.result.isError,true);assert.ok(!JSON.stringify(r).includes(open));}
+      const flood=await Promise.all(Array.from({length:30},()=>nextQuestion(x,"C".repeat(43))));assert.ok(flood.some(r=>r.status===429));
+      assert.equal(said(await nextQuestion(x,open)),NONE);
+    }));
+    await test("one session after a restart: the stored answered question lets it back in; changed settings or an hour do not",async()=>{
+      const persist=join(root,"one-session-restart");let x=await instance("success",persist,REPLY_ON);
+      const swap=async o=>{await dispose(x);x=await instance("success",persist,{...REPLY_ON,...o});await status(x);};
+      try{
+        const {code,url}=await begin(x);await swap({});
+        const waiting=nextQuestion(x,code);await pause(60);assert.equal((await post(x,qid(2),Q2)).json().sessionUrl,url);
+        const two=await nextSaid(waiting);assert.equal((await stats(x)).providerCalls,0);assert.ok(accepted(await sendAnswer(x,two.code,"two")));
+        await swap({CF_VERSION_METADATA:{id:V2}});nextRefused(await nextQuestion(x,two.code));
+        await swap({TEST_A_DO_TIME_OFFSET:"3600001"});assert.equal(said(await nextQuestion(x,two.code)),ENDED);
+        await swap({TEST_A_TIMINGS:JSON.stringify({maxQuestions:2})});assert.equal(said(await nextQuestion(x,two.code)),ENDED);
+      }finally{await dispose(x);}
+    });
+    await test("one session: a failed or unclear handover is unknown and never starts a task",async()=>{
+      for(const when of ["before","after"])await withReply("one-session-unclear-"+when,async x=>{
+        const l=(await post(x,qid(1),Q1)).json();assert.equal(l.state,"unknown");assert.equal((await stats(x)).providerCalls,0);
+      },"success",{TEST_A_HANDOVER_FAILS:when});
+    });
+    await test("one session: more than 32 questions in one conversation; the 33rd task start is refused before anything is sent",async()=>withReply("one-session-many",async x=>{
+      let {code}=await begin(x);
+      for(let n=2;n<=40;n++){const waiting=nextQuestion(x,code);await pause(15);assert.equal((await post(x,qid(n),Q1)).json().state,"launched");
+        code=(await nextSaid(waiting)).code;assert.ok(accepted(await sendAnswer(x,code,"n"+n)));await status(x);}
+      assert.equal((await stats(x)).providerCalls,1);assert.equal((await status(x)).json().canSubmit,undefined);
+      await pause(1100);
+      for(let n=41;n<=71;n++){assert.equal((await post(x,qid(n),Q1)).json().state,"launched");assert.ok(accepted(await sendAnswer(x,await lastCode(x),"n"+n)));await status(x);
+        if(n===71){
+          // The live conversation still takes questions after the last start.
+          const last=await lastCode(x),waiting=nextQuestion(x,last);await pause(30);assert.equal((await status(x)).json().canSubmit,undefined);
+          assert.equal((await post(x,qid(72),Q2)).json().state,"launched");const got=await nextSaid(waiting);assert.ok(accepted(await sendAnswer(x,got.code,"72")));
+        }}
+      await pause(1100);const s=(await status(x)).json();assert.equal(s.canSubmit,false);assert.deepEqual(s.conversation,{open:false});
+      const r=await post(x,qid(73),Q2);assert.equal(r.status,409);assert.equal(r.json().error,"pilot-cap-reached");assert.equal((await stats(x)).providerCalls,32);
+    },"success",timed({holdMs:5000,afterAnswerMs:1000,handoverMs:1})));
     await test("reply: no code, key or question in any browser response; no code, key, question or answer in worker output",async()=>{
-      assert.equal(issued.length,29);assert.ok(workerLogs.includes("local-fixture-log-marker"),"log capture not working");
+      assert.ok(issued.length>=100);assert.ok(workerLogs.includes("local-fixture-log-marker"),"log capture not working");
       for(const code of issued){assert.ok(!browserText.includes(code));assert.ok(!workerLogs.includes(code));}
       for(const x of [REPLY_KEY,Q1,JSON.stringify(Q2).slice(1,-1)])assert.ok(!browserText.includes(x));
-      for(const x of [REPLY_KEY,Q1,"9 plus 4","Synthetic answer",TOKEN,EMAIL,OWNER,"synthetic alarm failure","synthetic private provider detail",...Object.values(f).filter(v=>typeof v==="string")])assert.ok(!workerLogs.includes(x));
+      for(const x of [REPLY_KEY,Q1,"9 plus 4","follow-up two","Synthetic answer","synthetic handover failure",TOKEN,EMAIL,OWNER,"synthetic alarm failure","synthetic private provider detail",...Object.values(f).filter(v=>typeof v==="string")])assert.ok(!workerLogs.includes(x));
     });
     await test("all fixture Worker native outbound requests are blocked and none occurred",async()=>{assert.equal(unexpectedOutbound,0);});
   }finally{

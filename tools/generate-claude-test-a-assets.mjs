@@ -138,7 +138,9 @@ const literal=value=>JSON.stringify(value).replace(/\u2028/gu,'\\u2028').replace
 // Current standalone entry graph is a single Vite module and stylesheet.
 // No arbitrary source or binary asset is admitted. If a future reviewed build
 // changes its output shape, fail closed; update the contract in review.
-export function generateStandaloneAssetModule(reader=createFixedDistReader()){
+export function generateStandaloneAssetModule(reader=createFixedDistReader(),buildId){
+  if(buildId!==undefined&&(typeof buildId!=='string'||!/^[a-f0-9]{64}(?![\s\S])/u.test(buildId)))fail('invalid build identity');
+  let identityFound=false;
   exactNames(reader.list(''),['assets','standalone'],'output root');
   exactNames(reader.list('standalone'),['index.html'],'standalone');
   const entry=reader.read(entryPath);
@@ -154,6 +156,7 @@ export function generateStandaloneAssetModule(reader=createFixedDistReader()){
   const manifest=[],entries=[];
   for(const {path,bytes} of collected.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0)){
     const text=decoded(bytes,path);
+    if(path.endsWith('.js')&&buildId!==undefined)identityFound=text.includes(buildId);
     total+=bytes.byteLength;if(total>maxTotalBytes)fail('asset bundle exceeds total byte cap');
     const mime=mimes[path.slice(path.lastIndexOf('.')+1)];
     if(!mime)fail('unexpected asset MIME');
@@ -166,7 +169,9 @@ export function generateStandaloneAssetModule(reader=createFixedDistReader()){
     manifest.push({path,mime,size:bytes.byteLength,sha256});
     entries.push('  {path:'+literal(path)+',bytes:new TextEncoder().encode('+literal(text)+')}');
   }
+  if(buildId!==undefined&&!identityFound)fail('compiled page build identity missing');
   return '// Generated from the verified standalone Vite build; do not edit.\n'+
+    (buildId===undefined?'':'export const buildId='+literal(buildId)+';\n')+
     'export const reviewedManifest=Object.freeze('+JSON.stringify(manifest,null,2)+'.map(Object.freeze));\n'+
     'export const entries=Object.freeze([\n'+entries.join(',\n')+'\n].map(Object.freeze));\n';
 }

@@ -31,7 +31,7 @@ const stateNames = {open:'Open tasks',blocked:'Waiting',done:'Done'};
 const failures = {'task-done':'Reopen completed work before changing it.','handoff-pending':'Resolve the handoff before changing this task.','stale-version':'This task changed. Reopen it before trying again.','invalid-task':'Check the required fields and try again.','not-found':'This task is no longer available.','recipient-mismatch':'Enter the named recipient exactly as shown.','invalid-evidence-url':'Enter an HTTPS evidence link without embedded credentials.','invalid-due-date':'Enter a valid due date.','not-completed':'Only a completed task can fill a missing completion link.','evidence-already-recorded':'A completion link is already recorded.'};
 const categories = [['overview','Overview'],['work','Work inbox'],['projects','Projects'],['meetings','Agents’ Meeting'],['connections','Connections'],['usage','Usage measurement']];
 // Agent content and authorization are supplied by the host.
-export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[],onEndSession}={}) {
+export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[],onEndSession,agentChatLayout=false}={}) {
   const inbox=createWorkInbox();
   const overviewSession=createSessionOverview();
   // At most one short draft per task in the bounded, signed-in inbox.
@@ -76,7 +76,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
   const navBtns=new Map(),navLabels=new Map();
   const decisions=node('section');sections.decisions=decisions;
   const agentMenu=node('details');agentMenu.className='cw-desk-agent-menu';agentMenu.open=true;
-  agentMenu.append(node('summary','Talk to an agent'));
+  const agentMenuTitle=node('summary','Talk to an agent');agentMenu.append(agentMenuTitle);
   const configuredAgents=[];
   const usedIds=new Set(),usedContent=new Set();
   if(Array.isArray(agentPanels)&&agentPanels.length<=16)for(const agent of agentPanels){
@@ -87,7 +87,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
     const parent=agent.content.parentNode,next=agent.content.nextSibling;
     usedIds.add(agent.id);usedContent.add(agent.content);
     section.append(agent.content);sections[id]=section;
-    configuredAgents.push({id,label:agent.label,content:agent.content,parent,next,restore:agent.restore,status:agent.status});
+    configuredAgents.push({id,label:agent.label,content:agent.content,parent,next,restore:agent.restore,status:agent.status,enter:agent.enter});
   }
   for(const [id,section] of Object.entries(sections)){
     section.id='cw-desk-pane-'+id;section.tabIndex=-1;
@@ -101,6 +101,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
     if(disposed||!canUseSession()||!sections[name]||!navBtns.has(active))return false;
     if(activeView!==active)status.textContent='';
     activeView=active;
+    if(agentChatLayout)shell.setAttribute('data-agent-chat',String(configuredAgents.some(agent=>agent.id===active)));
     const setup=active==='bring'||active==='start',importing=active==='import';
     workTools.hidden=setup||importing;importArea.hidden=!importing;addArea.hidden=importing;
     work.setAttribute('aria-label',name==='work'?navLabels.get(active):'Work inbox');
@@ -134,13 +135,24 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
   }
   function navigate(name){
     if(!show(name))return;
-    if(narrow?.matches){
+    if(agentChatLayout&&configuredAgents.some(agent=>agent.id===name)){
+      // A chat may put the cursor in its own box; otherwise the pane is focused.
+      if(configuredAgents.find(agent=>agent.id===name).enter?.()!==true)sections[name].focus({preventScroll:true});
+    }else if(narrow?.matches){
       sections[name].focus({preventScroll:true});
       sections[name].scrollIntoView?.({block:'start',inline:'nearest'});
     }else sections[name].focus();
   }
   route('overview','Overview','overview',()=>navigate('overview'));
   for(const agent of configuredAgents)route(agent.id,agent.label,agent.id,()=>navigate(agent.id),agentMenu);
+  // The protected standalone owner window has a direct chat destination
+  // when exactly one agent is configured; multi-agent workspaces still list agents.
+  const directAgent=agentChatLayout&&configuredAgents.length===1?configuredAgents[0]:null;
+  function openSingleAgent(event){
+    if(!directAgent||disposed||!canUseSession())return;
+    event.preventDefault();if(narrow?.matches)menu.open=false;navigate(directAgent.id);
+  }
+  if(directAgent){agentMenuTitle.setAttribute('aria-controls',sections[directAgent.id].id);agentMenuTitle.addEventListener('click',openSingleAgent);}
   if(!configuredAgents.length)agentMenu.append(node('p','No configured agents in this session.'));
   nav.append(agentMenu);
   for(const [id,label] of [...categories.slice(1),['decisions','Decisions']])route(id,label,id,()=>navigate(id));
@@ -169,6 +181,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
   menu.addEventListener('keydown',closeMobileMenu);
   const revealMobileFocus=event=>{
     if(disposed||!narrow?.matches||!canUseSession())return;
+    if(agentChatLayout&&configuredAgents.some(agent=>agent.id===activeView))return;
     if(menu.open)menu.open=false;
     if(!sidebar.getBoundingClientRect||!event.target?.getBoundingClientRect)return;
     const bar=sidebar.getBoundingClientRect(),field=event.target.getBoundingClientRect();
@@ -712,7 +725,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
     if(show('work',active))title.input.focus();
   };
   const managerConnectionText=node('p',manager?'Codex Manager is configured for Talk to an agent; current inbox availability appears there.':'Codex Manager: not connected here yet.');
-  connections.append(node('h3','Agent connections'),managerConnectionText,node('p','You can prepare a question from a task, then paste it into your existing Codex Manager conversation.'),node('p',configuredAgents.some(agent=>agent.id==='agent-claude-test-a')?'Claude Test A is configured for this owner session. Each question starts a new session; launch status appears in Talk to an agent.':'Claude: not connected.'),node('p','Evidence links are unverified and may be out of date. CrewWard does not fetch those links.'));
+  connections.append(node('h3','Agent connections'),managerConnectionText,node('p','You can prepare a question from a task, then paste it into your existing Codex Manager conversation.'),node('p',configuredAgents.some(agent=>agent.id==='agent-claude-test-a')?'Claude Test A is configured for this owner session. Open it under Talk to an agent.':'Claude: not connected.'),node('p','Evidence links are unverified and may be out of date. CrewWard does not fetch those links.'));
   const decisionQueue=mountDecisionQueue(decisions,doc,{readTasks:()=>inbox.list(),openTask:openDecisionTask});
   function openDecisionTask(id){
     if(disposed||!inbox.list().some(task=>task.id===id))return false;
@@ -743,6 +756,7 @@ export function mountPrivateDesk(root, doc,{canUseSession=()=>true,agentPanels=[
     disposed=true;
     closeManagerOverview();
     menu.removeEventListener('keydown',closeMobileMenu);main.removeEventListener('focusin',revealMobileFocus);
+    agentMenuTitle.removeEventListener('click',openSingleAgent);
     narrow?.removeEventListener?.('change',syncMenu);
     for(const agent of configuredAgents){
       if(typeof agent.restore==='function'){

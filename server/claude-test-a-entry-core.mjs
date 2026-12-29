@@ -146,7 +146,7 @@ const sameConfig=(a,b)=>a&&b&&["origin","issuer","audience","ownerEmail",
   "routineId","fireUrl","token"].every(k=>a[k]===b[k]);
 // No token, JWT assertion or arbitrary network destination is ever forwarded
 // to the Durable Object. Its name is constant across subject/config changes.
-export function createEntryRuntime({reviewedManifest,entries,digestHex,makeResponse,
+export function createEntryRuntime({reviewedManifest,entries,buildId,digestHex,makeResponse,
   parseUrl,fetchPublicKeys,fetchProvider,createLocalJWKSet,jwtVerify,
   makeAbortController,scheduleTimeout,cancelTimeout,decodeUtf8,encodeUtf8,now,randomBytes}){
   if([digestHex,makeResponse,parseUrl,fetchPublicKeys,fetchProvider,createLocalJWKSet,
@@ -198,7 +198,9 @@ export function createEntryRuntime({reviewedManifest,entries,digestHex,makeRespo
         return await replyEndpoint(request,u,{mode:reply.mode,key:reply.key,
           verify:reply.mode==="access"?accessVerifier(config,reply.audience,config.audience):undefined,
           submit:async(hash,text,authorizedUntil)=>env.CREWWARD_TEST_A_OWNER.getByName(FIXED_DO_NAME)
-            .submit(hash,text,authorizedUntil,await digestHex(encodeUtf8(replyFingerprintText(reply,config))))});
+            .submit(hash,text,authorizedUntil,await digestHex(encodeUtf8(replyFingerprintText(reply,config)))),
+          next:async(hash,authorizedUntil)=>env.CREWWARD_TEST_A_OWNER.getByName(FIXED_DO_NAME)
+            .next(hash,authorizedUntil,await digestHex(encodeUtf8(replyFingerprintText(reply,config))))});
       }
       if(!config)return deny(503,page);
       if(u.origin!==config.origin||u.username||u.password||u.search||u.hash)return deny(403,page);
@@ -229,13 +231,23 @@ export function createEntryRuntime({reviewedManifest,entries,digestHex,makeRespo
         return {code,codeHash:await digestHex(encodeUtf8(code)),replyConfig};
       }:undefined;
       const bundle=await assets();
-      const entry=createPrivateTestAWorker({origin:config.origin,ownerKey,verifyOwner,
+      const entry=createPrivateTestAWorker({origin:config.origin,ownerKey,verifyOwner,buildId,
         configured:enabled,store:durable,now,assetPaths:bundle.assetPaths,serveAsset:bundle.serveAsset,issueCode,
         digestQuestion:(id,text)=>digestHex(encodeUtf8(id+"\0"+text)),
-        dispatchQuestion:async(text,replyCode)=>{
+        dispatchQuestion:async(text,replyCode,claimed)=>{
           // Core calls only after a durable single claim. Provider adapter
           // receives only fixed, snapshotted server config and one invocation.
           if(await enabled()!==true)throw generic();
+          // Ask the open Claude session first. A failed or unclear call throws
+          // and becomes "unknown": starting a task then could ask twice.
+          if(replyCode!==undefined){
+            const r=await stub.handover(ownerKey,{id:claimed.id,digest:claimed.digest,text,code:replyCode,fresh:claimed.fresh},replyConfig);
+            if(r?.delivered===true)return {kind:"confirmedStarted",payload:{type:"routine_fire",
+              claude_code_session_id:r.sessionId,claude_code_session_url:r.sessionUrl}};
+            if(r?.delivered!==false)throw generic();
+            // Not handed over and nothing sent yet, so these are definite.
+            if(r.mayStart!==true||now()>=claimed.pendingUntil||await enabled()!==true)return {kind:"definitelyRejected"};
+          }
           const send=createQuestionProvider({binding:{enabled:true,routineId:config.routineId,
             fireUrl:config.fireUrl,token:config.token},fetchOnce:fetchProvider,
             makeAbortController,scheduleTimeout,cancelTimeout,decodeUtf8,replyCode});

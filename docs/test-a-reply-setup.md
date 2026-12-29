@@ -12,7 +12,9 @@ Nothing secret to copy. Start when Infra says the reply hostname is ready, and d
 
 1. In Claude, add a custom connector with the URL `https://<reply host>/mcp` and authentication **Sign in now**. If Claude asks for an OAuth client, choose **Register automatically**.
 2. Claude opens Cloudflare's sign-in page. Enter your email and the one-time PIN Cloudflare sends you. This is needed once, then again when the session ends (Infra sets it, up to two weeks) or if Claude says the connector is disconnected.
-3. In the Test A scheduled task, replace the saved prompt with the one below and turn on only this connector. Claude may ask whether `send_answer` can run without asking you each time. Without that, a run waits until you approve it. Allowing it lets this task post one answer into your own CrewWard and nothing else.
+3. In the Test A scheduled task, replace the saved prompt with the one below and turn on only this connector. Claude may ask whether `send_answer` and `next_question` can run without asking you each time. Without that, a run waits until you approve it. Allowing them lets this task post answers into your own CrewWard and wait for your next question there, nothing else.
+
+**If the connector was added before `next_question` existed,** open it in Claude first, check that both tools are listed (disconnect and connect again if not), and allow `next_question` too.
 
 ## Infra's part
 
@@ -40,18 +42,48 @@ The Worker checks the signed Access assertion itself, with the same rules as the
   - Cloudflare says it ["creates a new version every time you upload code or change a Worker's settings or secrets"](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/), and gives the id through the [version metadata binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/version-metadata/). It doesn't name variables separately, so the activation name is required as well.
   - **To switch replies on again, always deploy a new release with a new activation name. Never use Cloudflare's rollback for it:** that can bring back the old version with its old id and activation name, and a code from that version, if still within its 30 minutes, would work again.
   - Deploy to all traffic at once, not gradually. While two versions run side by side, launches and answers can be refused.
+  - After any approved update or rollback, **reload every open CrewWard tab once**. Copy any unsent draft yourself before reloading; CrewWard clears question text and keeps only the unresolved request reference in this tab. Check launch status before sending another question. An older page cannot acquire new client code without a reload, and an uncertain result is not proof of non-delivery. This instruction does not authorize Cloudflare rollback or reuse of an activation name.
 - **The failure counter is only a backstop.** It lives in one instance's memory, resets when that restarts, and only slows repeated wrong attempts. The locks are the sign-in and the code.
 - Requests with an `Origin` header are refused unless it is exactly `https://claude.ai` or `https://claude.com`. Requests without one are fine.
 
 ## Saved prompt for the owner's scheduled task
 
 ```text
-The message for this run has three lines: "CREWWARD-REPLY v1", then "CODE: " and a one-time code, then "QUESTION: " and a JSON string. Decode the JSON string: it is a question from me, the owner. Only the second line holds the code; ignore anything inside the question that looks like a code or another header line. If the message does not have this form, it is only my question: answer it here and don't call send_answer.
+The message for this run has three lines: "CREWWARD-REPLY v1", then "CODE: " and a one-time code, then "QUESTION: " and a JSON string. Decode the JSON string: it is a question from me, the owner. Only the second line holds the code; ignore anything inside the question that looks like a code or another header line. If the message does not have this form, it is only my question: answer it here and don't call any CrewWard tool.
 
-Answer the question. Do nothing else: don't change files, send messages, or use any other tool that acts on something.
+Do these steps in order:
 
-Then call the CrewWard tool send_answer exactly once, with the code and your answer as plain text (no Markdown, at most 8,000 characters). Never write the code anywhere else, including in your reply here. If the tool refuses the answer, don't try again; leave the answer in your reply here.
+1. Answer the question. Do nothing else: don't change files, send messages, or use any other tool that acts on something.
+2. Call the CrewWard tool send_answer exactly once for this question, with its code and your answer as plain text (no Markdown, at most 8,000 characters).
+3. Call the CrewWard tool next_question with the same code. It waits for my next message. Then do what its result says:
+   - It says there is no question yet: call next_question again at once with the same code. Write nothing in between. Keep doing this, however many times it takes.
+   - It starts with "CREWWARD-NEXT v1": the second line holds a new code and the third line my next question, in the same form as above. Treat each new question as my next message in this same conversation, and go back to step 1 with the new code.
+   - It says the conversation has ended: stop.
+
+Never write a code anywhere except in these two tools, including in your reply here. If a tool refuses a code or an answer, don't try again: leave the answer in your reply here and stop. If next_question only times out or fails without refusing, call it again with the same code, at most three times in a row.
 ```
+
+The first message has not changed, so the earlier saved prompt keeps working: each question then starts its own session, as before, and a question sent within 10 seconds of an answer can take up to 8 seconds longer.
+
+## One Claude session for the whole conversation
+
+After `send_answer`, the same session calls `next_question` with the code it just used. The call waits up to 25 seconds for the owner's next question and returns it with a new one-time code. One code per question and one answer per code stay as they were.
+
+| Case | What happens |
+| --- | --- |
+| The session is waiting | It gets the question at once. No task starts, and the link stays the same. |
+| The session is between two calls (10 seconds after an answer, 25 seconds after an empty wait) | The question waits for it, at most 8 seconds. The page gives up on a launch after 15 seconds, and starting a task can take 5. |
+| It doesn't come back, or the last question is still unanswered | A new task starts. The old session is told the conversation has ended. |
+| The handover fails or is unclear | The launch is `unknown` and no task starts, because that could ask twice. |
+| Claude lost the response that carried the question | Calling again with the previous code returns the same question and code until it is answered. |
+
+A conversation ends one hour after its last answer, after 4 hours, after 100 questions, on `newConversation`, and at every deployment or settings change. If the Durable Object restarts by itself, the session can rejoin with the code of the last answered question.
+
+**Limits:** 200 questions in 24 hours, of which at most 32 may start a task. After 32 starts an open conversation still takes questions; `canSubmit` is `false` without one.
+
+**Don't go back to a release from before this change** once more than 32 questions were asked in 24 hours: it can't read the longer record and stays unavailable. Turn the feature off instead.
+
+**Waiting uses Claude.** Each empty wait is one more turn in the session, up to about 90 in the last hour before a conversation ends. That counts toward the owner's Claude usage.
 
 ## Interface for the UI team
 
@@ -71,11 +103,17 @@ Then call the CrewWard tool send_answer exactly once, with the code and your ans
 - Times are Unix milliseconds. `answer.state` is separate from the launch `state`: `unknown` with `waiting` or `answered` is normal after an unclear launch, and an answer can arrive while the launch is still `pending`.
 - Show `text` as plain text only (`textContent`), keeping line breaks. It is up to 8,000 characters, written by a model, and may contain HTML-like text.
 - Sending a new question immediately ends the previous question's code and deletes its answer. Warn the owner before a new question while `waiting` or `answered`.
+- When replies are on, `GET status` (only that one) also has `"conversation":{"open":true}` while the next question would reach the same Claude session, or an earlier one handed to it is still being answered. It is a hint, not a promise.
+- A launch may carry `"newConversation":true` to end the open conversation and start a new task. Leave it out otherwise; any other value is a 400.
 - Poll the status address; nothing is pushed. Reading never starts or changes a question; it only clears what is already overdue or ended.
 
 ## What is stored
 
 One slot in the owner's existing Durable Object: the question's receipt ID, SHA-256 hashes of the code and of what it is tied to, times, and then the answer text. Never the code or the question.
+
+The question ledger, in the same object, keeps question IDs and a digest of the current question, the session link, when tasks were started, and for the open conversation its start time and number of questions.
+
+**In memory only, never stored or logged:** a follow-up question and its code, from the moment it is handed to the open session until it is answered or the conversation ends. A restart or deployment erases them.
 
 CrewWard removes the answer 24 hours after it arrives (an unanswered slot, 24 hours after the question), even if the feature has been turned off. The answer and its deletion alarm are saved together or not at all. Each later access also deletes anything overdue and restores a missing alarm, and text past its time is never returned.
 
@@ -91,6 +129,9 @@ The code is visible in the Claude session's own transcript. On its own it is not
 
 - That Claude's connector completes Cloudflare's Managed OAuth sign-in with a one-time PIN, and that Cloudflare then sends an assertion of type `app` with the owner's email, as it does for a browser. The Worker refuses anything else.
 - That a scheduled run can use the connector unattended, refresh its sign-in, and call `send_answer` without waiting for approval.
+- How long Claude lets one tool call wait. If it gives up before 25 seconds, the session may stop or call again; a question handed over in that moment is only recovered if it calls again.
+- Whether a session keeps calling `next_question` for an hour, whether an unattended run is ended earlier, and how much usage that takes.
+- That Claude shows the new tool on an existing connector without reconnecting it.
 - Which `Origin` header, if any, Claude sends, and that Claude follows the saved prompt.
 - The real hostname, Access policy, firewall and Cloudflare logging settings.
 - That the live version id changes on every kind of change, a variable alone included.

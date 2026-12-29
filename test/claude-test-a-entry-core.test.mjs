@@ -145,9 +145,10 @@ export async function runTests({readTestAConfig,createPublicJwksVerifier,createE
     ...(b===undefined?{}:{body:JSON.stringify(b)})});
   const get=await rtime.fetch(req("/api/claude-test-a/status"),env);equal((await get.json()).state,"ready");
   equal(writes,0);equal(calls,0);equal(keys,1);
+  let observed={receipt:null,answerState:'none'};
   for(const [id,text] of [["abcdefghijklmnopqrstuv","what is 31 plus 27?"],["ZYXWVUTSRQPONMLKJIHGFE","Exact second question"]]){
-    const r=await rtime.fetch(req("/api/claude-test-a/launch","POST",{version:2,requestId:`q2_${T}_${id}`,text}),env);
-    equal(r.status,200);equal((await r.json()).state,"launched");}
+    const r=await rtime.fetch(req("/api/claude-test-a/launch","POST",{version:2,requestId:`q2_${T}_${id}`,text,observed}),env);
+    equal(r.status,200);const b=await r.json();equal(b.state,"launched");observed={receipt:b.receipt,answerState:b.answer?.state??'none'};}
   equal(wire,[{text:"what is 31 plus 27?"},{text:"Exact second question"}]);equal(calls,2);equal(keys,1);
   const stored=JSON.stringify([...rows]);assert(!stored.includes("what is 31 plus 27?")&&!stored.includes("Exact second question")&&!stored.includes(EMAIL));
  });

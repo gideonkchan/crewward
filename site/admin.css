@@ -172,6 +172,105 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 .cw-desk-main {min-inline-size:0;overflow-wrap:anywhere}
 .cw-desk-main > section {min-inline-size:0;scroll-margin-block-start:12px}
 [data-admin-agent-home][hidden], .cw-desk-main > section[hidden] {display:none !important}
+/* Standalone chat: independent of the Midas mailbox and desk panes. */
+[data-standalone-workspace] .cw-chat {display:grid;grid-template-rows:auto minmax(0,1fr) auto;box-sizing:border-box;min-inline-size:0;block-size:clamp(29rem,calc(100vh - 3rem),52rem);block-size:clamp(29rem,calc(100dvh - 3rem),52rem);border:1px solid #405572;border-radius:1rem;background:#101e32;overflow:hidden}
+[data-standalone-workspace] .cw-chat :is(h2,h3,p,form,details) {margin:0;min-inline-size:0;overflow-wrap:anywhere}
+[data-standalone-workspace] .cw-chat [hidden] {display:none!important}
+[data-standalone-workspace] .cw-chat-header {display:flex;flex-wrap:wrap;align-content:flex-start;align-items:center;gap:.25rem .5rem;box-sizing:border-box;min-inline-size:0;padding:clamp(.7rem,2vw,1rem);background:#15243b;border-bottom:1px solid #405572;max-block-size:min(36vh,12rem);max-block-size:min(36dvh,12rem);overflow:auto}
+[data-standalone-workspace] .cw-chat-header-actions :is(a,button) {font-size:.75rem!important;padding:.35rem .55rem!important}
+[data-standalone-workspace] .cw-chat-header > :is([role="status"]:not(.cw-chat-quiet),[role="alert"],.cw-chat-info[open]) {flex:1 0 100%}
+[data-standalone-workspace] .cw-chat-composer .cw-chat-replaces {font-size:.75rem;line-height:1.35;color:#b8d3df}
+[data-standalone-workspace] .cw-chat-short {font-size:.75rem;color:#b8d3df}
+[data-standalone-workspace] .cw-chat-header [role="status"].cw-chat-quiet {position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+[data-standalone-workspace] .cw-chat-header-actions {margin-inline-start:auto!important}
+[data-standalone-workspace] .cw-chat-info summary {list-style:none;font-size:0;min-inline-size:24px;padding:0;text-align:center}
+[data-standalone-workspace] .cw-chat-info summary::after {content:"ⓘ";font-size:1.15rem}
+[data-standalone-workspace] .cw-chat-title-row .cw-chat-refresh {margin-inline-start:auto;font-size:.75rem;padding:.35rem .55rem}
+[data-standalone-workspace] .cw-chat-title-row {display:flex;flex-wrap:wrap;align-items:center;gap:.45rem .75rem}
+[data-standalone-workspace] .cw-chat-title-row h2 {font-size:1.3rem;line-height:1.2}
+[data-standalone-workspace] .cw-chat-header [role="status"] {font-size:.9rem;color:#e1edf7}
+[data-standalone-workspace] .cw-chat-header-actions {display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;min-inline-size:0}
+[data-standalone-workspace] .cw-chat-header-actions p {min-inline-size:0}
+[data-standalone-workspace] .cw-chat :is(button,summary) {box-sizing:border-box;min-block-size:44px;max-inline-size:100%;margin:0;overflow-wrap:anywhere}
+[data-standalone-workspace] .cw-chat .cw-chat-refresh {font-size:.85rem;background:transparent;color:#9af7e8;border-color:#7599b5}
+[data-standalone-workspace] .cw-chat-info {font-size:.86rem;color:#b8d3df}
+[data-standalone-workspace] .cw-chat-info summary {display:list-item;align-content:center;cursor:pointer}
+[data-standalone-workspace] .cw-chat-info[open] > :not(summary) {margin-block:.5rem}
+[data-standalone-workspace] .cw-chat-conversation {position:relative;box-sizing:border-box;display:flex;flex-direction:column;align-items:stretch;gap:1rem;min-inline-size:0;min-block-size:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:clamp(.75rem,3vw,1.5rem)}
+[data-standalone-workspace] .cw-chat-empty {margin:auto!important;text-align:center;color:#d8e7f1;font-size:clamp(1.25rem,4vw,1.75rem)}
+[data-standalone-workspace] .cw-chat-message {box-sizing:border-box;min-inline-size:0;max-inline-size:min(88%,42rem);padding:.75rem 1rem;border-radius:1rem;overflow-wrap:anywhere}
+[data-standalone-workspace] .cw-chat-user {align-self:flex-end;background:#294d59;border:1px solid #5d9298;border-bottom-right-radius:.25rem;color:#f6faff}
+[data-standalone-workspace] .cw-chat-agent {align-self:flex-start;background:#1b2d45;border:1px solid #405572;border-bottom-left-radius:.25rem;color:#f6faff}
+[data-standalone-workspace] .cw-chat-message h3 {position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+[data-standalone-workspace] .cw-chat-message [data-test-a-answer-status] {color:#bdcfdd;font-size:.88rem;margin-block-end:.35rem}
+[data-standalone-workspace] .cw-chat-message [data-test-a-answer-status]:empty {display:none}
+[data-standalone-workspace] .cw-chat-info[open] summary {text-align:end}
+[data-standalone-workspace] .cw-chat-message :is([data-test-a-question-text],[data-test-a-answer-text],.cw-chat-text) {white-space:pre-wrap;overflow-wrap:anywhere}
+[data-standalone-workspace] :is(.cw-chat-history,.cw-chat-exchange) {display:contents}
+[data-standalone-workspace] .cw-chat-message .cw-chat-note {margin-block-start:.35rem;font-size:.8rem;color:#f6d895}
+[data-standalone-workspace] .cw-chat .cw-chat-line {align-self:stretch;text-align:center;font-size:.8rem;color:#b8d3df;border-block-start:1px solid #405572;padding-block-start:.5rem}
+[data-standalone-workspace] .cw-chat .cw-chat-new {background:transparent;color:#9af7e8;border-color:#7599b5}
+[data-standalone-workspace] .cw-chat-working {animation:cw-chat-pulse 1.8s ease-in-out infinite}
+@keyframes cw-chat-pulse {50% {opacity:.45}}
+@media(prefers-reduced-motion:reduce){[data-standalone-workspace] .cw-chat-working {animation:none}}
+[data-standalone-workspace] .cw-chat-composer {position:sticky;bottom:0;box-sizing:border-box;display:grid;gap:.5rem;min-inline-size:0;max-block-size:min(60vh,25rem);max-block-size:min(60dvh,25rem);overflow:auto;padding:clamp(.5rem,2vw,1rem);border-top:1px solid #405572;background:#15243b}
+[data-standalone-workspace] .cw-chat-composer form {position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:.45rem;min-inline-size:0}
+[data-standalone-workspace] .cw-chat-composer form [role="alert"] {grid-column:1/-1;grid-row:2}
+[data-standalone-workspace] .cw-chat-composer form [role="alert"]:empty {display:none}
+[data-standalone-workspace] .cw-chat-composer label {position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+[data-standalone-workspace] .cw-chat-composer textarea {box-sizing:border-box;min-inline-size:0;width:100%;min-block-size:3.5rem;max-block-size:10rem;resize:vertical;background:#101e32;color:#f6faff;border:1px solid #526d8b;border-radius:.55rem;padding:.6rem;font:inherit;font-size:1rem}
+[data-standalone-workspace] .cw-chat-composer textarea::placeholder {color:#b8c7d7}
+[data-standalone-workspace] .cw-chat-composer-actions {display:flex;flex-direction:column;justify-content:flex-end;gap:.25rem;align-items:stretch}
+[data-standalone-workspace] .cw-chat-composer > section.cw-chat-slow:not([hidden]) {display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .75rem;padding:0;border:0;background:transparent;font-size:.85rem;color:#b8d3df}
+[data-standalone-workspace] .cw-chat-composer > section.cw-chat-slow button {font-size:.8rem;background:transparent;color:#9af7e8;border-color:#7599b5}
+[data-standalone-workspace] .cw-chat-composer-actions p {font-size:.8rem;color:#b8d3df}
+[data-standalone-workspace] .cw-chat-composer > section:not([hidden]) {display:grid;gap:.45rem;padding:.6rem;border:1px solid #9ac1b8;border-radius:.55rem;background:#1b2d45}
+[data-standalone-workspace] .cw-chat-composer > section button {justify-self:start}
+/* The box comes first and everything else sits under it, so it never moves away. */
+[data-standalone-workspace] .cw-chat-composer > section.cw-chat-upgrade:not([hidden]) {order:1;display:flex;padding:.2rem .4rem;background:#1b3442}
+[data-standalone-workspace] .cw-chat :focus-visible {outline:3px solid #f6d895;outline-offset:2px;scroll-margin-block:8px}
+@media(max-width:700px){
+ /* At 320 × 568, the shell is at least 28rem. Limit header + composer
+    to 20rem so the independently scrolling transcript keeps at least 8rem,
+    even with an uncertainty warning or a long draft. */
+ [data-standalone-workspace] .cw-chat {border-radius:.75rem;grid-template-rows:auto minmax(8rem,1fr) auto;block-size:clamp(28.25rem,calc(100vh - 6.5rem),48rem);block-size:clamp(28.25rem,calc(100dvh - 6.5rem),48rem)}
+ [data-standalone-workspace] .cw-chat-header {max-block-size:min(24vh,8rem);max-block-size:min(24dvh,8rem)}
+ [data-standalone-workspace] .cw-chat-header [role="status"] {font-size:.82rem;line-height:1.3}
+ [data-standalone-workspace] .cw-chat-composer {max-block-size:min(45vh,16rem);max-block-size:min(45dvh,16rem)}
+ [data-standalone-workspace] .cw-chat-info summary {min-inline-size:44px}
+ [data-standalone-workspace] .cw-chat-header {padding:.3rem .25rem}
+ [data-standalone-workspace] .cw-chat-title-row {gap:.3rem}
+ [data-standalone-workspace] .cw-chat-title-row h2 {font-size:1.05rem}
+ [data-standalone-workspace] .cw-chat-header {column-gap:.15rem}
+ [data-standalone-workspace] .cw-chat-title-row {column-gap:.2rem}
+ [data-standalone-workspace] .cw-chat-short {font-size:.7rem}
+ [data-standalone-workspace] .cw-chat-header-actions a {padding:.3rem .2rem!important}
+ [data-standalone-workspace] .cw-chat-message {max-inline-size:95%;padding:.65rem .75rem}
+ [data-standalone-workspace] .cw-chat-composer-actions button {min-inline-size:4.5rem}
+}
+
+/* Short windows: a landscape phone or a low split window. */
+@media(max-height:500px){
+ [data-standalone-workspace] .cw-chat-header {padding:.2rem .5rem;max-block-size:40vh;max-block-size:40dvh}
+ [data-standalone-workspace] .cw-chat-conversation {padding:.5rem .75rem;gap:.6rem}
+ [data-standalone-workspace] .cw-chat-composer {padding:.4rem;max-block-size:45vh;max-block-size:45dvh}
+}
+
+/* Focused standalone agent conversation: the workspace navigation stays on
+   the left, and the chat owns the right-hand viewport. No overlay or popup. */
+[data-standalone-workspace]:has(.cw-desk-shell[data-agent-chat="true"]) {
+  box-sizing:border-box;width:100%;max-width:100rem;margin:0 auto;padding:.5rem;
+  block-size:100vh;block-size:100dvh;min-block-size:0;overflow:hidden;border:0;border-radius:0;background:#0d1727;
+}
+[data-standalone-workspace]:has(.cw-desk-shell[data-agent-chat="true"]) > :is(.cw-admin-kicker,h1,[data-standalone-status],[data-standalone-close]) {display:none}
+[data-standalone-workspace] [data-standalone-desk]:has(.cw-desk-shell[data-agent-chat="true"]) {margin:0;block-size:100%;min-block-size:0}
+[data-standalone-workspace] .cw-desk-shell[data-agent-chat="true"] {block-size:100%;min-block-size:0;align-items:stretch;gap:.5rem}
+[data-standalone-workspace] .cw-desk-shell[data-agent-chat="true"] .cw-desk-sidebar {position:static;max-block-size:100%;min-block-size:0;overflow:auto;align-self:stretch;padding:.5rem;border:1px solid #405572;border-radius:.75rem;background:#15243b}
+[data-standalone-workspace] .cw-desk-shell[data-agent-chat="true"] .cw-desk-main {min-block-size:0;overflow:hidden}
+[data-standalone-workspace] .cw-desk-shell[data-agent-chat="true"] .cw-desk-main > :is(.cw-desk-note,p[role="status"]) {display:none}
+[data-standalone-workspace] .cw-desk-shell[data-agent-chat="true"] .cw-desk-main > section:not([hidden]) {block-size:100%;min-block-size:0;outline-offset:-3px;overflow:hidden}
+[data-standalone-workspace] .cw-desk-shell[data-agent-chat="true"] .cw-chat {block-size:100%;min-block-size:0;grid-template-rows:auto minmax(0,1fr) auto}
+[data-standalone-workspace] .cw-desk-shell[data-agent-chat="true"] .cw-chat-composer textarea {max-width:none;min-block-size:3.5rem}
 @media(max-width:700px){
   .cw-desk-shell {display:block}
   /* Keep the collapsed menu reachable during pane and form focus/scroll. */
@@ -182,6 +281,10 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
   .cw-desk-sidebar h2 {display:none}
   .cw-desk .cw-desk-menu-title {display:list-item;border:1px solid #7599b5;border-radius:.5rem;padding:0 .6rem;min-block-size:44px}
   .cw-desk .cw-desk-menu[open] nav {padding:8px 4px 4px}
+  [data-standalone-workspace] .cw-desk-shell[data-agent-chat="true"] {display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  [data-standalone-workspace] .cw-desk-shell[data-agent-chat="true"] .cw-desk-sidebar {margin:0;max-block-size:42vh;max-block-size:42dvh;padding:.25rem}
+  [data-standalone-workspace] .cw-desk-shell[data-agent-chat="true"] .cw-desk-menu-title {min-block-size:44px;padding-inline:.6rem}
+  [data-standalone-workspace] .cw-desk-shell[data-agent-chat="true"] .cw-chat {grid-template-rows:auto minmax(0,1fr) auto}
 }
 
 /* The independent standalone Test A question preserves exact whitespace. */
@@ -192,3 +295,11 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 
 [data-standalone-workspace] .cw-test-a [data-test-a-answer-text] {white-space:pre-wrap;overflow-wrap:anywhere}
 [data-standalone-workspace] .cw-test-a .cw-test-a-spoken {position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* Nonmodal upgrade notice; keep the composer and its unsent draft visible. */
+.cw-chat-upgrade:not([hidden]){padding:.2rem .4rem;background:#1b3442;border:1px solid #79c8d2;border-radius:.5rem;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;}
+.cw-chat-upgrade p{margin:0;flex:1 1 6rem;font-size:.75rem;line-height:1.3;}
+.cw-chat-upgrade button{min-height:44px;font-size:.75rem;padding:.3rem .5rem;}
+
+/* The small print is readable when opened; the box and Send stay in view. */
+[data-standalone-workspace] .cw-chat-header:has(.cw-chat-info[open]) {max-block-size:50vh;max-block-size:50dvh}
