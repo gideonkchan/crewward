@@ -30,10 +30,10 @@ export function pageDenied(status){
 // subject, no ctx.access or user_uuid dependence. Service credentials lack a
 // verified owner email/nonempty human subject and are denied. Owner email is
 // case-insensitive exact match; no domain/wildcard policy.
-export function createAccessVerifier({issuer,audience,ownerEmail,jwtVerify,now,digestOwner}){
+export function createAccessVerifier({issuer,audience,ownerEmail,jwtVerify,now,digestOwner,refuseAudience}){
   const ownerKey=ownerKeyFor(ownerEmail);
   if(!exactOrigin(issuer,true)||typeof audience!=="string"||!audience||
-    !ownerKey||typeof jwtVerify!=="function"||typeof now!=="function"||typeof digestOwner!=="function")
+    audience===refuseAudience||!ownerKey||typeof jwtVerify!=="function"||typeof now!=="function"||typeof digestOwner!=="function")
     throw Error("invalid Access config");
   return async function verify(req){
     try{
@@ -46,7 +46,7 @@ export function createAccessVerifier({issuer,audience,ownerEmail,jwtVerify,now,d
       const t=now(),audOk=p?.aud===audience||
         (Array.isArray(p?.aud)&&p.aud.includes(audience)&&p.aud.every(x=>typeof x==="string"&&x));
       if(!Number.isSafeInteger(t)||h?.alg!=="RS256"||typeof h?.kid!=="string"||!h.kid||
-        p?.iss!==issuer||!audOk||p.type!=="app"||ownerKeyFor(p.email)!==ownerKey||
+        p?.iss!==issuer||!audOk||(refuseAudience!==undefined&&[p.aud].flat().includes(refuseAudience))||p.type!=="app"||ownerKeyFor(p.email)!==ownerKey||
         typeof p.sub!=="string"||!p.sub||p.sub.length>256||/[\u0000-\u001f\u007f-\u009f]/.test(p.sub)||
         p.service_token_status===true||p.service_token_id||
         !Number.isSafeInteger(p.exp)||!Number.isSafeInteger(p.nbf)||
@@ -83,14 +83,14 @@ async function boundedBody(req){
   }catch{return null;}finally{reader.releaseLock();}
 }
 export function createPrivateTestAWorker({origin,ownerKey,verifyOwner,configured,
-  store,digestQuestion,dispatchQuestion,now,assetPaths,serveAsset,pendingMs,visibleMs}){
+  store,digestQuestion,dispatchQuestion,now,assetPaths,serveAsset,issueCode,pendingMs,visibleMs}){
   if(!exactOrigin(origin)||!Array.isArray(assetPaths)||assetPaths.length>128||
     assetPaths.some(x=>typeof x!=="string"||!/^\/assets\/[A-Za-z0-9_-]+\.(?:js|css|png|webp|svg|woff2)$(?![\s\S])/.test(x))||
     new Set(assetPaths).size!==assetPaths.length||typeof serveAsset!=="function")
     throw Error("invalid standalone config");
   const assets=new Set(assetPaths);
   const launcher=createQuestionLauncher({origin,ownerKey,verifyOwner:r=>verifyOwner(r.request),
-    configured,store,digestQuestion,dispatchQuestion,now,
+    configured,store,digestQuestion,dispatchQuestion,now,...(issueCode===undefined?{}:{issueCode}),
     ...(pendingMs===undefined?{}:{pendingMs}),...(visibleMs===undefined?{}:{visibleMs})});
   async function enabled(){try{return await configured()===true;}catch{return false;}}
   async function authorized(req){

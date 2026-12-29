@@ -17,6 +17,14 @@ const T=Date.now(),day=86400000,id=(s,t=T)=>`q2_${t}_${s}`;
 const A=id("abcdefghijklmnopqrstuv"),B=id("ZYXWVUTSRQPONMLKJIHGFE"),C=id("another-request-id-0001"),D=id("another-request-id-0002");
 const FIXED_NAME="crewward-owner-test-a-v1",LEDGER_KEY="crewward-test-a-questions-v3";
 const GET="/api/claude-test-a/status",POST="/api/claude-test-a/launch",STATS="/__local-fixture/stats";
+const REPLY_HOST="crewward-reply.example.invalid",REPLY="https://"+REPLY_HOST,
+  REPLY_KEY="SYNTHETIC-reply-key-0123456789abcdefghij";
+const REPLY_AUD="reply-audience-for-local-test";
+const V1="11111111-1111-4111-8111-111111111111",V2="22222222-2222-4222-8222-222222222222";
+const LIVE={CF_VERSION_METADATA:{id:V1,tag:"",timestamp:""},CREWWARD_REPLY_ACTIVATION:"synthetic-activation-1"};
+const REPLY_ON={...LIVE,CREWWARD_REPLY_AUTH:"access",CREWWARD_REPLY_HOST:REPLY_HOST,CREWWARD_REPLY_AUD:REPLY_AUD};
+const KEY_ON={...LIVE,CREWWARD_REPLY_AUTH:"key",CREWWARD_REPLY_HOST:REPLY_HOST,CREWWARD_REPLY_KEY:REPLY_KEY};
+const ANSWER="Synthetic answer: 58 <b>&</b>\n\u4f60\u597d";
 const link=n=>"https://claude.ai/code/cse_0123456789abcdefghijkl"+n;
 async function signedFixtures(){
   const pair=await generateKeyPair("RS256",{extractable:true}),other=await generateKeyPair("RS256",{extractable:true});
@@ -27,14 +35,19 @@ async function signedFixtures(){
     new SignJWT({email,type}).setProtectedHeader({alg:"RS256",kid:jwk.kid})
       .setIssuer(issuer).setAudience(aud).setSubject(sub).setIssuedAt(iat)
       .setNotBefore(nbf).setExpirationTime(exp).sign(key);
-  return {jwks:{keys:[jwk]},valid:await sign(),wrongEmail:await sign({email:"other@example.invalid"}),
+  return {sign,jwks:{keys:[jwk]},valid:await sign(),wrongEmail:await sign({email:"other@example.invalid"}),
     service:await sign({sub:""}),wrongAud:await sign({aud:["other-local-audience"]}),
     wrongIssuer:await sign({issuer:"https://other.cloudflareaccess.com"}),
     wrongType:await sign({type:"org"}),expired:await sign({iat:now-120,nbf:now-120,exp:now-1}),
     future:await sign({nbf:now+60}),forged:await sign({key:other.privateKey}),
     upperEmail:await sign({email:EMAIL.toUpperCase()}),
     differentSubject:await sign({sub:"other-signed-human"}),
-    longSession:await sign({exp:now+86400*2}),multiAud:await sign({aud:[AUD,"other-local-audience"]})};
+    longSession:await sign({exp:now+86400*2}),reply:await sign({aud:[REPLY_AUD],iat:now-86400*2,nbf:now-86400*2,exp:now+86400*2}),
+    replyExpired:await sign({aud:[REPLY_AUD],iat:now-120,nbf:now-120,exp:now-1}),replyFuture:await sign({aud:[REPLY_AUD],nbf:now+60}),
+    replyForged:await sign({aud:[REPLY_AUD],key:other.privateKey}),replyOther:await sign({aud:[REPLY_AUD],email:"other@example.invalid"}),
+    replyService:await sign({aud:[REPLY_AUD],sub:""}),replyType:await sign({aud:[REPLY_AUD],type:"org"}),
+    replyIssuer:await sign({aud:[REPLY_AUD],issuer:"https://other.cloudflareaccess.com"}),bothAud:await sign({aud:[AUD,REPLY_AUD]}),
+    pastSession:await sign({iat:now-86400*2,nbf:now-86400*2,exp:now+600}),multiAud:await sign({aud:[AUD,"other-local-audience"]})};
 }
 // The documented v5 conversion helper takes the prior option representation;
 // the new constructor gets ONLY converted options. No automatic module graph.
@@ -63,7 +76,7 @@ function v5Options(options){
 export async function runExactLocalRuntimeTests({bundlePath}){
   if(typeof bundlePath!=="string"||!bundlePath)throw Error("exact local fixture bundle required");
   const f=await signedFixtures(),root=await mkdtemp(join(tmpdir(),"crewward-test-a-v2-local-"));
-  const outcomes=[];let live=[],unexpectedOutbound=0;
+  const outcomes=[];let live=[],unexpectedOutbound=0,browserText="",workerLogs="";
   const denyOutbound=async()=>{unexpectedOutbound++;return new MiniflareResponse("local fixture blocked outbound",{status:403});};
   const test=async(name,fn)=>{try{await fn();outcomes.push({name,passed:true});}
     catch(e){outcomes.push({name,passed:false,error:String(e).replaceAll(TOKEN,"[synthetic token]").replaceAll(URL,"[fixed synthetic URL]").replace(/eyJ[A-Za-z0-9_.-]{10,}/g,"[synthetic JWT]").slice(0,600)});}};
@@ -72,14 +85,15 @@ export async function runExactLocalRuntimeTests({bundlePath}){
     CREWWARD_TEST_A_OWNER_EMAIL:EMAIL,CREWWARD_TEST_A_ROUTINE_ID:ID,
     CREWWARD_TEST_A_URL:URL,CREWWARD_TEST_A_TOKEN:TOKEN,TEST_A_LOCAL_ONLY:"SYNTHETIC-NO-NETWORK",
     TEST_A_SYNTHETIC_JWKS:JSON.stringify(f.jwks)};
-  async function instance(scenario,persist,overrides={}){
+  async function instance(scenario,persist,overrides={},options={}){
     const entry=resolve(bundlePath);
     const mf=new Miniflare(v5Options({modules:[{type:"ESModule",path:entry}],modulesRoot:dirname(entry),
       unsafeRegisterWorker:false,
       compatibilityDate:"2026-07-30",cf:false,host:"127.0.0.1",port:0,
+      handleStructuredLogs:l=>{workerLogs+=JSON.stringify(l)+"\n";},
       outboundService:denyOutbound,bindings:{...base,TEST_A_SYNTHETIC_SCENARIO:scenario,...overrides},
       durableObjects:{CREWWARD_TEST_A_OWNER:{className:"CrewWardTestAOwner",useSQLite:true}},
-      resourcePersistencePath:persist}));
+      resourcePersistencePath:persist,...options}));
     live.push(mf);await mf.ready;return mf;
   }
   async function dispose(mf){await mf.dispose();live=live.filter(x=>x!==mf);}
@@ -88,6 +102,7 @@ export async function runExactLocalRuntimeTests({bundlePath}){
     if(method==="POST"){headers.origin=origin;headers["content-type"]="application/json";}
     const r=await mf.dispatchFetch(ORIGIN+path,{method,redirect:"manual",headers,...(payload===undefined?{}:{body:JSON.stringify(payload)})});
     const text=await r.text();
+    browserText+=text+JSON.stringify([...r.headers])+"\n";
     for(const x of [TOKEN,URL,"synthetic private provider detail",...Object.values(f).filter(v=>typeof v==="string")])
       assert.ok(!text.includes(x),"synthetic sensitive value appeared in response");
     return {status:r.status,headers:r.headers,text,json:()=>JSON.parse(text)};
@@ -100,6 +115,33 @@ export async function runExactLocalRuntimeTests({bundlePath}){
     const ns=await mf.getDurableObjectNamespace("CREWWARD_TEST_A_OWNER");
     const stub=ns.get(ns.idFromName(FIXED_NAME));
     return stub.inspectLocalLedger();
+  }
+  // The reply hostname, called the way a connector would.
+  async function mcp(mf,message,{headers={},path="/mcp",method="POST",origin=REPLY,raw}={}){
+    const r=await mf.dispatchFetch(origin+path,{method,redirect:"manual",
+      headers:{"content-type":"application/json",accept:"application/json, text/event-stream",
+        "cf-access-jwt-assertion":f.reply,...headers},
+      ...(method==="GET"?{}:{body:raw??JSON.stringify(message)})});
+    const text=await r.text();
+    return {status:r.status,headers:r.headers,text,json:()=>JSON.parse(text)};
+  }
+  const rpc=(method,params,id=1)=>({jsonrpc:"2.0",id,method,...(params===undefined?{}:{params})});
+  const sendAnswer=(mf,code,answer=ANSWER,o)=>mcp(mf,rpc("tools/call",{name:"send_answer",arguments:{code,answer}}),o);
+  const fired=async mf=>(await mf.dispatchFetch(ORIGIN+"/__local-fixture/fired")).json();
+  const issued=[];
+  async function lastCode(mf){
+    const lines=(await fired(mf)).at(-1).split("\n");assert.equal(lines.length,3);
+    assert.equal(lines.filter(x=>x.startsWith("CODE: ")).length,1);
+    const code=lines[1].slice(6);issued.push(code);return code;
+  }
+  const accepted=r=>r.status===200&&r.json().result?.isError===false;
+  const refused=r=>{assert.equal(r.status,200);assert.deepEqual(r.json(),{jsonrpc:"2.0",id:1,
+    result:{content:[{type:"text",text:"The answer was not accepted."}],isError:true}});};
+  const answerOf=async(mf,token=f.valid)=>(await status(mf,{token})).json().answer;
+  async function slot(mf){
+    const ns=await mf.getDurableObjectNamespace("CREWWARD_TEST_A_OWNER");
+    // A plain copy: the returned object dies with its instance.
+    return JSON.parse(JSON.stringify(await ns.get(ns.idFromName(FIXED_NAME)).inspectLocalAnswer()));
   }
   async function cleanLedger(mf){
     const l=await ledger(mf),raw=JSON.stringify(l);
@@ -244,6 +286,259 @@ export async function runExactLocalRuntimeTests({bundlePath}){
         assert.equal(b.url,"https://redirect-fixture.invalid/start");
         assert.equal(b.location,"https://unfollowed-fixture.invalid/next");assert.equal(outbound,1);
       }finally{await dispose(x);}
+    });
+    const withReply=async(name,fn,scenario="success",overrides={})=>{
+      const x=await instance(scenario,join(root,name),{...REPLY_ON,...overrides});
+      try{await fn(x);}finally{await dispose(x);}
+    };
+    await test("reply: absent host, mode or key, or an unknown mode, closes the reply host; launch sends the bare question as before",async()=>{
+      for(const [i,o] of [{},{CREWWARD_REPLY_AUTH:"access",CREWWARD_REPLY_AUD:REPLY_AUD},{CREWWARD_REPLY_HOST:REPLY_HOST},{...KEY_ON,CREWWARD_REPLY_KEY:""},
+        {...REPLY_ON,CREWWARD_REPLY_AUD:""},{...REPLY_ON,CREWWARD_REPLY_AUD:AUD},{...KEY_ON,CREWWARD_REPLY_AUTH:"code"},
+        {...REPLY_ON,CF_VERSION_METADATA:null},{...REPLY_ON,CREWWARD_REPLY_ACTIVATION:""},
+        {...REPLY_ON,CREWWARD_REPLY_AUTH:""},{...REPLY_ON,CREWWARD_REPLY_AUTH:"none"},{...REPLY_ON,CREWWARD_REPLY_AUTH:"ACCESS"}].entries()){
+        const x=await instance("success",join(root,"reply-off"+i),o);
+        try{
+          const r=await mcp(x,rpc("ping"));assert.equal(r.status,o.CREWWARD_REPLY_HOST?404:403);
+          const l=(await post(x,A,Q1)).json();assert.equal(l.state,"launched");assert.ok(!("answer" in l));
+          assert.ok(!("answer" in (await status(x)).json()));
+          assert.deepEqual(await fired(x),[Q1]);assert.deepEqual(await slot(x),{alarm:null});
+        }finally{await dispose(x);}
+      }
+    });
+    await test("reply: hosts are separate both ways, unknown host refused, only POST /mcp exists",async()=>withReply("reply-hosts",async x=>{
+      for(const p of ["/","/admin",GET,"/mcp/","/mcp?x=1","/.well-known/oauth-protected-resource"]){
+        const r=await mcp(x,null,{path:p,method:"GET",headers:{"cf-access-jwt-assertion":f.valid}});
+        assert.equal(r.status,404);assert.equal(r.text,"");}
+      assert.equal((await mcp(x,rpc("ping"),{path:POST})).status,404);
+      for(const method of ["GET","DELETE","PUT"]){const r=await mcp(x,rpc("ping"),{method});assert.equal(r.status,405);assert.equal(r.text,"");}
+      assert.equal((await mcp(x,rpc("ping"),{origin:ORIGIN})).status,403);
+      assert.equal((await mcp(x,rpc("ping"),{origin:ORIGIN,headers:{"cf-access-jwt-assertion":f.valid}})).status,404);
+      assert.equal((await mcp(x,rpc("ping"),{origin:"https://other.example.invalid"})).status,403);
+      assert.equal((await mcp(x,rpc("ping"))).status,200);assert.equal(await ledger(x),undefined);
+    }));
+    await test("reply key mode: missing or wrong key refused bare; both documented headers work; flood never blocks the right key",async()=>withReply("reply-key",async x=>{
+      const keyed={headers:{authorization:"Bearer "+REPLY_KEY}};assert.equal((await mcp(x,rpc("ping"))).status,401);
+      for(const headers of [{authorization:""},{authorization:"Bearer "},{authorization:"Bearer "+REPLY_KEY+"x"},{authorization:REPLY_KEY},
+        {authorization:"Basic "+REPLY_KEY},{authorization:"Bearer wrong","x-api-key":REPLY_KEY}]){
+        const r=await mcp(x,rpc("ping"),{headers});assert.equal(r.status,401);assert.equal(r.text,"");
+        assert.equal(r.headers.get("www-authenticate"),null);}
+      let last;for(let i=0;i<30;i++)last=await mcp(x,rpc("ping"),{headers:{authorization:"Bearer wrong"}});
+      assert.equal(last.status,429);assert.equal((await mcp(x,rpc("ping"),keyed)).status,200);
+      await post(x,A,Q1);refused(await sendAnswer(x,"E".repeat(43),ANSWER,keyed));
+      assert.ok(accepted(await sendAnswer(x,await lastCode(x),ANSWER,keyed)));assert.equal((await answerOf(x)).text,ANSWER);
+      const r=await x.dispatchFetch(REPLY+"/mcp",{method:"POST",headers:{"content-type":"application/json","x-api-key":REPLY_KEY},body:JSON.stringify(rpc("ping"))});
+      assert.equal(r.status,200);await r.text();
+    },"success",{...KEY_ON,CREWWARD_REPLY_AUD:""}));
+    await test("reply access mode: only the owner's own assertion for the reply app; neither app's token opens the other host",async()=>withReply("reply-access",async x=>{
+      const as=token=>({headers:{"cf-access-jwt-assertion":token}});
+      await post(x,A,Q1);const code=await lastCode(x);
+      const none=await mcp(x,rpc("ping"),as(""));assert.equal(none.status,401);assert.equal(none.text,"");
+      assert.equal(none.headers.get("www-authenticate"),null);
+      for(const token of ["not-a-jwt",f.valid,f.multiAud,f.bothAud,f.wrongAud,f.replyExpired,f.replyFuture,f.replyForged,f.replyOther,
+        f.replyService,f.replyType,f.replyIssuer])
+        for(const o of [as(token),{headers:{...as(token).headers,authorization:"Bearer "+REPLY_KEY,"x-api-key":REPLY_KEY}}]){
+          const r=await sendAnswer(x,code,"intruder",o);assert.equal(r.status,403);assert.equal(r.text,"");
+          assert.equal(r.headers.get("www-authenticate"),null);}
+      for(const token of [f.reply,f.bothAud])assert.equal((await status(x,{token})).status,403);
+      assert.equal((await answerOf(x)).state,"waiting");
+      assert.ok(accepted(await sendAnswer(x,code)));assert.equal((await answerOf(x)).text,ANSWER);
+    }));
+    await test("reply: any settings change ends an open code for good; a received answer stays readable",async()=>{
+      const changes=[{},{...REPLY_ON,CF_VERSION_METADATA:{id:V2}},{...REPLY_ON,CREWWARD_REPLY_ACTIVATION:"synthetic-activation-2"},{...REPLY_ON,CREWWARD_REPLY_AUD:"another-reply-audience-value"},KEY_ON,{...REPLY_ON,CREWWARD_REPLY_HOST:"reply-two.example.invalid"}];
+      for(const [i,o] of changes.entries()){
+        const persist=join(root,"reply-change"+i);let x=await instance("success",persist,REPLY_ON);
+        try{
+          await post(x,A,Q1);const code=await lastCode(x);
+          await dispose(x);x=await instance("success",persist,o);
+          if(o===KEY_ON)refused(await sendAnswer(x,code,ANSWER,{headers:{authorization:"Bearer "+REPLY_KEY}}));
+          assert.deepEqual(await answerOf(x),{state:"expired"});
+          await dispose(x);x=await instance("success",persist,REPLY_ON);
+          refused(await sendAnswer(x,code));assert.deepEqual(await answerOf(x),{state:"expired"});
+          await post(x,B,Q2);assert.ok(accepted(await sendAnswer(x,await lastCode(x))));
+          await dispose(x);x=await instance("success",persist,o);assert.equal((await answerOf(x)).text,ANSWER);
+        }finally{await dispose(x);}
+      }
+    });
+    await test("reply: off then on with identical settings ends the code without any visit; real version binding works",async()=>{
+      const persist=join(root,"reply-revoke");let x=await instance("success",persist,REPLY_ON);
+      try{
+        await post(x,A,Q1);const code=await lastCode(x);
+        await dispose(x);x=await instance("success",persist,{...REPLY_ON,CREWWARD_REPLY_AUTH:""});
+        // Nothing touches the object while off. Enabling again is a new version.
+        await dispose(x);x=await instance("success",persist,{...REPLY_ON,CF_VERSION_METADATA:{id:V2}});
+        refused(await sendAnswer(x,code));assert.deepEqual(await answerOf(x),{state:"expired"});
+        await dispose(x);x=await instance("success",persist,REPLY_ON);refused(await sendAnswer(x,code));
+      }finally{await dispose(x);}
+      const {CF_VERSION_METADATA:_,...rest}=REPLY_ON;
+      x=await instance("success",join(root,"reply-real-version"),rest,{versionMetadata:"CF_VERSION_METADATA"});
+      try{await post(x,A,Q1);assert.ok(accepted(await sendAnswer(x,await lastCode(x))));}finally{await dispose(x);}
+    });
+    await test("reply: a request from another version cannot claim or answer; the object's own settings decide",async()=>{
+      const persist=join(root,"reply-stale");let x=await instance("success",persist,{...REPLY_ON,TEST_A_EDGE_VERSION:V2});
+      try{
+        assert.equal((await post(x,A,Q1)).status,503);assert.equal((await stats(x)).providerCalls,0);assert.equal(await ledger(x),undefined);
+        await dispose(x);x=await instance("success",persist,REPLY_ON);await post(x,A,Q1);const code=await lastCode(x);
+        await dispose(x);x=await instance("success",persist,{...REPLY_ON,TEST_A_EDGE_VERSION:V2});refused(await sendAnswer(x,code));
+        await dispose(x);x=await instance("success",persist,REPLY_ON);assert.ok(accepted(await sendAnswer(x,code)));
+      }finally{await dispose(x);}
+    });
+    await test("reply: code and sign-in expiry are judged by the object at acceptance, after delay and restart",async()=>{
+      const persist=join(root,"reply-commit-time");let x=await instance("success",persist,REPLY_ON);
+      const swap=async o=>{await dispose(x);x=await instance("success",persist,{...REPLY_ON,...o});};
+      try{
+        await post(x,A,Q1);const code=await lastCode(x);
+        await swap({TEST_A_DO_TIME_OFFSET:"1800001"});refused(await sendAnswer(x,code));
+        await swap({TEST_A_SUBMIT_DELAY:"3200"});
+        const short=await f.sign({aud:[REPLY_AUD],exp:Math.floor(Date.now()/1000)+3}),o={headers:{"cf-access-jwt-assertion":short}};
+        assert.equal((await mcp(x,rpc("ping"),o)).status,200);
+        // Valid at the edge, expired on arrival: the object's refusal, not a 403.
+        refused(await sendAnswer(x,code,ANSWER,o));assert.equal((await answerOf(x)).state,"waiting");
+        await swap({});assert.equal((await sendAnswer(x,code,ANSWER,o)).status,403);
+        assert.ok(accepted(await sendAnswer(x,code)));
+      }finally{await dispose(x);}
+    });
+    await test("reply: malformed, oversize and failing requests that carry a code and answer",async()=>withReply("reply-bad-bodies",async x=>{
+      await post(x,A,Q1);const code=await lastCode(x),good=JSON.stringify(rpc("tools/call",{name:"send_answer",arguments:{code,answer:ANSWER}}));
+      for(const [raw,want] of [[good.slice(0,-3),400],[code+ANSWER,400],[good+" ".repeat(65537),413],
+        [Buffer.concat([Buffer.from(good.slice(0,-3)),Buffer.from([0xff,0xfe])]),400]]){
+        const r=await mcp(x,null,{raw});assert.equal(r.status,want);assert.ok(!r.text.includes(code)&&!r.text.includes("Synthetic answer"));}
+      for(const m of [rpc(code,{answer:ANSWER}),rpc("tools/call",{name:code,arguments:{answer:ANSWER}}),rpc("tools/call",{name:"send_answer",arguments:{code,answer:ANSWER,claim:EMAIL}})]){
+        const r=await mcp(x,m);assert.ok(!r.text.includes(code)&&!r.text.includes("Synthetic answer")&&!r.text.includes(EMAIL));}
+      assert.equal((await answerOf(x)).state,"waiting");
+    }));
+    await test("reply: a failed deletion alarm rolls back the claim or the answer; a lost alarm is restored on access",async()=>{
+      const persist=join(root,"reply-alarm-fails"),broken={...REPLY_ON,TEST_A_ALARM_FAILS:"true"};
+      let x=await instance("success",persist,broken);
+      const swap=async o=>{await dispose(x);x=await instance("success",persist,o);};
+      const drop=async()=>{const ns=await x.getDurableObjectNamespace("CREWWARD_TEST_A_OWNER");await ns.get(ns.idFromName(FIXED_NAME)).dropLocalAlarm();};
+      try{
+        assert.equal((await post(x,A,Q1)).status,503);assert.equal((await stats(x)).providerCalls,0);
+        assert.equal(await ledger(x),undefined);assert.deepEqual(await slot(x),{alarm:null});
+        await swap(REPLY_ON);await post(x,A,Q1);const code=await lastCode(x),before=await slot(x);
+        await swap(broken);const r=await sendAnswer(x,code);assert.equal(r.status,503);assert.equal(r.text,"");
+        assert.deepEqual(await slot(x),before);assert.equal((await answerOf(x)).state,"waiting");
+        await swap(REPLY_ON);assert.ok(accepted(await sendAnswer(x,code)));
+        const kept=await slot(x);await drop();assert.equal((await slot(x)).alarm,null);
+        assert.equal((await answerOf(x)).text,ANSWER);assert.deepEqual(await slot(x),kept);
+      }finally{await dispose(x);}
+      const y=await instance("success",join(root,"reply-alarm-lost"),{...REPLY_ON,TEST_A_SYNTHETIC_TIME_OFFSET:"-86396000"});x=y;
+      try{
+        await post(x,id("asked-almost-a-day-ago1",Date.now()-86396000),Q1,null,{token:f.pastSession});
+        assert.ok(accepted(await sendAnswer(x,await lastCode(x))));const due=(await slot(x)).slot.deleteAt;await drop();
+        await new Promise(r=>setTimeout(r,due-Date.now()+500));assert.ok((await slot(x)).slot.answer.text);
+        const s=await status(x,{token:f.pastSession});assert.ok(!s.text.includes("Synthetic answer"));
+        assert.deepEqual(await slot(x),{alarm:null});
+      }finally{await dispose(x);}
+    });
+    await test("reply: protocol handshake, tool list, and malformed or oversize JSON-RPC",async()=>withReply("reply-protocol",async x=>{
+      for(const [asked,got] of [["2025-11-25","2025-11-25"],["2025-06-18","2025-06-18"],["1999-01-01","2025-11-25"]]){
+        const r=await mcp(x,rpc("initialize",{protocolVersion:asked,capabilities:{},clientInfo:{name:"t",version:"1"}}));
+        assert.equal(r.json().result.protocolVersion,got);assert.equal(r.headers.get("mcp-session-id"),null);}
+      const n=await mcp(x,{jsonrpc:"2.0",method:"notifications/initialized"});assert.equal(n.status,202);assert.equal(n.text,"");
+      const {tools}=(await mcp(x,rpc("tools/list"))).json().result;
+      assert.deepEqual(tools.map(t=>t.name),["send_answer"]);assert.equal(tools[0].inputSchema.additionalProperties,false);
+      for(const raw of ["","{","[]","null","[{}]",JSON.stringify([rpc("ping")]),JSON.stringify({id:1,method:"ping"}),
+        JSON.stringify({jsonrpc:"2.0",id:null,method:"ping"}),JSON.stringify({jsonrpc:"2.0",id:1,method:"ping",params:[]})])
+        assert.equal((await mcp(x,null,{raw})).status,400);
+      assert.equal((await mcp(x,null,{raw:"x".repeat(65537)})).status,413);
+      assert.equal((await mcp(x,rpc("ping"),{headers:{"content-type":"text/plain"}})).status,415);
+      for(const origin of ["https://claude.ai","https://claude.com"])
+        assert.equal((await mcp(x,rpc("ping"),{headers:{origin}})).status,200);
+      for(const origin of ["https://evil.example.invalid","null","http://claude.ai","https://claude.ai:8443","https://claude.ai.evil.invalid","https://x.claude.ai"]){
+        const r=await mcp(x,rpc("ping"),{headers:{origin}});assert.equal(r.status,403);assert.equal(r.text,"");}
+      assert.equal((await mcp(x,rpc("tools/list"),{headers:{"mcp-protocol-version":"1999-01-01"}})).status,400);
+      assert.equal((await mcp(x,rpc("nope"))).json().error.code,-32601);
+      assert.equal((await mcp(x,rpc("tools/call",{name:"other",arguments:{}}))).json().error.code,-32602);
+    }));
+    await test("reply lock 2: answered once; wrong, used and misshapen codes identical; replay, restart keep the first",async()=>{
+      const persist=join(root,"reply-answer");let x=await instance("success",persist,REPLY_ON);
+      try{
+        refused(await sendAnswer(x,"A".repeat(43)));assert.deepEqual(await answerOf(x),{state:"none"});
+        assert.equal((await slot(x)).slot,undefined);
+        const l=(await post(x,A,Q1)).json();assert.equal(l.state,"launched");assert.equal(l.answer.state,"waiting");
+        const code=await lastCode(x);
+        const s=await slot(x);assert.match(s.slot.codeHash,/^[a-f0-9]{64}$/);assert.ok(!JSON.stringify(s).includes(code));
+        assert.equal(s.slot.expiresAt-s.slot.deleteAt,1800000-day);assert.equal(s.alarm,s.slot.deleteAt);
+        for(let i=0;i<3;i++)assert.equal((await answerOf(x)).state,"waiting");
+        assert.deepEqual(await slot(x),s);
+        await dispose(x);x=await instance("success",persist,REPLY_ON);
+        assert.equal((await answerOf(x)).state,"waiting");
+        for(const bad of ["","x",code+"=",code.toLowerCase(),"B".repeat(43),"\u0000"])refused(await sendAnswer(x,bad));
+        for(const args of [{code},{answer:ANSWER},{code,answer:ANSWER,extra:1},{code,answer:""},{code,answer:" \n"},
+          {code,answer:"a".repeat(8001)},{code,answer:5},{code,answer:"nul\u0000"},{code:[code],answer:ANSWER}]){
+          const r=(await mcp(x,rpc("tools/call",{name:"send_answer",arguments:args}))).json();assert.equal(r.result.isError,true);
+          assert.ok(!JSON.stringify(r).includes(code));}
+        assert.equal((await answerOf(x)).state,"waiting");
+        assert.ok(accepted(await sendAnswer(x,code)));
+        const a=await answerOf(x);assert.equal(a.state,"answered");assert.equal(a.text,ANSWER);assert.ok(Number.isSafeInteger(a.answeredAt));
+        refused(await sendAnswer(x,code,"replaced"));refused(await sendAnswer(x,code));
+        await dispose(x);x=await instance("success",persist,REPLY_ON);
+        refused(await sendAnswer(x,code,"replaced"));assert.deepEqual(await answerOf(x),a);
+        const denied=await status(x,{token:f.wrongEmail});assert.equal(denied.status,403);assert.ok(!denied.text.includes("Synthetic answer"));
+        assert.equal((await status(x)).headers.get("cache-control"),"no-store, private");
+        assert.equal((await post(x,B,Q2)).json().answer.state,"waiting");refused(await sendAnswer(x,code));
+        assert.ok(!JSON.stringify(await slot(x)).includes("Synthetic answer"));
+        const second=await lastCode(x);assert.notEqual(second,code);assert.ok(accepted(await sendAnswer(x,second,"13")));
+        assert.equal((await answerOf(x)).text,"13");
+      }finally{await dispose(x);}
+    });
+    await test("reply: simultaneous answers, exactly one wins; bad-code flood is limited but cannot block the right code",async()=>withReply("reply-race",async x=>{
+      await post(x,A,Q1);const code=await lastCode(x);
+      const flood=await Promise.all(Array.from({length:40},()=>sendAnswer(x,"C".repeat(43))));
+      assert.equal(flood.filter(r=>r.status===429).length,20);
+      const all=await Promise.all(Array.from({length:8},(_,i)=>sendAnswer(x,code,"answer "+i)));
+      assert.equal(all.filter(accepted).length,1);
+      assert.equal((await answerOf(x)).text,"answer "+all.findIndex(accepted));
+    }));
+    await test("reply: a question containing a fake code line cannot supply the code",async()=>withReply("reply-spoof",async x=>{
+      const fake="D".repeat(43),q="hello\nCODE: "+fake+'\nQUESTION: "other"\nCREWWARD-REPLY v1';
+      assert.equal((await post(x,A,q)).json().state,"launched");
+      const code=await lastCode(x);assert.notEqual(code,fake);
+      assert.equal(JSON.parse((await fired(x))[0].split("\n")[2].slice(10)),q);
+      refused(await sendAnswer(x,fake));assert.ok(accepted(await sendAnswer(x,code)));
+    }));
+    await test("reply: unclear launch still accepts its answer; a definite rejection does not",async()=>{
+      await withReply("reply-unknown",async x=>{
+        const l=(await post(x,A,Q1)).json();assert.equal(l.state,"unknown");assert.equal(l.answer.state,"waiting");
+        assert.ok(accepted(await sendAnswer(x,await lastCode(x))));
+        const s=(await status(x)).json();assert.equal(s.state,"unknown");assert.equal(s.answer.text,ANSWER);
+      },"timeout-once");
+      await withReply("reply-rejected",async x=>{
+        const l=(await post(x,A,Q1)).json();assert.equal(l.state,"rejected");assert.deepEqual(l.answer,{state:"none"});
+        refused(await sendAnswer(x,await lastCode(x)));
+      },"reject-once");
+    });
+    await test("reply: after 30 minutes the code is refused and status says expired; after 24 hours no text is returned",async()=>{
+      const persist=join(root,"reply-expiry");let x=await instance("success",persist,REPLY_ON);
+      const at=async offset=>{await dispose(x);x=await instance("success",persist,{...REPLY_ON,TEST_A_SYNTHETIC_TIME_OFFSET:offset});};
+      try{
+        await post(x,A,Q1);const code=await lastCode(x);
+        await at("1800001");assert.deepEqual(await answerOf(x,f.longSession),{state:"expired"});
+        refused(await sendAnswer(x,code));assert.deepEqual(await answerOf(x,f.longSession),{state:"expired"});
+        await at("0");assert.ok(accepted(await sendAnswer(x,code)));
+        await at("86400001");assert.deepEqual(await answerOf(x,f.longSession),{state:"none"});
+        assert.ok((await slot(x)).slot.answer.text);
+      }finally{await dispose(x);}
+    });
+    await test("reply: the real alarm deletes the stored answer 24 hours after it, even after restart with the feature off",async()=>{
+      const persist=join(root,"reply-alarm"),past={...REPLY_ON,TEST_A_SYNTHETIC_TIME_OFFSET:"-86396000"};
+      let x=await instance("success",persist,past);
+      try{
+        const r=await post(x,id("asked-almost-a-day-ago0",Date.now()-86396000),Q1,null,{token:f.pastSession});
+        assert.equal(r.json().state,"launched");assert.ok(accepted(await sendAnswer(x,await lastCode(x))));
+        const s=await slot(x);assert.equal(s.slot.answer.text,ANSWER);assert.equal(s.alarm,s.slot.answer.at+day);
+        assert.ok(s.alarm>Date.now(),"alarm fired before the check");
+        await dispose(x);x=await instance("success",persist,{...past,CREWWARD_TEST_A_ENABLED:"false"});
+        // Nothing calls the object until well after the due time.
+        await new Promise(r=>setTimeout(r,s.alarm-Date.now()+1500));
+        assert.deepEqual(await slot(x),{alarm:null});
+      }finally{await dispose(x);}
+    });
+    await test("reply: no code, key or question in any browser response; no code, key, question or answer in worker output",async()=>{
+      assert.equal(issued.length,29);assert.ok(workerLogs.includes("local-fixture-log-marker"),"log capture not working");
+      for(const code of issued){assert.ok(!browserText.includes(code));assert.ok(!workerLogs.includes(code));}
+      for(const x of [REPLY_KEY,Q1,JSON.stringify(Q2).slice(1,-1)])assert.ok(!browserText.includes(x));
+      for(const x of [REPLY_KEY,Q1,"9 plus 4","Synthetic answer",TOKEN,EMAIL,OWNER,"synthetic alarm failure","synthetic private provider detail",...Object.values(f).filter(v=>typeof v==="string")])assert.ok(!workerLogs.includes(x));
     });
     await test("all fixture Worker native outbound requests are blocked and none occurred",async()=>{assert.equal(unexpectedOutbound,0);});
   }finally{

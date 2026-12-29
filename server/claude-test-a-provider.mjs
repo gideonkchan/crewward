@@ -1,6 +1,7 @@
 // Standalone owner-only Test A question adapter candidate. Server-only configuration.
 // No real fetch binding, default network client, credentials or deployment here.
 import {validQuestion} from "./claude-test-a-offline.mjs";
+import {composeFiredText,validCode} from "./claude-test-a-reply.mjs";
 const PREFIX="https://api.anthropic.com/v1/claude_code/routines/";
 const ROUTINE=/^trig_[A-Za-z0-9]{12,80}$(?![\s\S])/;
 const TOKEN=/^sk-ant-oat01-[A-Za-z0-9_-]{8,512}$(?![\s\S])/;
@@ -44,7 +45,7 @@ async function boundedJson(r,decodeUtf8){
 // root; this module never chooses a network client, URL, prompt or token from
 // request data. Durable core grants dispatch only after one persisted claim.
 export function createQuestionProvider({binding,fetchOnce,makeAbortController,
-  scheduleTimeout,cancelTimeout,decodeUtf8,timeoutMs=5000}){
+  scheduleTimeout,cancelTimeout,decodeUtf8,replyCode,timeoutMs=5000}){
   let enabled,routineId,fireUrl,token;
   try{({enabled,routineId,fireUrl,token}=binding??{});}catch{throw Error("fixed Test A unavailable");}
   if(enabled!==true||typeof routineId!=="string"||
@@ -53,7 +54,7 @@ export function createQuestionProvider({binding,fetchOnce,makeAbortController,
     typeof token!=="string"||!TOKEN.test(token)||
     typeof fetchOnce!=="function"||typeof makeAbortController!=="function"||
     typeof scheduleTimeout!=="function"||typeof cancelTimeout!=="function"||
-    typeof decodeUtf8!=="function"||!Number.isSafeInteger(timeoutMs)||
+    typeof decodeUtf8!=="function"||(replyCode!==undefined&&!validCode(replyCode))||!Number.isSafeInteger(timeoutMs)||
     timeoutMs<=0||timeoutMs>15_000)throw Error("fixed Test A unavailable");
   let consumed=false;
   return async function dispatchQuestion(text,...extra){
@@ -74,12 +75,12 @@ export function createQuestionProvider({binding,fetchOnce,makeAbortController,
       const attempt=Promise.resolve().then(async()=>{
         if(expired)return UNKNOWN();
         // Only the exact validated owner question is supplied to the existing
-        // harmless T1387 routine. No repo, task, model, URL or token override.
+        // harmless T1387 routine, under its one-time reply code when replies are on. No repo, task, model, URL or token override.
         const r=await fetchOnce(fireUrl,{
           method:"POST",redirect:"manual",cache:"no-store",signal:controller.signal,
           headers:{"authorization":"Bearer "+token,"anthropic-version":API_VERSION,
             "content-type":"application/json","accept":"application/json"},
-          body:JSON.stringify({text})
+          body:JSON.stringify({text:replyCode===undefined?text:composeFiredText(replyCode,text)})
         });
         // Never follow Location, including same-host redirects. If the runtime
         // cannot prove the response URL was this exact path, mark unknown.

@@ -3,6 +3,7 @@
 import {createExactBundledAssets} from "./claude-test-a-composition.mjs";
 import {createAccessVerifier,createPrivateTestAWorker,ownerKeyFor} from "./claude-test-a-worker.mjs";
 import {createQuestionProvider} from "./claude-test-a-provider.mjs";
+import {createReplyEndpoint,encodeCode,readReplyConfig,readReplyHost,replyFingerprintText} from "./claude-test-a-reply.mjs";
 export const FIXED_DO_NAME="crewward-owner-test-a-v1";
 const ROUTINE=/^trig_[A-Za-z0-9]{12,80}$(?![\s\S])/;
 const TOKEN=/^sk-ant-oat01-[A-Za-z0-9_-]{8,512}$(?![\s\S])/;
@@ -147,10 +148,11 @@ const sameConfig=(a,b)=>a&&b&&["origin","issuer","audience","ownerEmail",
 // to the Durable Object. Its name is constant across subject/config changes.
 export function createEntryRuntime({reviewedManifest,entries,digestHex,makeResponse,
   parseUrl,fetchPublicKeys,fetchProvider,createLocalJWKSet,jwtVerify,
-  makeAbortController,scheduleTimeout,cancelTimeout,decodeUtf8,encodeUtf8,now}){
+  makeAbortController,scheduleTimeout,cancelTimeout,decodeUtf8,encodeUtf8,now,randomBytes}){
   if([digestHex,makeResponse,parseUrl,fetchPublicKeys,fetchProvider,createLocalJWKSet,
     jwtVerify,makeAbortController,scheduleTimeout,cancelTimeout,decodeUtf8,encodeUtf8,now].some(x=>typeof x!=="function"))throw generic();
-  let assetsPromise=null,verifierKey=null,verifier=null;
+  const replyEndpoint=createReplyEndpoint({digestHex,encodeUtf8,decodeUtf8,makeResponse,now});
+  let assetsPromise=null;const verifiers=new Map();
   const deny=(status,page=false)=>makeResponse(page?
     "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Private CrewWard</title><main><h1>CrewWard is private</h1><p>"+
       (status===403?"Sign in with the approved Cloudflare Access account, then reload this page. If access still fails, contact the site owner.":
@@ -164,29 +166,48 @@ export function createEntryRuntime({reviewedManifest,entries,digestHex,makeRespo
     if(!assetsPromise)assetsPromise=createExactBundledAssets({reviewedManifest,entries,digestHex,makeResponse});
     return assetsPromise;
   }
+  // One per audience: the app's and, in access mode, the reply host's.
   function jwt(config){
     const key=config.issuer+"\n"+config.audience;
-    if(key!==verifierKey){
+    let verifier=verifiers.get(key);
+    if(!verifier){
+      if(verifiers.size>=4)verifiers.clear();
       verifier=createPublicJwksVerifier({issuer:config.issuer,audience:config.audience,
         fetchPublicKeys,createLocalJWKSet,jwtVerify,makeAbortController,scheduleTimeout,
-        cancelTimeout,decodeUtf8,now});verifierKey=key;
+        cancelTimeout,decodeUtf8,now});verifiers.set(key,verifier);
     }
     return verifier;
   }
+  const digestOwner=email=>digestHex(encodeUtf8("crewward-test-a-owner\0"+email));
+  // Both hosts use this one verifier and its rules. Each also refuses a token
+  // that carries the other host's audience, even beside its own.
+  const accessVerifier=(config,audience,refuseAudience)=>createAccessVerifier({issuer:config.issuer,audience,
+    ownerEmail:config.ownerEmail,jwtVerify:jwt({issuer:config.issuer,audience}),now,digestOwner,refuseAudience});
   return Object.freeze({async fetch(request,env){
     let page=false;
     try{
       const u=parseUrl(request.url);page=u.pathname==="/admin"||u.pathname==="/admin/";
       const config=readTestAConfig(env,parseUrl);
+      const replyHost=readReplyHost(env);
+      // The reply hostname never falls through to the app, and the app never
+      // reaches the reply endpoint. Missing any setting closes it completely.
+      if(replyHost&&u.hostname===replyHost&&"https://"+replyHost!==config?.origin){
+        const reply=u.origin==="https://"+replyHost?readReplyConfig(env,config):null;
+        if(!reply||typeof env.CREWWARD_TEST_A_OWNER?.getByName!=="function")
+          return makeResponse(null,{status:404,headers:{"cache-control":"no-store"}});
+        return await replyEndpoint(request,u,{mode:reply.mode,key:reply.key,
+          verify:reply.mode==="access"?accessVerifier(config,reply.audience,config.audience):undefined,
+          submit:async(hash,text,authorizedUntil)=>env.CREWWARD_TEST_A_OWNER.getByName(FIXED_DO_NAME)
+            .submit(hash,text,authorizedUntil,await digestHex(encodeUtf8(replyFingerprintText(reply,config))))});
+      }
       if(!config)return deny(503,page);
       if(u.origin!==config.origin||u.username||u.password||u.search||u.hash)return deny(403,page);
-      const digestOwner=email=>digestHex(encodeUtf8("crewward-test-a-owner\0"+email));
+      const reply=readReplyConfig(env,config);
       const ownerKey=await digestOwner(ownerKeyFor(config.ownerEmail));
       // Verified signed application token is the sole identity proof. Cache only
       // in this invocation; no context/user_uuid comparison, raw assertion log,
       // or token persistence. Access edge policy remains required at deploy.
-      const verify=createAccessVerifier({issuer:config.issuer,audience:config.audience,
-        ownerEmail:config.ownerEmail,jwtVerify:jwt(config),now,digestOwner});
+      const verify=accessVerifier(config,config.audience,reply?.audience);
       const assertion=request.headers.get("cf-access-jwt-assertion");
       const verified=await verify(request);
       if(!verified)return deny(403,page);
@@ -195,23 +216,29 @@ export function createEntryRuntime({reviewedManifest,entries,digestHex,makeRespo
       const fixed=env.CREWWARD_TEST_A_OWNER;
       if(typeof fixed?.getByName!=="function")return deny(503,page);
       const stub=fixed.getByName(FIXED_DO_NAME);
+      // null = replies off. The Durable Object checks it against its own settings.
+      const replyConfig=reply?await digestHex(encodeUtf8(replyFingerprintText(reply,config))):null;
       const durable={
         read:(key,t)=>stub.read(key,t),
         claim:(key,value)=>stub.claim(key,value),
         finish:(key,id,digest,value,t)=>stub.finish(key,id,digest,value,t)
       };
       const enabled=async()=>sameConfig(config,readTestAConfig(env,parseUrl))===true;
+      const issueCode=reply?async()=>{
+        const code=encodeCode(randomBytes(32));
+        return {code,codeHash:await digestHex(encodeUtf8(code)),replyConfig};
+      }:undefined;
       const bundle=await assets();
       const entry=createPrivateTestAWorker({origin:config.origin,ownerKey,verifyOwner,
-        configured:enabled,store:durable,now,assetPaths:bundle.assetPaths,serveAsset:bundle.serveAsset,
+        configured:enabled,store:durable,now,assetPaths:bundle.assetPaths,serveAsset:bundle.serveAsset,issueCode,
         digestQuestion:(id,text)=>digestHex(encodeUtf8(id+"\0"+text)),
-        dispatchQuestion:async(text)=>{
+        dispatchQuestion:async(text,replyCode)=>{
           // Core calls only after a durable single claim. Provider adapter
           // receives only fixed, snapshotted server config and one invocation.
           if(await enabled()!==true)throw generic();
           const send=createQuestionProvider({binding:{enabled:true,routineId:config.routineId,
             fireUrl:config.fireUrl,token:config.token},fetchOnce:fetchProvider,
-            makeAbortController,scheduleTimeout,cancelTimeout,decodeUtf8});
+            makeAbortController,scheduleTimeout,cancelTimeout,decodeUtf8,replyCode});
           return send(text);
         }});
       return await entry(request);

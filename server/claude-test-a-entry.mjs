@@ -15,6 +15,7 @@ const runtime=createEntryRuntime({
   fetchProvider:(url,init)=>fetch(url,init),
   makeAbortController:()=>new AbortController(),scheduleTimeout:(fn,ms)=>setTimeout(fn,ms),
   cancelTimeout:id=>clearTimeout(id),decodeUtf8:bytes=>new TextDecoder("utf-8",{fatal:true}).decode(bytes),
-  encodeUtf8:text=>new TextEncoder().encode(text),now:()=>Date.now()
+  encodeUtf8:text=>new TextEncoder().encode(text),now:()=>Date.now(),
+  randomBytes:n=>crypto.getRandomValues(new Uint8Array(n))
 });
 export default {fetch(request,env){return runtime.fetch(request,env);}};
