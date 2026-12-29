@@ -1,5 +1,6 @@
 // CrewWard Test A private pilot v2. One owner, explicit questions only.
 // Trusted dependencies injected; no network, real credentials or HTTP binding.
+import {sameDigest,validAnswer} from "./claude-test-a-reply.mjs";
 const ID=/^q2_([1-9][0-9]{12})_[A-Za-z0-9_-]{22,43}$(?![\s\S])/;
 const SESSION=/^(?:cse_|session_)[A-Za-z0-9]{12,80}$(?![\s\S])/;
 const HASH=/^[a-f0-9]{64}$(?![\s\S])/;
@@ -8,6 +9,8 @@ const STATES=new Set(["pending","launched","unknown","rejected"]);
 const CAP=32;
 const ID_WINDOW=86_400_000, FUTURE_SKEW=300_000;
 const LEDGER_KEY="crewward-test-a-questions-v3";
+const ANSWER_KEY="crewward-test-a-answer-v1";
+export const CODE_TTL_MS=1_800_000,ANSWER_KEEP_MS=86_400_000;
 const LEGACY_KEYS=["crewward-test-a-questions-v2","crewward-test-a-v1","crewward-test-a-owner-v1"];
 const validId=x=>typeof x==="string"&&ID.test(x);
 const time=Number.isSafeInteger;
@@ -41,7 +44,47 @@ function effective(r,t){
   if(!time(t)||t<r.createdAt)throw Error("invalid time");
   return r.state==="pending"&&t>=r.pendingUntil?"unknown":r.state;
 }
-function projection(ledger,t){
+// One answer slot, always for the current question. It holds the code's hash,
+// never the code. Computed on read; reading never changes storage.
+// The code's life ends at 30 minutes, or for good once the reply settings it was
+// issued under are seen to have changed. config is null while replies are off.
+const EXPIRED=Error("expired before commit");
+const codeOpen=(slot,config,t)=>slot.ended!==true&&t<slot.expiresAt&&sameDigest(slot.config,config);
+function answerView(slot,current,config,t){
+  if(!slot||slot.requestId!==current?.id||t>=slot.deleteAt)return {state:"none"};
+  if(slot.answer)return {state:"answered",text:slot.answer.text,answeredAt:slot.answer.at};
+  return codeOpen(slot,config,t)?{state:"waiting",expiresAt:slot.expiresAt}:{state:"expired"};
+}
+// Needs no owner, config or valid ledger, so removal cannot be blocked by them.
+// Returns the time to look again, or null when nothing is left.
+export function purgeAnswer(storage,t){
+  return storage.transactionSync(()=>{
+    const slot=storage.kv.get(ANSWER_KEY);
+    if(slot===undefined)return null;
+    if(time(slot?.deleteAt)&&t<slot.deleteAt)return slot.deleteAt;
+    storage.kv.delete(ANSWER_KEY);return null;
+  });
+}
+// On every access: delete what is overdue, end a code whose settings changed,
+// and restore a deletion alarm that is missing or late.
+export async function reconcileAnswer(storage,t,config){
+  const due=purgeAnswer(storage,t);
+  if(due===null)return;
+  storage.transactionSync(()=>{
+    const slot=storage.kv.get(ANSWER_KEY);
+    if(slot.answer===null&&slot.ended!==true&&!sameDigest(slot.config,config))
+      storage.kv.put(ANSWER_KEY,{...slot,ended:true});
+  });
+  const alarm=await storage.getAlarm();
+  if(alarm===null||alarm>due)await storage.setAlarm(due);
+}
+function projection(ledger,t,withAnswer=false){
+  const p=receiptProjection(ledger,t);
+  const answer=ledger.answer??{state:"none"};
+  // With replies off the field appears only while an earlier answer slot remains.
+  return withAnswer||answer.state!=="none"?{...p,answer}:p;
+}
+function receiptProjection(ledger,t){
   if(!ledger||!time(ledger.count)||ledger.count<0||ledger.count>CAP||!time(t)||
     (ledger.current===null&&ledger.count!==0))throw Error("invalid ledger view");
   const limit=ledger.count>=CAP?{canSubmit:false}:{};
@@ -65,7 +108,7 @@ function providerResult(v){
 // Single fixed SQLite-backed DO. No per-subject namespaces, reset, history API,
 // or raw question in any method. Current receipt has a digest only; previous
 // IDs are tombstones (no text, digest or historical URL retained).
-export function createQuestionStore(storage,ownerKey){
+export function createQuestionStore(storage,ownerKey,now=()=>Date.now()){
   if(typeof ownerKey!=="string"||!digestOk(ownerKey)||typeof storage?.kv?.get!=="function"||
     typeof storage?.kv?.put!=="function"||typeof storage?.transactionSync!=="function"||
     typeof storage?.sync!=="function")throw Error("invalid store");
@@ -84,50 +127,61 @@ export function createQuestionStore(storage,ownerKey){
   }
   function checkedTime(l,t){if(!time(t)||t<l.highWater)throw Error("clock moved backwards");}
   function compact(l,t){checkedTime(l,t);return {...l,tombstones:l.tombstones.filter(id=>keep(id,t))};}
-  const view=(l,t)=>{const n=compact(l,t),r=n.current;return {current:r,count:n.tombstones.length+(r&&(keep(r.id,t)||["pending","unknown"].includes(effective(r,t)))?1:0)};};
-  function write(l,t){storage.kv.put(LEDGER_KEY,{...l,highWater:t});return view({...l,highWater:t},t);}
+  const view=(l,t,config)=>{const n=compact(l,t),r=n.current,slot=storage.kv.get(ANSWER_KEY);return {...(slot===undefined?{}:{answer:answerView(slot,r,config,t)}),current:r,count:n.tombstones.length+(r&&(keep(r.id,t)||["pending","unknown"].includes(effective(r,t)))?1:0)};};
+  function write(l,t,config){storage.kv.put(LEDGER_KEY,{...l,highWater:t});return view({...l,highWater:t},t,config);}
+  const dropAnswer=()=>{if(storage.kv.get(ANSWER_KEY)!==undefined)storage.kv.delete(ANSWER_KEY);};
   return Object.freeze({
     // Truly read-only. No ready-ID issuance, owner binding, TTL mutation,
     // tombstone creation or writes on GET.
-    async read(k,t){authorized(k);return view(load(),t);},
-    async claim(k,{id,digest,ack,createdAt,pendingUntil,visibleUntil}){
+    async read(k,t,config=null){authorized(k);return view(load(),t,config);},
+    async claim(k,{id,digest,ack,createdAt,pendingUntil,visibleUntil,codeHash,replyConfig=null}){
       authorized(k);
       if(!validId(id)||!digestOk(digest)||(ack!==null&&(!validId(ack)||ack===id))||
         !time(createdAt)||!time(pendingUntil)||!time(visibleUntil)||
-        pendingUntil<=createdAt||visibleUntil<=pendingUntil)throw Error("invalid claim");
-      const out=storage.transactionSync(()=>{
+        pendingUntil<=createdAt||visibleUntil<=pendingUntil||(codeHash!==undefined&&(!digestOk(codeHash)||!digestOk(replyConfig))))throw Error("invalid claim");
+      const decide=()=>{
         const l=compact(load(),createdAt),r=l.current;
         const state=r?effective(r,createdAt):"ready";
-        if(r?.id===id)return {kind:r.digest===digest?"existing":"conflict",ledger:view(l,createdAt)};
-        if(l.tombstones.includes(id))return {kind:"conflict",ledger:view(l,createdAt)};
+        if(r?.id===id)return {kind:r.digest===digest?"existing":"conflict",ledger:view(l,createdAt,replyConfig)};
+        if(l.tombstones.includes(id))return {kind:"conflict",ledger:view(l,createdAt,replyConfig)};
         // This new ID is not known and no claim/ACK has been written. A
         // future-device-clock error is definitive for this attempt only.
-        if(idTime(id)>createdAt+FUTURE_SKEW)return {kind:"clock-ahead",ledger:view(l,createdAt)};
-        if(!fresh(id,createdAt))return {kind:"conflict",ledger:view(l,createdAt)};
-        if(state==="pending")return {kind:"conflict",ledger:view(l,createdAt)};
+        if(idTime(id)>createdAt+FUTURE_SKEW)return {kind:"clock-ahead",ledger:view(l,createdAt,replyConfig)};
+        if(!fresh(id,createdAt))return {kind:"conflict",ledger:view(l,createdAt,replyConfig)};
+        if(state==="pending")return {kind:"conflict",ledger:view(l,createdAt,replyConfig)};
         let absentAck=false;
         if(state==="unknown"){
-          if(ack!==r.id)return {kind:"conflict",ledger:view(l,createdAt)};
+          if(ack!==r.id)return {kind:"conflict",ledger:view(l,createdAt,replyConfig)};
         }else if(ack!==null){
           // Explicit duplicate-risk confirmation for a locally attempted ID
           // that never reached storage. Atomically tombstone it before the
           // distinct new claim. Never override any active pending/unknown.
-          if(ack===r?.id||l.tombstones.includes(ack))return {kind:"conflict",ledger:view(l,createdAt)};
-          if(idTime(ack)>createdAt+FUTURE_SKEW)return {kind:"conflict",ledger:view(l,createdAt)};
+          if(ack===r?.id||l.tombstones.includes(ack))return {kind:"conflict",ledger:view(l,createdAt,replyConfig)};
+          if(idTime(ack)>createdAt+FUTURE_SKEW)return {kind:"conflict",ledger:view(l,createdAt,replyConfig)};
           absentAck=keep(ack,createdAt);
         }
         const count=l.tombstones.length+(r&&keep(r.id,createdAt)?1:0)+1+(absentAck?1:0);
-        if(count>CAP)return {kind:"cap",ledger:view(l,createdAt)};
+        if(count>CAP)return {kind:"cap",ledger:view(l,createdAt,replyConfig)};
         const tombstones=[...l.tombstones,...(r&&keep(r.id,createdAt)?[r.id]:[]),...(absentAck?[ack]:[])];
         const next={owner:ownerKey,highWater:createdAt,tombstones,current:{id,digest,state:"pending",
           createdAt,pendingUntil,visibleUntil}};
-        return {kind:"won",ledger:write(next,createdAt)};
+        // Same transaction as the claim: the previous question's code and
+        // answer end here, and this question's code hash begins.
+        dropAnswer();
+        if(codeHash!==undefined)storage.kv.put(ANSWER_KEY,{requestId:id,codeHash,config:replyConfig,
+          expiresAt:createdAt+CODE_TTL_MS,deleteAt:createdAt+ANSWER_KEEP_MS,answer:null});
+        return {kind:"won",ledger:write(next,createdAt,replyConfig)};
+      };
+      // With a code, the claim and its deletion alarm commit together or not at
+      // all: a failed alarm leaves the ID unclaimed and nothing sent.
+      const out=codeHash===undefined?storage.transactionSync(decide):await storage.transaction(async txn=>{
+        const r=decide();if(r.kind==="won")await txn.setAlarm(createdAt+ANSWER_KEEP_MS);return r;
       });
       // No external call until atomic durable claim acknowledged. Sync failure
       // remains ambiguous at caller, never a retry or reset.
       await storage.sync();return out;
     },
-    async finish(k,id,digest,value,t){
+    async finish(k,id,digest,value,t,config=null){
       authorized(k);if(!validId(id)||!digestOk(digest)||!STATES.has(value?.state)||
         value.state==="pending")throw Error("invalid terminal");
       const clean=value.state==="launched"?
@@ -135,9 +189,36 @@ export function createQuestionStore(storage,ownerKey){
       const out=storage.transactionSync(()=>{
         const l=compact(load(),t),r=l.current;
         if(r?.id!==id||r.digest!==digest||r.state!=="pending")throw Error("stale receipt");
-        const current=validateRecord({...r,...clean});return write({...l,current},t);
+        const current=validateRecord({...r,...clean});
+        // Definitely never started, so nothing sent under its code can be
+        // Claude's answer: drop code and answer. Unknown keeps waiting.
+        if(clean.state==="rejected")dropAnswer();
+        return write({...l,current},t,config);
       });
       await storage.sync();return out;
+    },
+    // First valid answer wins. Every refusal returns the same value.
+    // Time is this object's own, read inside the transaction and again after the
+    // alarm is set: neither the caller's clock nor a delay on the way counts.
+    async submit(codeHash,text,authorizedUntil,config){
+      if(!digestOk(codeHash)||!digestOk(config)||!validAnswer(text)||
+        (authorizedUntil!==null&&!time(authorizedUntil)))return {accepted:false};
+      // The answer and its deletion alarm commit together, or neither does.
+      const accepted=await storage.transaction(async txn=>{
+        const slot=storage.kv.get(ANSWER_KEY);
+        if(slot===undefined)return false;
+        const l=load(),clock=()=>Math.max(now(),l.highWater),t=clock();
+        const live=at=>codeOpen(slot,config,at)&&(authorizedUntil===null||at<authorizedUntil);
+        if(!sameDigest(slot.codeHash,codeHash)||slot.answer!==null||slot.requestId!==l.current?.id||
+          !live(t))return false;
+        const until=t+ANSWER_KEEP_MS;
+        storage.kv.put(ANSWER_KEY,{...slot,deleteAt:until,answer:{text,at:t}});
+        await txn.setAlarm(until);
+        if(!live(clock()))throw EXPIRED;
+        return true;
+      }).catch(e=>{if(e===EXPIRED)return false;throw e;});
+      if(!accepted)return {accepted:false};
+      await storage.sync();return {accepted:true};
     }
   });
 }
@@ -145,10 +226,10 @@ const response=(status,body)=>({status,body:{version:2,feature:"claude-test-a",.
 const unavailable=()=>response(503,{available:false});
 const denied=()=>response(403,{available:false});
 export function createQuestionLauncher({origin,ownerKey,verifyOwner,configured,
-  store,digestQuestion,dispatchQuestion,now,pendingMs=30_000,visibleMs=86_400_000}){
+  store,digestQuestion,dispatchQuestion,now,issueCode,pendingMs=30_000,visibleMs=86_400_000}){
   if(typeof origin!=="string"||!/^https:\/\/[a-z0-9.-]+$(?![\s\S])/.test(origin)||
     typeof ownerKey!=="string"||!ownerKey||[verifyOwner,configured,digestQuestion,
-      dispatchQuestion,now,store?.read,store?.claim,store?.finish].some(x=>typeof x!=="function")||
+      dispatchQuestion,now,store?.read,store?.claim,store?.finish].some(x=>typeof x!=="function")||(issueCode!==undefined&&typeof issueCode!=="function")||
     !time(pendingMs)||pendingMs<=0||!time(visibleMs)||visibleMs<=pendingMs)
     throw Error("invalid launcher");
   async function access(req){
@@ -159,7 +240,7 @@ export function createQuestionLauncher({origin,ownerKey,verifyOwner,configured,
   async function enabled(){try{return await configured()===true;}catch{return false;}}
   async function expose(req,l,code=200,extra={}){
     try{if(!await access(req)||!await enabled())return denied();
-      return response(code,{...projection(l,now()),...extra});}
+      return response(code,{...projection(l,now(),issueCode!==undefined),...extra});}
     catch{return unavailable();}
   }
   return async function handle(req){
@@ -180,15 +261,18 @@ export function createQuestionLauncher({origin,ownerKey,verifyOwner,configured,
     if(b.text.length>QUESTION_MAX)return response(400,{available:true,error:"question-too-long"});
     if(!validQuestion(b.text))return response(400,{available:true,error:"invalid-request"});
     const id=b.requestId,text=b.text,ack=keys.length===4?b.acknowledgesUnknown:null;
-    let digest,claim;
+    let digest,claim,issued;
     try{
       digest=await digestQuestion(id,text);
       if(!digestOk(digest))return unavailable();
       if(!await access(req)||!await enabled())return denied();
       const t=now();
       if(!time(t)||!time(t+visibleMs))return unavailable();
+      // Issued with the claim; only a winning claim stores the hash and sends
+      // the code. Any other outcome simply forgets it.
+      issued=await issueCode?.();
       claim=await store.claim(ownerKey,{id,digest,ack,createdAt:t,
-        pendingUntil:t+pendingMs,visibleUntil:t+visibleMs});
+        pendingUntil:t+pendingMs,visibleUntil:t+visibleMs,...(issued?{codeHash:issued.codeHash,replyConfig:issued.replyConfig}:{})});
       if(claim?.kind==="existing")return expose(req,claim.ledger);
       if(claim?.kind==="clock-ahead"){
         if(!await access(req)||!await enabled())return denied();
@@ -202,7 +286,7 @@ export function createQuestionLauncher({origin,ownerKey,verifyOwner,configured,
     }catch{return unavailable();}
     let result={state:"rejected"};
     if(await access(req)&&await enabled()&&now()<claim.ledger.current.pendingUntil){
-      try{result=providerResult(await dispatchQuestion(text));}catch{result={state:"unknown"};}
+      try{result=providerResult(await (issued?dispatchQuestion(text,issued.code):dispatchQuestion(text)));}catch{result={state:"unknown"};}
     }
     try{
       const l=await store.finish(ownerKey,id,digest,result,now());

@@ -515,3 +515,179 @@ test('expired access provides same-tab sign-in link and retains unresolved recei
  assert.match(f.nodes.status.textContent,/After signing in again in this tab/);assert.doesNotMatch(f.nodes.status.textContent,/Reopen this tab|not sent/i);
  assert.equal(createTabMarker(storage).read().requestId,id1);assert.equal(f.calls.length,2);
 });
+
+const waiting={state:'waiting',expiresAt:1766901800000};
+const answered={state:'answered',text:'58\n<img src=x onerror=alert(1)>',answeredAt:1766900042000};
+const ansStatus=f=>find(f.pane(),'data-test-a-answer-status','');
+const ansText=f=>find(f.pane(),'data-test-a-answer-text','');
+test('optional answer states distinguish off, missing, waiting, answered and expired; exact answer is plain text',async()=>{
+ for (const [answer,label] of [[undefined,'Answers stay in Claude.'],[{state:'none'},'No answer is available'],[waiting,'Waiting for Claude'],[answered,'Claude answered'],[{state:'expired'},'Answer delivery to CrewWard has ended']]){
+  const f=fixture(url=>respond(url,state('launched',id1,{sessionUrl:session1,...(answer?{answer}:{})})));
+  await f.entry.ready;f.open();assert.ok(ansStatus(f).textContent.includes(label));
+  assert.equal(ansText(f).textContent,answer?.state==='answered'?answer.text:'');assert.equal(ansText(f).children.length,0);
+  f.entry.end();
+ }
+});
+test('new question requires deliberate answer-loss acknowledgement tied to the exact answer state; no automatic new launch',async()=>{
+ const f=fixture((url,opts,n)=>n===1?respond(url,state('launched',id1,{sessionUrl:session1,answer:waiting})):
+ n===2?respond(url,state('launched',id1,{sessionUrl:session1,answer:answered})):respond(url,state('launched',id2,{sessionUrl:session2,answer:waiting})),{ids:[id2]});
+ await f.entry.ready;f.open();f.type('new question');
+ const confirm=()=>f.btn('I understand. End the previous answer');
+ await f.launch();assert.equal(f.calls.length,1);assert.equal(f.btn('Send question').disabled,true);
+ confirm().dispatch('click');assert.equal(f.calls.length,1);assert.equal(f.btn('Send question').disabled,false);
+ await f.refresh();assert.equal(f.btn('Send question').disabled,true);assert.match(ansText(f).textContent,/58/);
+ await f.launch();assert.equal(f.calls.length,2);confirm().dispatch('click');await f.launch();assert.equal(f.calls.length,3);
+ assert.equal(body(f.calls[2]).text,'new question');assert.equal(ansText(f).textContent,'');f.entry.end();
+});
+test('answer can arrive independently of pending or unknown launch; does not imply launch confirmation or authorize resend',async()=>{
+ for(const kind of ['pending','unknown']){
+  const f=fixture((url,opts,n)=>n===1?fixtureReady(url):respond(url,state(kind,id1,{answer:answered})));
+  await f.entry.ready;f.open();f.type(typed);await f.launch();
+  assert.equal(ansText(f).textContent,answered.text);assert.equal(f.form().hidden,true);
+  await f.launch();assert.equal(f.calls.length,2);const retained=ansText(f);f.entry.end();assert.equal(retained.textContent,'');
+ }
+});
+test('waiting answer polls only read-only status; answering stops further polls and never acknowledges launch uncertainty',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const f=fixture((url,opts,n)=>respond(url,state('unknown',id1,{answer:n===1?waiting:answered})));
+ await f.entry.ready;f.open();assert.equal(f.risk().disabled,true);
+ t.mock.timers.tick(15000);
+ // Fake async response streams finish on microtasks.
+ for(let i=0;i<50;i++)await Promise.resolve();
+ assert.equal(f.calls.length,2);assert.equal(f.calls[1].options.method,'GET');assert.equal(ansText(f).textContent,answered.text);assert.equal(f.risk().disabled,true);
+ t.mock.timers.tick(60000);assert.equal(f.calls.length,2);f.entry.end();assert.equal(f.calls.length,2);
+});
+test('valid 8000-unit answer fits bounded JSON; malformed/oversized answers and non-receipt responses remain unverified',async()=>{
+ const escaped=String.fromCharCode(1).repeat(8000);
+ const replies=[state('launched',id1,{sessionUrl:session1,answer:{state:'answered',text:escaped,answeredAt:1766900042000}}),
+ state('launched',id1,{sessionUrl:session1,answer:{state:'answered',text:'x'.repeat(8001),answeredAt:1766900042000}}),
+ state('ready',null,{answer:answered}),state('pending',id1,{answer:{state:'waiting',expiresAt:-1}}),state('pending',id1,{answer:{state:'none',text:'unexpected'}})];
+ let i=0;const client=createTestAClient(origin,url=>respond(url,replies[i++]));
+ assert.equal((await client.check()).state.answer.text,escaped);
+ for(let j=1;j<replies.length;j++)assert.equal((await client.check()).kind,'unknown');client.end();
+});
+
+test('revised answer contract rejects answers on definite launch refusal and permits earlier expired or answered reports even with replies off',async()=>{
+ for(const answer of [waiting,answered,{state:'expired'}])assert.equal(normalizeStatus(state('rejected',id1,{answer})),null);
+ assert.equal(normalizeStatus(state('rejected',id1,{answer:{state:'none'}})).answer.state,'none');
+ for(const answer of [answered,{state:'expired'}]){
+  const f=fixture(url=>respond(url,state('launched',id1,{sessionUrl:session1,answer})));
+  await f.entry.ready;f.open();assert.equal(ansText(f).textContent,answer.state==='answered'?answer.text:'');
+  if(answer.state==='expired')assert.match(ansStatus(f).textContent,/reply settings may have changed/);
+  f.entry.end();
+ }
+});
+// Counts every DOM write below a node, including writes of an equal value.
+function watchWrites(root){
+ const writes=[];
+ for(const node of walk(root)){
+  for(const key of ['textContent','hidden','disabled','value','href','tabIndex']){
+   let held=node[key];Object.defineProperty(node,key,{configurable:true,get:()=>held,set(next){writes.push(key);held=next;}});
+  }
+  for(const key of ['append','prepend','replaceChildren','remove','setAttribute','focus']){
+   const real=node[key];node[key]=function(...args){writes.push(key);return real.apply(this,args);};
+  }
+ }
+ return writes;
+}
+const spoken=f=>find(f.pane(),'data-test-a-answer-spoken','');
+const panel=f=>find(f.pane(),'aria-label','Claude answer');
+const link=f=>find(f.pane(),'data-test-a-session-link','');
+const nextPoll=async t=>{t.mock.timers.tick(15000);for(let i=0;i<50;i++)await Promise.resolve();};
+test('an unchanged poll writes nothing to the page; a failed poll keeps the form, link and draft and tries again',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});let fail=false;
+ const f=fixture(url=>{if(fail)throw Error('offline');return respond(url,state('launched',id1,{sessionUrl:session1,answer:waiting}));});
+ await f.entry.ready;f.open();f.btn('I understand. End the previous answer').dispatch('click');f.type('Next question');
+ t.mock.timers.tick(10000);const anchor=link(f),writes=watchWrites(f.pane());
+ t.mock.timers.tick(5000);for(let i=0;i<50;i++)await Promise.resolve();
+ for(let n=3;n<6;n++){assert.equal(f.calls.length,n-1);assert.deepEqual(writes,[]);await nextPoll(t);}
+ fail=true;await nextPoll(t);assert.deepEqual(writes,['textContent']);assert.match(ansStatus(f).textContent,/Trying again/);
+ assert.equal(f.form().hidden,false);assert.equal(f.input().value,'Next question');assert.equal(f.btn('Send question').disabled,false);
+ fail=false;await nextPoll(t);assert.deepEqual(writes,['textContent','textContent']);assert.match(ansStatus(f).textContent,/Waiting for Claude/);
+ assert.equal(link(f),anchor);f.entry.end();
+});
+test('an answer arriving mid-draft keeps the form, draft and link, moves no focus, and asks again before ending the answer',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const f=fixture((url,opts,n)=>respond(url,state('launched',id1,{sessionUrl:session1,answer:n<3?waiting:answered})));
+ await f.entry.ready;f.open();f.btn('I understand. End the previous answer').dispatch('click');f.type('Next question');
+ const anchor=link(f),input=f.input(),form=f.form();await nextPoll(t);
+ const writes=watchWrites(f.pane());await nextPoll(t);
+ assert.equal(ansText(f).textContent,answered.text);assert.equal(link(f),anchor);assert.equal(f.input(),input);assert.equal(f.form(),form);
+ assert.equal(form.hidden,false);assert.equal(input.disabled,false);assert.equal(input.value,'Next question');
+ for(const key of ['focus','replaceChildren','append','remove','value','href'])assert.ok(!writes.includes(key),key);
+ assert.equal(f.btn('Send question').disabled,true);assert.equal(f.btn('I understand. End the previous answer').disabled,false);f.entry.end();
+});
+test('a question sent while a poll is still in flight goes once, and the late poll result is ignored',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});let late;
+ const f=fixture((url,opts,n)=>n===2?new Promise(done=>{late=()=>done(respond(url,state('launched',id1,{sessionUrl:session1,answer:answered})));}):
+  respond(url,opts.method==='POST'?state('launched',id2,{sessionUrl:session2,answer:waiting}):state('launched',id1,{sessionUrl:session1,answer:waiting})),{ids:[id2]});
+ await f.entry.ready;f.open();f.btn('I understand. End the previous answer').dispatch('click');f.type('Second');await nextPoll(t);
+ assert.equal(f.form().hidden,false);await f.launch();assert.equal(f.calls.length,3);assert.equal(link(f).href,session2);
+ late();for(let i=0;i<50;i++)await Promise.resolve();
+ assert.equal(link(f).href,session2);assert.equal(ansText(f).textContent,'');assert.match(ansStatus(f).textContent,/Waiting for Claude/);f.entry.end();
+});
+test('the answer is announced once and politely; a long one by its beginning; the answer region is labelled and focusable',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ for(const [text,said] of [['58','Claude answered: 58'],['🌞'.repeat(201),'Claude answered. It begins: '+'🌞'.repeat(200)+'… The full answer is in the Claude answer region.']]){
+  const f=fixture((url,opts,n)=>respond(url,state('launched',id1,{sessionUrl:session1,answer:n===1?waiting:{...answered,text}})));
+  await f.entry.ready;f.open();assert.equal(spoken(f)['aria-live'],'polite');assert.equal(ansStatus(f)['aria-live'],undefined);assert.equal(panel(f).tabIndex,-1);
+  await nextPoll(t);assert.equal(spoken(f).textContent,said);assert.equal(ansText(f).textContent,text);
+  assert.equal(panel(f).tabIndex,0);assert.equal(panel(f)['aria-label'],'Claude answer');assert.ok(!f.status().textContent.includes(text));
+  t.mock.timers.tick(10000);assert.equal(spoken(f).textContent,'');
+  await f.refresh();assert.equal(spoken(f).textContent,'');assert.equal(ansText(f).textContent,text);f.entry.end();
+ }
+});
+test('after an unclear launch, the acknowledgement stays through polls and an arriving answer until used or the launch state changes',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ for(const end of ['use','change']){
+  const f=fixture((url,opts,n)=>respond(url,n<5?state('unknown',id1,{answer:waiting}):n===5&&end==='use'?state('unknown',id1,{answer:answered}):
+   state('launched',id1,{sessionUrl:session1,answer:waiting})));
+  await f.entry.ready;f.open();assert.equal(f.risk().disabled,true);
+  await f.refresh();const said=f.status().textContent;assert.equal(f.risk().disabled,false);
+  for(let i=0;i<2;i++){await nextPoll(t);assert.equal(f.risk().disabled,false);assert.equal(f.risk().parent.hidden,false);assert.equal(f.status().textContent,said);}
+  await nextPoll(t);assert.equal(f.calls.length,5);
+  if(end==='change'){assert.equal(f.risk().disabled,true);assert.equal(link(f).href,session1);f.entry.end();continue;}
+  assert.equal(ansText(f).textContent,answered.text);assert.equal(f.risk().disabled,false);
+  f.risk().dispatch('click');assert.equal(f.form().hidden,false);assert.equal(f.input().focused,true);assert.equal(f.risk().disabled,true);f.entry.end();
+ }
+});
+test('an answer without its question in this tab says which question it belongs to and that the question is not kept',async()=>{
+ const f=fixture((url,opts,n)=>respond(url,state('launched',n===1?id1:id2,{sessionUrl:session1,answer:answered})),{ids:[id2]});
+ await f.entry.ready;f.open();const note=find(f.pane(),'data-test-a-answer-source','');
+ assert.equal(note.hidden,false);assert.match(note.textContent,/last question you sent.*does not keep/);
+ f.btn('I understand. End the previous answer').dispatch('click');f.type('New');await f.launch();
+ assert.equal(ansText(f).textContent,answered.text);assert.equal(note.hidden,true);f.entry.end();
+});
+test('every explicit answer clear empties the spoken copy at once and leaves no timer that touches it',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const answeredState=state('launched',id1,{sessionUrl:session1,answer:{...answered,text:'private 58'}});
+ const paths={
+  'new send':async f=>{f.btn('I understand. End the previous answer').dispatch('click');f.type('Next');f.launch();},
+  'unknown state':async f=>{await f.refresh();},
+  'clock rejection':async f=>{f.btn('I understand. End the previous answer').dispatch('click');f.type('Next');await f.launch();},
+  'page close':async f=>{f.doc.defaultView.dispatch('pagehide');},
+  'local close':async f=>{f.entry.end();}
+ };
+ for(const [name,clear] of Object.entries(paths)){
+  const f=fixture((url,opts,n)=>{
+   if(n===1)return respond(url,answeredState);
+   if(name==='new send')return new Promise(()=>{});
+   if(name==='clock rejection')return respond(url,{version:2,feature:'claude-test-a',available:true,error:'request-clock-ahead',requestId:id2},{code:400});
+   throw Error('offline');
+  },{ids:[id2]});
+  await f.entry.ready;f.open();const node=spoken(f),text=ansText(f);
+  assert.equal(node.textContent,'Claude answered: private 58',name);
+  await clear(f);assert.equal(node.textContent,'',name);assert.equal(text.textContent,'',name);
+  // A leftover timer would empty whatever is announced next.
+  node.textContent='later announcement';t.mock.timers.tick(10000);assert.equal(node.textContent,'later announcement',name);f.entry.end();
+ }
+});
+test('unchanged and failed polls leave a current announcement alone',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});let release;
+ const f=fixture((url,opts,n)=>n===3?new Promise((_,no)=>{release=()=>no(Error('offline'));}):n===4?new Promise(ok=>{release=()=>ok(respond(url,state('launched',id1,{sessionUrl:session1,answer:waiting})));}):
+  respond(url,state('launched',id1,{sessionUrl:session1,answer:waiting})));
+ await f.entry.ready;f.open();await nextPoll(t);assert.equal(f.calls.length,2);const node=spoken(f);
+ node.textContent='current announcement';
+ for(let i=0;i<2;i++){await nextPoll(t);release();for(let j=0;j<50;j++)await Promise.resolve();assert.equal(node.textContent,'current announcement');}
+ assert.equal(f.calls.length,4);f.entry.end();
+});

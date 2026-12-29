@@ -12,6 +12,8 @@ const TOKEN="sk-ant-oat01-SYNTHETIC-NOT-A-SECRET";
 const Q1="what is 31 plus 27?",Q2="what is 9 plus 4?\n\u4f60\u597d";
 let runtime=null;
 const stats={publicKeys:0,providerCalls:0,providerAborts:0,badRequests:0,firstQuestion:0,secondQuestion:0};
+// What the synthetic provider was sent; read only through the fixture path.
+const fired=[];
 function fakeHttp(url,payload,status=200,extra={}){
   // Real local Workerd Headers/ReadableStream; synthetic URL metadata.
   const r=new Response(JSON.stringify(payload),{status,headers:{"content-type":"application/json",...extra}});
@@ -27,15 +29,31 @@ function requireOnlyLocal(env){
 // Test-only RPC, never exported by production entry or routed via HTTP.
 export class CrewWardTestAOwner extends BaseOwner{
   #localCtx;#localEnv;
-  constructor(ctx,env){super(ctx,env);this.#localCtx=ctx;this.#localEnv=env;}
+  constructor(ctx,env){
+    // Only the acceptance clock moves; alarms and clean-up stay on real time.
+    super(ctx,env,()=>Date.now()+Number(env.TEST_A_DO_TIME_OFFSET??env.TEST_A_SYNTHETIC_TIME_OFFSET??"0"));this.#localCtx=ctx;this.#localEnv=env;
+    // The real transaction runs; only its alarm fails, after being set.
+    if(requireOnlyLocal(env)&&env.TEST_A_ALARM_FAILS==="true"){
+      const real=ctx.storage.transaction.bind(ctx.storage);
+      ctx.storage.transaction=fn=>real(txn=>fn({setAlarm:async t=>{await txn.setAlarm(t);throw Error("synthetic alarm failure "+JSON.stringify(ctx.storage.kv.get("crewward-test-a-answer-v1")));}}));
+    }
+  }
+  async dropLocalAlarm(){
+    if(!requireOnlyLocal(this.#localEnv))throw Error("not synthetic local fixture");
+    await this.#localCtx.storage.deleteAlarm();
+  }
   async inspectLocalLedger(){
     if(!requireOnlyLocal(this.#localEnv))throw Error("not synthetic local fixture");
     return this.#localCtx.storage.kv.get("crewward-test-a-questions-v3");
   }
+  async inspectLocalAnswer(){
+    if(!requireOnlyLocal(this.#localEnv))throw Error("not synthetic local fixture");
+    return {slot:this.#localCtx.storage.kv.get("crewward-test-a-answer-v1"),alarm:await this.#localCtx.storage.getAlarm()};
+  }
 }
 function init(env){
   const offset=Number(env.TEST_A_SYNTHETIC_TIME_OFFSET??"0");
-  if(!Number.isSafeInteger(offset)||![0,86400001].includes(offset))throw Error("local fixture invalid clock");
+  if(!Number.isSafeInteger(offset)||![0,86400001,1800001,-86396000].includes(offset))throw Error("local fixture invalid clock");
   const jwks=JSON.parse(env.TEST_A_SYNTHETIC_JWKS),scenario=env.TEST_A_SYNTHETIC_SCENARIO;
   if(!["success","timeout-once","redirect","reject-once","jwks-redirect","documented-session"].includes(scenario))
     throw Error("local fixture invalid");
@@ -47,6 +65,7 @@ function init(env){
     makeAbortController:()=>new AbortController(),scheduleTimeout:(fn,ms)=>setTimeout(fn,ms),
     cancelTimeout:id=>clearTimeout(id),decodeUtf8:a=>new TextDecoder("utf-8",{fatal:true}).decode(a),
     encodeUtf8:text=>new TextEncoder().encode(text),now:()=>Date.now()+offset,
+    randomBytes:n=>crypto.getRandomValues(new Uint8Array(n)),
     fetchPublicKeys:async(url,init)=>{
       if(url!==ISSUER+"/cdn-cgi/access/certs"||init.method!=="GET"||init.redirect!=="manual"||
         init.cache!=="no-store"||Object.keys(init.headers).length!==1||
@@ -64,10 +83,11 @@ function init(env){
         init.headers.authorization!=="Bearer "+TOKEN||init.headers["anthropic-version"]!=="2026-10-21"||
         init.headers["content-type"]!=="application/json"||init.headers.accept!=="application/json"||
         Object.keys(init.headers).length!==4||!payload||Object.keys(payload).length!==1||
-        (payload.text!==Q1&&payload.text!==Q2)||init.body!==JSON.stringify({text:payload.text})){
+        (env.CREWWARD_REPLY_HOST&&env.CF_VERSION_METADATA?.id&&env.CREWWARD_REPLY_ACTIVATION&&(env.CREWWARD_REPLY_AUTH==="access"&&env.CREWWARD_REPLY_AUD&&env.CREWWARD_REPLY_AUD!==AUD||env.CREWWARD_REPLY_AUTH==="key"&&env.CREWWARD_REPLY_KEY)?!/^CREWWARD-REPLY v1\nCODE: [A-Za-z0-9_-]{43}\nQUESTION: ".*"$/.test(payload.text):
+          payload.text!==Q1&&payload.text!==Q2)||init.body!==JSON.stringify({text:payload.text})){
         stats.badRequests++;throw Error("local provider request mismatch");
       }
-      stats.providerCalls++;
+      stats.providerCalls++;fired.push(payload.text);
       if(payload.text===Q1)stats.firstQuestion++;else stats.secondQuestion++;
       if(scenario==="timeout-once"&&stats.providerCalls===1)
         return new Promise((_,reject)=>{init.signal.addEventListener("abort",()=>{
@@ -84,10 +104,19 @@ export default {async fetch(request,env){
   if(!requireOnlyLocal(env))return new Response(null,{status:404});
   const u=new URL(request.url);
   if(u.origin===LOCAL_ORIGIN&&u.pathname==="/__local-fixture/stats"&&
-    u.search===""&&request.method==="GET")
+    u.search===""&&request.method==="GET"){
+    console.log("local-fixture-log-marker");
     return new Response(JSON.stringify(stats),{headers:{"content-type":"application/json","cache-control":"no-store"}});
+  }
+  if(u.origin===LOCAL_ORIGIN&&u.pathname==="/__local-fixture/fired"&&request.method==="GET")
+    return new Response(JSON.stringify(fired),{headers:{"content-type":"application/json","cache-control":"no-store"}});
   try{
     if(!runtime)runtime=init(env);
-    return await runtime.fetch(request,env);
+    // A request from an older deployed version, or one held up on its way in.
+    const edge={...env,...(env.TEST_A_EDGE_VERSION?{CF_VERSION_METADATA:{id:env.TEST_A_EDGE_VERSION}}:{})};
+    if(env.TEST_A_SUBMIT_DELAY&&u.origin!==LOCAL_ORIGIN)edge.CREWWARD_TEST_A_OWNER={getByName:name=>({submit:async(...a)=>{
+      await new Promise(r=>setTimeout(r,Number(env.TEST_A_SUBMIT_DELAY)));
+      return env.CREWWARD_TEST_A_OWNER.getByName(name).submit(...a);}})};
+    return await runtime.fetch(request,edge);
   }catch{return new Response(null,{status:503,headers:{"cache-control":"no-store"}});}
 }};

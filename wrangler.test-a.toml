@@ -17,7 +17,21 @@ CREWWARD_TEST_A_ACCESS_AUD = ""
 CREWWARD_TEST_A_OWNER_EMAIL = ""
 CREWWARD_TEST_A_ROUTINE_ID = ""
 CREWWARD_TEST_A_URL = ""
+# Second hostname for Claude's answers (bare host, no https://). Empty = closed.
+CREWWARD_REPLY_HOST = ""
+# "access": the reply host's OWN owner-only Access application, Managed OAuth on;
+# its audience tag goes in CREWWARD_REPLY_AUD and must differ from the one above.
+# "key": needs CREWWARD_REPLY_KEY (32+ random characters) instead, an encrypted
+# secret, NOT a var. Anything else closes the reply host.
+CREWWARD_REPLY_AUTH = "access"
+CREWWARD_REPLY_AUD = ""
+# A new, never reused name each time replies are switched on. Empty = closed.
+CREWWARD_REPLY_ACTIVATION = ""
 # CREWWARD_TEST_A_TOKEN is an owner-entered encrypted secret, NOT a var.
+
+# Id of the deployed version; every open code ends with it. Missing = replies closed.
+[version_metadata]
+binding = "CF_VERSION_METADATA"
 
 [[durable_objects.bindings]]
 name = "CREWWARD_TEST_A_OWNER"

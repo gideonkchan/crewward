@@ -189,3 +189,6 @@ html.cw-admin-page body {margin:0;background:#0d1727;color:#f6faff;font:1rem/1.5
 
 /* Standalone Test A places its session link immediately after launch status. */
 [data-standalone-workspace] .cw-test-a [data-test-a-session-link] {display:inline-flex;align-items:center;box-sizing:border-box;min-height:44px;max-width:100%;padding:.55rem .8rem;overflow-wrap:anywhere;border:1px solid currentColor;border-radius:.5rem}
+
+[data-standalone-workspace] .cw-test-a [data-test-a-answer-text] {white-space:pre-wrap;overflow-wrap:anywhere}
+[data-standalone-workspace] .cw-test-a .cw-test-a-spoken {position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
