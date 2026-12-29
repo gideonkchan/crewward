@@ -16,7 +16,7 @@ class Node {
  scrollIntoView(options){this.scrollOptions=options;}
  reset(){walk(this).forEach(n=>{if(n.tag==='input'||n.tag==='textarea')n.value='';});}
  set innerHTML(_){throw new Error('Only text and nodes are allowed');}
- dispatch(k){return this.events[k]?.({preventDefault(){}});}
+ dispatch(k,event={}){return this.events[k]?.({preventDefault(){},...event});}
 }
 const walk=n=>[n,...n.children.flatMap(walk)];
 const find=(r,key,value)=>walk(r).find(n=>n[key]===value);
@@ -77,7 +77,7 @@ test('standalone /admin reads capability only, creates no receipt until explicit
   assert.equal(f.nodes.desk.hidden,false);assert.match(f.nodes.status.textContent,/Open Workspace menu, then Talk to an agent/);
   assert.equal(find(f.nodes.desk,'className','cw-desk-menu').open,false);
   assert.equal(f.pane().hidden,true);f.open();assert.equal(f.pane().hidden,false);
-  assert.equal(f.input().maxLength,undefined);assert.equal(f.storage.writes.length,0);assert.equal(f.btn('Send question').disabled,true);
+  assert.equal(f.input().maxLength,undefined);assert.equal(f.storage.writes.length,0);assert.equal(f.btn('Send').disabled,true);
   f.type('Question draft');assert.equal(f.generated,0);assert.equal(f.calls.length,1);
   f.btn('Connections').dispatch('click');
   assert.ok(find(f.nodes.desk,'textContent','Claude Test A is configured for this owner session. Each question starts a new session; launch status appears in Talk to an agent.'));
@@ -96,7 +96,7 @@ test('denied or malformed capability never lists Claude, admits a question or le
       }
     });
     await f.entry.ready;
-    assert.equal(f.btn('Claude (Test A)'),undefined);assert.equal(f.btn('Send question'),undefined);assert.equal(f.calls.length,1);assert.equal(f.generated,0);
+    assert.equal(f.btn('Claude (Test A)'),undefined);assert.equal(f.btn('Send'),undefined);assert.equal(f.calls.length,1);assert.equal(f.generated,0);
     if(kind==='denied')assert.match(f.nodes.status.textContent,/owner email and the one-time code/);
     f.entry.end();
   }
@@ -106,7 +106,7 @@ test('exact typed question is sent once via POST v2 and shown verbatim; success 
   const f=fixture((url,opts,n)=>n===1?fixtureReady(url):n===2?new Promise(r=>{settle=()=>r(respond(url,state('launched',id1,{sessionUrl:session1})));}):
     respond(url,state('launched',id2,{sessionUrl:session2})));
   await f.entry.ready;f.open();f.type(typed);
-  const send=f.btn('Send question'),first=f.launch();await f.launch();
+  const send=f.btn('Send'),first=f.launch();await f.launch();
   assert.equal(f.calls.length,2);assert.equal(f.generated,1);assert.equal(send.disabled,true);assert.equal(f.status().focused,true);
   const sent=f.calls[1];assert.equal(sent.url,origin+launchPath);assert.equal(sent.options.method,'POST');
   assert.deepEqual(body(sent),{version:2,requestId:id1,text:typed});
@@ -116,17 +116,18 @@ test('exact typed question is sent once via POST v2 and shown verbatim; success 
   assert.equal(f.sent().textContent,typed);
   settle();await first;
   assert.match(f.status().textContent,/Claude has started. The answer is in Claude./);
-  const oldLink=find(f.pane(),'textContent','Open the new Claude session');
+  const oldLink=find(f.pane(),'textContent','Open in Claude');
   assert.equal(oldLink.href,session1);assert.equal(oldLink.target,'_blank');assert.equal(oldLink.rel,'noopener noreferrer');assert.equal(oldLink.referrerPolicy,'no-referrer');
-  const panel=f.pane().children[0],order=panel.children;
-  assert.equal(order.indexOf(oldLink.parent),order.indexOf(f.status())+1);assert.ok(order.indexOf(oldLink.parent)<order.indexOf(f.form()));
+  const shell=f.pane().children[0],order=walk(shell);
+  assert.ok(order.indexOf(f.status())<order.indexOf(oldLink));assert.ok(order.indexOf(oldLink)<order.indexOf(f.form()));
+  assert.equal(oldLink.parent.parent.parent.tag,'header');
   assert.equal(oldLink['data-test-a-session-link'],'');
   assert.equal(f.input().value,'');assert.equal(f.sent().textContent,typed);assert.equal(f.form().hidden,false);
   f.btn('Overview').dispatch('click');f.open();assert.equal(f.calls.length,2);assert.equal(f.generated,1);
   f.type('A second harmless question');await f.launch();
   assert.deepEqual(body(f.calls[2]),{version:2,requestId:id2,text:'A second harmless question'});
   assert.equal(f.sent().textContent,'A second harmless question');assert.equal(oldLink.href,'');
-  const link=find(f.pane(),'textContent','Open the new Claude session');assert.equal(link.href,session2);assert.equal(f.generated,2);
+  const link=find(f.pane(),'textContent','Open in Claude');assert.equal(link.href,session2);assert.equal(f.generated,2);
   f.entry.end();assert.equal(link.href,'');assert.equal(link.textContent,'');
 });
 test('definite provider refusal and expired terminal allow a new explicit question, never auto retry',async()=>{
@@ -207,13 +208,13 @@ test('exact 1000 UTF-16 limit without truncation; LF allowed, no trim, no other 
   const f=fixture(url=>fixtureReady(url));
   await f.entry.ready;f.open();
   for(const bad of ['', '  ', 'a'.repeat(1001),'x\r','x\u0000','x\u0080','x\u2028','x\u2029','x\uD800','x\uDC00']){
-    f.type(bad);assert.equal(f.btn('Send question').disabled,true);await f.launch();
+    f.type(bad);assert.equal(f.btn('Send').disabled,true);await f.launch();
   }
   assert.equal(f.generated,0);assert.equal(f.calls.length,1);
-  f.type('a'.repeat(1001));assert.equal(f.input().value.length,1001);assert.equal(f.btn('Send question').disabled,true);
+  f.type('a'.repeat(1001));assert.equal(f.input().value.length,1001);assert.equal(f.btn('Send').disabled,true);
   assert.match(find(f.pane(),'id','cw-test-a-input-error').textContent,/too long/);
   assert.equal(find(f.pane(),'id','cw-test-a-count').textContent,'1001 of 1000 characters used');await f.launch();assert.equal(f.calls.length,1);
-  f.type('😀'.repeat(500));assert.equal(f.btn('Send question').disabled,false);
+  f.type('😀'.repeat(500));assert.equal(f.btn('Send').disabled,false);
   assert.equal(find(f.pane(),'id','cw-test-a-count').textContent,'1000 of 1000 characters used');
   f.entry.end();
 });
@@ -408,7 +409,7 @@ test('both observed cse_ and documented session_ links pass exact host/path/ID c
     const f=fixture((path,opts,n)=>n===1?fixtureReady(path):respond(path,state('launched',id1,{sessionUrl:url})));
     await f.entry.ready;f.open();f.type(typed);await f.launch();
     assert.match(f.status().textContent,/Claude has started/);
-    assert.equal(find(f.pane(),'textContent','Open the new Claude session').href,url);
+    assert.equal(find(f.pane(),'textContent','Open in Claude').href,url);
     assert.equal(f.calls.length,2);f.entry.end();
   }
   for(const bad of [
@@ -528,15 +529,15 @@ test('optional answer states distinguish off, missing, waiting, answered and exp
   f.entry.end();
  }
 });
-test('new question requires deliberate answer-loss acknowledgement tied to the exact answer state; no automatic new launch',async()=>{
+test('a new question needs acknowledgement while the answer is waited for, and none once it has arrived; no automatic new launch',async()=>{
  const f=fixture((url,opts,n)=>n===1?respond(url,state('launched',id1,{sessionUrl:session1,answer:waiting})):
  n===2?respond(url,state('launched',id1,{sessionUrl:session1,answer:answered})):respond(url,state('launched',id2,{sessionUrl:session2,answer:waiting})),{ids:[id2]});
  await f.entry.ready;f.open();f.type('new question');
  const confirm=()=>f.btn('I understand. End the previous answer');
- await f.launch();assert.equal(f.calls.length,1);assert.equal(f.btn('Send question').disabled,true);
- confirm().dispatch('click');assert.equal(f.calls.length,1);assert.equal(f.btn('Send question').disabled,false);
- await f.refresh();assert.equal(f.btn('Send question').disabled,true);assert.match(ansText(f).textContent,/58/);
- await f.launch();assert.equal(f.calls.length,2);confirm().dispatch('click');await f.launch();assert.equal(f.calls.length,3);
+ await f.launch();assert.equal(f.calls.length,1);assert.equal(f.btn('Send').disabled,true);
+ confirm().dispatch('click');assert.equal(f.calls.length,1);assert.equal(f.btn('Send').disabled,false);
+ await f.refresh();assert.equal(f.btn('Send').disabled,false);assert.match(ansText(f).textContent,/58/);
+ assert.equal(confirm().disabled,true);await f.launch();assert.equal(f.calls.length,3);
  assert.equal(body(f.calls[2]).text,'new question');assert.equal(ansText(f).textContent,'');f.entry.end();
 });
 test('answer can arrive independently of pending or unknown launch; does not imply launch confirmation or authorize resend',async()=>{
@@ -557,6 +558,14 @@ test('waiting answer polls only read-only status; answering stops further polls 
  assert.equal(f.calls.length,2);assert.equal(f.calls[1].options.method,'GET');assert.equal(ansText(f).textContent,answered.text);assert.equal(f.risk().disabled,true);
  t.mock.timers.tick(60000);assert.equal(f.calls.length,2);f.entry.end();assert.equal(f.calls.length,2);
 });
+test('an answer the server accepts is shown: the limit counts characters, not UTF-16 units',()=>{
+  const read=text=>normalizeStatus(state('launched',id1,{sessionUrl:session1,answer:{state:'answered',text,answeredAt:1766900042000}}));
+  for(const text of ['a'.repeat(7999)+'\u{1F600}','\u{1F600}'.repeat(8000)])
+    assert.equal(read(text)?.answer.text,text);
+  assert.equal(read('\u{1F600}'.repeat(8001)),null);
+  assert.equal(read('a'.repeat(8000)+'\u{1F600}'),null);
+});
+
 test('valid 8000-unit answer fits bounded JSON; malformed/oversized answers and non-receipt responses remain unverified',async()=>{
  const escaped=String.fromCharCode(1).repeat(8000);
  const replies=[state('launched',id1,{sessionUrl:session1,answer:{state:'answered',text:escaped,answeredAt:1766900042000}}),
@@ -602,11 +611,11 @@ test('an unchanged poll writes nothing to the page; a failed poll keeps the form
  t.mock.timers.tick(5000);for(let i=0;i<50;i++)await Promise.resolve();
  for(let n=3;n<6;n++){assert.equal(f.calls.length,n-1);assert.deepEqual(writes,[]);await nextPoll(t);}
  fail=true;await nextPoll(t);assert.deepEqual(writes,['textContent']);assert.match(ansStatus(f).textContent,/Trying again/);
- assert.equal(f.form().hidden,false);assert.equal(f.input().value,'Next question');assert.equal(f.btn('Send question').disabled,false);
+ assert.equal(f.form().hidden,false);assert.equal(f.input().value,'Next question');assert.equal(f.btn('Send').disabled,false);
  fail=false;await nextPoll(t);assert.deepEqual(writes,['textContent','textContent']);assert.match(ansStatus(f).textContent,/Waiting for Claude/);
  assert.equal(link(f),anchor);f.entry.end();
 });
-test('an answer arriving mid-draft keeps the form, draft and link, moves no focus, and asks again before ending the answer',async t=>{
+test('an answer arriving mid-draft keeps the form, draft and link, moves no focus, and leaves Send ready',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});
  const f=fixture((url,opts,n)=>respond(url,state('launched',id1,{sessionUrl:session1,answer:n<3?waiting:answered})));
  await f.entry.ready;f.open();f.btn('I understand. End the previous answer').dispatch('click');f.type('Next question');
@@ -615,7 +624,7 @@ test('an answer arriving mid-draft keeps the form, draft and link, moves no focu
  assert.equal(ansText(f).textContent,answered.text);assert.equal(link(f),anchor);assert.equal(f.input(),input);assert.equal(f.form(),form);
  assert.equal(form.hidden,false);assert.equal(input.disabled,false);assert.equal(input.value,'Next question');
  for(const key of ['focus','replaceChildren','append','remove','value','href'])assert.ok(!writes.includes(key),key);
- assert.equal(f.btn('Send question').disabled,true);assert.equal(f.btn('I understand. End the previous answer').disabled,false);f.entry.end();
+ assert.equal(f.btn('Send').disabled,false);assert.equal(f.btn('I understand. End the previous answer').disabled,true);f.entry.end();
 });
 test('a question sent while a poll is still in flight goes once, and the late poll result is ignored',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});let late;
@@ -655,16 +664,16 @@ test('an answer without its question in this tab says which question it belongs 
  const f=fixture((url,opts,n)=>respond(url,state('launched',n===1?id1:id2,{sessionUrl:session1,answer:answered})),{ids:[id2]});
  await f.entry.ready;f.open();const note=find(f.pane(),'data-test-a-answer-source','');
  assert.equal(note.hidden,false);assert.match(note.textContent,/last question you sent.*does not keep/);
- f.btn('I understand. End the previous answer').dispatch('click');f.type('New');await f.launch();
+ f.type('New');await f.launch();
  assert.equal(ansText(f).textContent,answered.text);assert.equal(note.hidden,true);f.entry.end();
 });
 test('every explicit answer clear empties the spoken copy at once and leaves no timer that touches it',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});
  const answeredState=state('launched',id1,{sessionUrl:session1,answer:{...answered,text:'private 58'}});
  const paths={
-  'new send':async f=>{f.btn('I understand. End the previous answer').dispatch('click');f.type('Next');f.launch();},
+  'new send':async f=>{f.type('Next');f.launch();},
   'unknown state':async f=>{await f.refresh();},
-  'clock rejection':async f=>{f.btn('I understand. End the previous answer').dispatch('click');f.type('Next');await f.launch();},
+  'clock rejection':async f=>{f.type('Next');await f.launch();},
   'page close':async f=>{f.doc.defaultView.dispatch('pagehide');},
   'local close':async f=>{f.entry.end();}
  };
@@ -690,4 +699,114 @@ test('unchanged and failed polls leave a current announcement alone',async t=>{
  node.textContent='current announcement';
  for(let i=0;i<2;i++){await nextPoll(t);release();for(let j=0;j<50;j++)await Promise.resolve();assert.equal(node.textContent,'current announcement');}
  assert.equal(f.calls.length,4);f.entry.end();
+});
+
+test('fresh /admin chat has an explicit fresh-session composer, accessible current transcript, and compact header',async()=>{
+ const f=fixture(url=>fixtureReady(url),{narrow:true});await f.entry.ready;f.open();
+ const shell=find(f.pane(),'data-chat-ui-version','1'),log=find(f.pane(),'aria-label','Current conversation');
+ assert.ok(shell.className.includes('cw-chat'));assert.equal(log.tabIndex,0);
+ assert.equal(find(shell,'tag','header').children[0].children[0].textContent,'Claude');
+ assert.match(find(shell,'id','cw-chat-mode').textContent,/Same-session follow-ups are not available.*never include passwords or keys/);assert.equal(f.input().enterkeyhint,'send');
+ assert.equal(f.btn('Send').disabled,true);assert.equal(f.btn('Send follow-up'),undefined);
+ assert.equal(find(log,'textContent','What would you like to ask Claude?').hidden,false);
+ assert.equal(panel(f).hidden,true);assert.equal(f.calls.length,1);assert.equal(f.generated,0);f.entry.end();
+});
+test('plain Enter invokes the explicitly labelled new-conversation action once; Shift+Enter and composing/modifier keys do not send',async()=>{
+ let settle;
+ const f=fixture((url,opts,n)=>n===1?fixtureReady(url):new Promise(done=>{settle=()=>done(respond(url,state('launched',id1,{sessionUrl:session1,answer:answered})));}));
+ await f.entry.ready;f.open();let prevented=0;
+ const key=extra=>f.input().dispatch('keydown',{key:'Enter',preventDefault(){prevented++;},...extra});
+ await key({});assert.equal(f.calls.length,1);assert.equal(prevented,0);
+ f.type('Hello\nClaude');
+ for(const extra of [{shiftKey:true},{isComposing:true},{keyCode:229},{ctrlKey:true},{altKey:true},{metaKey:true}]){
+  await key(extra);assert.equal(f.calls.length,1);assert.equal(prevented,0);
+ }
+ const sending=key({});assert.equal(prevented,1);assert.equal(f.calls.length,2);
+ await key({});assert.equal(f.calls.length,2);assert.equal(body(f.calls[1]).text,'Hello\nClaude');
+ settle();await sending;assert.equal(f.sent().textContent,'Hello\nClaude');assert.equal(ansText(f).textContent,answered.text);
+ assert.match(f.btn('Send').textContent,/^Send$/);
+ f.type('Another question');const second=key({});assert.equal(f.calls.length,3,'an answered question needs no confirmation');
+ assert.equal(body(f.calls[2]).text,'Another question');settle();await second;f.entry.end();
+});
+test('chat transcript follows a newly arriving answer only if the owner was at its end; no focus or draft lost',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ for(const atEnd of [true,false]){
+  const f=fixture((url,opts,n)=>respond(url,state('launched',id1,{sessionUrl:session1,answer:n===1?waiting:answered})));
+  await f.entry.ready;f.open();f.type('Draft');const input=f.input(),log=find(f.pane(),'aria-label','Current conversation');
+  log.scrollHeight=600;log.clientHeight=120;log.scrollTop=atEnd?480:100;
+  const text=ansText(f);let held=text.textContent;Object.defineProperty(text,'textContent',{get:()=>held,set(next){held=next;if(next===answered.text)log.scrollHeight=900;}});
+  await nextPoll(t);assert.equal(text.textContent,answered.text);
+  assert.equal(log.scrollTop,atEnd?900:100);assert.equal(input.value,'Draft');assert.equal(f.input(),input);assert.equal(input.disabled,false);
+  f.entry.end();
+ }
+});
+test('fresh reload renders an earlier answer not kept in this tab, update guidance and explicit reload never discard draft or send',async()=>{
+ const storage=fakeStorage();let reloads=0;
+ const old=fixture(url=>respond(url,state('launched',id1,{sessionUrl:session1})),{storage});
+ await old.entry.ready;old.open();assert.match(ansStatus(old).textContent,/Answers stay in Claude/);old.entry.end();
+ const fresh=fixture(url=>respond(url,state('launched',id1,{sessionUrl:session1,answer:answered})),{storage});
+ fresh.doc.defaultView.location={reload(){reloads++;}};
+ await fresh.entry.ready;fresh.open();assert.equal(ansText(fresh).textContent,answered.text);
+ assert.equal(find(fresh.pane(),'data-test-a-answer-source','').hidden,false);
+ assert.match(find(fresh.pane(),'textContent','About this chat').textContent,/About this chat/);
+ const reload=find(fresh.pane(),'data-chat-reload','');
+ fresh.type('Do not discard');reload.dispatch('click');assert.equal(reloads,0);assert.equal(reload.disabled,true);
+ fresh.type('');reload.dispatch('click');assert.equal(reloads,1);assert.equal(fresh.calls.length,1);assert.equal(fresh.generated,0);
+ fresh.entry.end();
+});
+test('old or uncertain receipt on reloaded chat keeps the launch locked; reload never starts or acknowledges anything',async()=>{
+ const storage=fakeStorage();assert.equal(createTabMarker(storage).set(id1,null),true);
+ const f=fixture(url=>fixtureReady(url),{storage});let reloads=0;f.doc.defaultView.location={reload(){reloads++;}};
+ await f.entry.ready;f.open();assert.equal(f.form().hidden,true);assert.equal(f.risk().disabled,true);
+ find(f.pane(),'data-chat-reload','').dispatch('click');assert.equal(reloads,1);
+ assert.equal(createTabMarker(storage).read().requestId,id1);assert.equal(f.calls.length,1);assert.equal(f.generated,0);f.entry.end();
+});
+
+const drain=async()=>{for(let i=0;i<50;i++)await Promise.resolve();};
+test('a waiting answer is read every 3 seconds in the first minute, every 15 after, and stops after 30 minutes',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const f=fixture(url=>respond(url,state('launched',id1,{sessionUrl:session1,answer:waiting})));
+ await f.entry.ready;f.open();
+ const step=async ms=>{const before=f.calls.length;t.mock.timers.tick(ms-1);await drain();assert.equal(f.calls.length,before);
+  t.mock.timers.tick(1);await drain();assert.equal(f.calls.length,before+1);};
+ for(let i=0;i<20;i++)await step(3000);
+ for(let i=0;i<116;i++)await step(15000);
+ const last=f.calls.length;t.mock.timers.tick(60000);await drain();assert.equal(f.calls.length,last);f.entry.end();
+});
+test('coming back to the tab reads a waiting answer at once',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const f=fixture((url,opts,n)=>respond(url,state('launched',id1,{sessionUrl:session1,answer:n===1?waiting:answered})));
+ // The mock document keeps one listener per event; the desk adds its own.
+ const seen=[];f.doc.addEventListener=(kind,listener)=>{if(kind==='visibilitychange')seen.push(listener);};
+ await f.entry.ready;f.open();const visibility=()=>seen.forEach(listener=>listener());
+ f.doc.hidden=true;visibility();t.mock.timers.tick(60000);await drain();assert.equal(f.calls.length,1);
+ f.doc.hidden=false;visibility();t.mock.timers.tick(1);await drain();
+ assert.equal(f.calls.length,2);assert.equal(ansText(f).textContent,answered.text);f.entry.end();
+});
+test('after a lost launch reply a read naming the same question shows its answer, without sending again',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:1766900000000});
+ let posts=0;
+ const f=fixture((url,opts)=>{if(opts.method==='POST'){posts++;throw Error('connection lost');}
+  return respond(url,posts?state('launched',id1,{sessionUrl:session1,answer:answered}):state('ready'));},{ids:[id1]});
+ await f.entry.ready;f.open();f.type('Question');await f.launch();await drain();assert.equal(ansText(f).textContent,'');
+ t.mock.timers.tick(3000);await drain();
+ assert.equal(ansText(f).textContent,answered.text);assert.equal(posts,1);f.entry.end();
+});
+test('after a lost launch reply, reads that do not name the question stop after five and change nothing',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:1766900000000});
+ let posts=0;
+ const f=fixture((url,opts)=>{if(opts.method==='POST'){posts++;throw Error('connection lost');}return respond(url,state('ready'));},{ids:[id1]});
+ await f.entry.ready;f.open();f.type('Question');await f.launch();await drain();const said=f.status().textContent,before=f.calls.length;
+ for(let i=0;i<9;i++){t.mock.timers.tick(3000);await drain();}
+ assert.equal(f.calls.length,before+5);assert.equal(f.status().textContent,said);assert.equal(f.form().hidden,true);assert.equal(posts,1);f.entry.end();
+});
+test('a new answer is shown from its start, with a short question above it; a reader who scrolled up stays put',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ for(const [atEnd,expected] of [[true,392],[false,100]]){
+  const f=fixture((url,opts,n)=>respond(url,state('launched',id1,{sessionUrl:session1,answer:n===1?waiting:answered})));
+  await f.entry.ready;f.open();const log=find(f.pane(),'aria-label','Current conversation');
+  log.scrollHeight=600;log.clientHeight=200;log.scrollTop=atEnd?400:100;
+  log.getBoundingClientRect=()=>({top:50});panel(f).getBoundingClientRect=()=>({top:50});
+  await nextPoll(t);assert.equal(log.scrollTop,expected);f.entry.end();
+ }
 });
